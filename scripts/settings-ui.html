@@ -163,8 +163,8 @@ code{font:500 12px 'JetBrains Mono',monospace;background:#EAE4D8;padding:1px 5px
       <p class="hint">Free image generation for the drawings in your reels. Images are made once per project and reused. Without a key, the skill uses its hand-drawn vector art instead.</p>
       <div class="row">
         <div><label class="f">Provider</label><select data-p="images.provider">
-          <option value="auto">Auto (Cloudflare first; Gemini for consistent edits) (recommended)</option>
-          <option value="cloudflare">Cloudflare only</option><option value="gemini">Gemini only</option><option value="off">Off (hand-drawn art only)</option></select></div>
+          <option value="auto">Auto (Cloudflare first, then local SDXL on the GPU, then Gemini) (recommended)</option>
+          <option value="cloudflare">Cloudflare only</option><option value="sdxl">Local SDXL only (NVIDIA GPU, no key, no limit)</option><option value="gemini">Gemini only</option><option value="off">Off (hand-drawn art only)</option></select></div>
         <div><label class="f">Default look</label><select data-p="images.style">
           <option value="auto">Auto (engraving; black-background version on dark scenes)</option>
           <option value="engraving">Vintage medical engraving</option><option value="diagram">Anatomical cutaway (ink + watercolour)</option>
@@ -192,7 +192,7 @@ code{font:500 12px 'JetBrains Mono',monospace;background:#EAE4D8;padding:1px 5px
       <div class="add" style="grid-template-columns:2fr 1fr 1fr auto">
         <input type="text" id="tiPrompt" value="a human heart, anatomical">
         <select id="tiStyle"><option value="engraving">Engraving</option><option value="diagram">Diagram</option><option value="photo">Photo</option><option value="xray">X-ray</option></select>
-        <select id="tiProv"><option value="">Auto</option><option value="cloudflare">Cloudflare</option><option value="gemini">Gemini</option></select>
+        <select id="tiProv"><option value="">Auto</option><option value="cloudflare">Cloudflare</option><option value="sdxl">Local SDXL (GPU)</option><option value="gemini">Gemini</option></select>
         <button class="btn red" id="tiGo">Generate</button>
       </div>
       <div class="msg" id="tiMsg"></div>

@@ -57,7 +57,12 @@ for (const f of files) {
 const data = { brand: { name: '', accent: '#C8302A' }, scenes, total: t, transition: 'cut', camera: 'none', film_fx: false };
 const css = fs.readFileSync(path.join(HERE, 'engine', 'engine.css'), 'utf8');
 const js = fs.readFileSync(path.join(HERE, 'engine', 'engine.js'), 'utf8');
-const tmp = path.join(path.dirname(HERE), 'sfx-cache', 'art-preview'); fs.mkdirSync(tmp, { recursive: true });
+// one folder per run: a shared folder let two sessions (or the test suite) overwrite each other's frames and sheet.png
+const root = path.join(path.dirname(HERE), 'sfx-cache', 'art-preview'); fs.mkdirSync(root, { recursive: true });
+const tmp = fs.mkdtempSync(path.join(root, 'run-'));
+for (const d of fs.readdirSync(root)) if (d.startsWith('run-')) { const p = path.join(root, d);   // leftovers of crashed runs older than a day
+  try { if (Date.now() - fs.statSync(p).mtimeMs > 864e5) fs.rmSync(p, { recursive: true, force: true }); } catch { /* in use */ } }
+const sheetName = 'sheet-' + (path.basename(files[0]).replace(/\.[^.]+$/, '') || 'art').replace(/[^\w-]/g, '') + (files.length > 1 ? `-${files.length}` : '') + '.png';
 const html = path.join(tmp, 'index.html');
 fs.writeFileSync(html, `<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Caveat:wght@600;700&family=JetBrains+Mono:wght@500;600;700&display=block"><style>${css}</style></head><body><div id="stage"></div><script>window.REEL=${JSON.stringify(data).replace(/</g, '\\u003c')};</script><script>${js}</script></body></html>`);
 
@@ -66,7 +71,6 @@ let browser; for (const o of [{}, { channel: 'chrome' }, { channel: 'msedge' }])
 const page = await browser.newPage({ viewport: { width: 1080, height: 1920 } });
 page.on('pageerror', e => console.log('[page error]', e.message));
 await page.goto(pathToFileURL(html).href); await page.evaluate(() => window.__ready);
-for (const f of fs.readdirSync(tmp)) if (f.endsWith('.png')) fs.rmSync(path.join(tmp, f));
 for (let i = 0; i < shots.length; i++) {
   await page.evaluate(x => window.__seek(x), shots[i]);
   await page.screenshot({ path: path.join(tmp, String(i + 1).padStart(3, '0') + '.png'), clip: { x: 0, y: 380, width: 1080, height: 1400 } });
@@ -81,8 +85,9 @@ for (const f of files) if (f.endsWith('.svg')) {
 await browser.close();
 if (warns.length) { console.warn(`! ${warns.length} drawing warning(s):`); for (const w of warns) console.warn('   - ' + w); }
 const cols = parseInt(opt('cols', String(Math.min(4, shots.length))), 10), rows = Math.ceil(shots.length / cols);
-const out = path.resolve(opt('out', path.join(tmp, 'sheet.png')));
+const out = path.resolve(opt('out', path.join(root, sheetName)));
 const r = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-framerate', '1', '-start_number', '1', '-i', path.join(tmp, '%03d.png'),
   '-vf', `scale=360:-1,tile=${cols}x${rows}:padding=6:color=white`, '-frames:v', '1', '-update', '1', out], { encoding: 'utf8' });
+fs.rmSync(tmp, { recursive: true, force: true });
 if (r.status) { console.error(r.stderr); process.exit(1); }
-console.log(out);
+console.log(`${out}  (${files.length} file(s) from ${[...new Set(files.map(f => path.dirname(f)))].join(', ')})`);

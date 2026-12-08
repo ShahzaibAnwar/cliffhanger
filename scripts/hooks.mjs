@@ -9,7 +9,8 @@
    Five properties, 0–100 each: SPECIFICITY (a number, name or date, not adjectives), ADDRESS ("you" early),
    STAKES (what it costs, what goes wrong), CURIOSITY (an open gap the line does not close itself) and BREVITY
    (6–14 words for a reel's first line, 9–24 for a long video's opening). STAKES and ADDRESS are two ways to give
-   a line a pull, so only the better of the two counts (PULL). The verdict is 60% the mean of SPECIFICITY,
+   a line a pull, so only the better of the two counts (PULL); a surprise formula (a mystery, a scale shock, an
+   impossible claim, a myth flip...) gives a line pull of its own. The verdict is 60% the mean of SPECIFICITY,
    CURIOSITY, BREVITY and PULL, and 40% the weakest of them: a hook leaks at its weakest point.
 
    A heuristic, not a predictor: it catches flat, vague or self-answering lines well; it can't tell which of two
@@ -23,6 +24,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // shape · example (explainer reels) · fails when · patterns that classify a line as this formula
+// "X lived closer to Y than to Z": two named moments side by side. Decisive for Scale Shock, and a specific line even with no digits.
+const TIME_OVERLAP = /\b(live[sd]?|living|was|were|is|are|existed) closer (in time )?to\b[^?!]{1,60}?\bthan\b|\bcloser in time to\b/i;   // a span, not [^.]: "T. rex" has a dot
 export const FORMULAS = [
   { id: 'statistic', name: 'The Statistic', shape: 'A number nobody expected, said flat, then what it means.',
     example: '7 lakh people die from mosquito bites every year. More than snakes and sharks combined.',
@@ -31,7 +34,15 @@ export const FORMULAS = [
   { id: 'scale', name: 'The Scale Shock', shape: 'Compare something to a thing the viewer can picture.',
     example: 'Your blood vessels, laid end to end, would wrap around the Earth twice.',
     fails: 'The comparison must be true and familiar: "X football fields" only works if X is right.',
-    match: [/\b(combined|end to end|times (more|bigger|faster|heavier)|bigger than|more than all)\b/i, /\b(around the (earth|world)|football fields?|olympic pools?)\b/i] },
+    match: [/\b(combined|end to end|times (more|bigger|faster|heavier|older|longer)|(bigger|smaller|taller|shorter|heavier|older|longer|faster|hotter|colder|deeper|wider) than|more than all)\b/i,
+      /\b(around the (earth|world)|football fields?|olympic pools?|grains? of sand|from here to)\b/i,
+      /\bso (big|huge|small|tiny|fast|far|old|hot|cold|deep|heavy|long|vast|dense)\b/i,
+      /\b(can'?t|cannot) (hold|picture|imagine|grasp|comprehend)\b/i,
+      /\bup to \d/i, /\b\d[\d,.]*\s?(cm|mm|km|kg|tonnes?|tons?|metres?|meters?|miles?|feet|light[- ]?years?|degrees|°)\s/i,
+      /\b(taller|shorter|heavier|lighter|older|younger|bigger|smaller)\b/i, /\blight[- ]?(years?|days?|hours?|minutes?|seconds?)\b/i,
+      /\bwere (one|a single|just one) (day|year|hour|minute|calendar|football field|metre|meter|mile)\b/i, /\b11:59\b/,
+      TIME_OVERLAP],
+    strong: TIME_OVERLAP },
   { id: 'question', name: 'The Question', shape: 'The exact question the viewer has wondered about.',
     example: 'Why do you jerk awake right as you fall asleep?',
     fails: "Must be the viewer's question, phrased the way they'd type it, not a textbook's.",
@@ -47,7 +58,9 @@ export const FORMULAS = [
   { id: 'mystery', name: 'The Mystery', shape: 'Something still unexplained, or explained only recently.',
     example: 'Scientists still cannot fully explain why we yawn.',
     fails: 'Say what IS known by the middle, or the viewer feels cheated.',
-    match: [/\b(nobody|no one|scientists?) (still )?(knows?|can'?t|cannot|could not|couldn'?t) (fully )?(explain|figure|say)?/i, /\bstill (a )?mystery\b/i, /\bunexplained\b/i, /\bno one knows\b/i] },
+    match: [/\b(nobody|no one|scientists?|experts?|historians?)( alive| on earth| today)? (still )?(knows?|can'?t|cannot|could not|couldn'?t) (fully )?(explain|figure|say|read|decode|solve|tell)?/i,
+      /\b(nobody|no one)( alive| on earth| today)? (can|could|has ever) (read|explain|decode|solve|tell|say|seen)\b/i,
+      /\bstill (a )?mystery\b/i, /\b(unexplained|undeciphered|unsolved|untranslated)\b/i, /\bno one knows\b/i, /\bnever (been )?(decoded|deciphered|solved|explained|found)\b/i] },
   { id: 'impossible', name: 'The Impossible Claim', shape: 'Say something that sounds untrue, then prove it.',
     example: 'There is a fish that can walk out of the water and climb trees.',
     fails: 'Start the proof within 5 seconds or it reads as clickbait.',
@@ -94,6 +107,9 @@ export const FORMULAS = [
     match: [/^if you\b/i, /\bfor (anyone|everyone|people) who\b/i, /\bif you('ve| have) ever\b/i] },
 ];
 
+const STARTERS = new Set(("the a an this that these those there it it's its you your you're we i if in on at of for to and but or so what why how when where who which whose " +
+  "don't do does did never stop every most almost nobody no all some here my our they he she his her their scientists people humans everyone everything " +
+  "someone something nothing imagine look watch meet think picture today tonight right after before once now just only even each").split(' '));
 const FILLER = new Set('basically actually literally just really very so kind sort like guys hey welcome today video subscribe channel'.split(' '));
 const VAGUE = new Set('amazing incredible insane crazy huge massive game changer powerful ultimate revolutionary unbelievable shocking mindblowing'.split(' '));
 const CONCRETE = /\b(\d[\d,.]*\s?(%|k|m|x|lakh|crore|million|billion)?|\d+\s?(second|minute|hour|day|week|month|year)s?)\b/gi;
@@ -106,8 +122,10 @@ const clamp = n => Math.max(0, Math.min(100, Math.round(n)));
 
 const PROPS = {
   SPECIFICITY: t => { const w = wordsOf(t); if (!w.length) return 0;
-    const proper = t.split(/\s+/).slice(1).filter(x => /^[A-Z][a-z]/.test(x)).length;   // named things, not sentence starts
-    return clamp(40 + count(CONCRETE, t) * 22 - w.filter(x => VAGUE.has(x)).length * 16 - w.filter(x => FILLER.has(x)).length * 5 + Math.min(18, 6 * proper)); },
+    const ws = t.split(/\s+/), lead = /^[A-Z][a-z]/.test(ws[0] || '') && !STARTERS.has(ws[0].toLowerCase().replace(/[^a-z']/g, ''));
+    const proper = ws.slice(1).filter(x => /^[A-Z][a-z]/.test(x)).length + (lead ? 1 : 0);   // named things; the first word only if it isn't a usual sentence start
+    const overlap = TIME_OVERLAP.test(t) ? 12 : 0;   // two dates or eras named, even with no digits
+    return clamp(40 + count(CONCRETE, t) * 22 - w.filter(x => VAGUE.has(x)).length * 16 - w.filter(x => FILLER.has(x)).length * 5 + Math.min(18, 6 * proper) + overlap); },
   ADDRESS: t => clamp(26 + count(YOU, t) * 20 + (YOU.test(t.split(/\s+/).slice(0, 6).join(' ')) ? 30 : 0)),
   STAKES: t => clamp(22 + count(STAKE, t) * 26 + (/\d/.test(t) ? 14 : 0)),
   // a matched formula (a contradiction, a mystery, a shock number) opens a gap too, not only question words
@@ -120,7 +138,7 @@ const FIX = {
   SPECIFICITY: 'swap an adjective for a number, a name or a date',
   ADDRESS: 'say "you" in the first six words (put the viewer in it)',
   STAKES: 'say what goes wrong, what it costs, or who it hurts',
-  PULL: 'give it a pull: what goes wrong (stakes), or put the viewer in it ("you" in the first six words)',
+  PULL: 'give it a pull: what goes wrong (stakes), the viewer in it ("you" early), or a surprise (a mystery, a scale shock)',
   CURIOSITY: 'cut the half of the line that answers itself; end on the open question',
   BREVITY: 'say it in one breath: 6–14 words for a reel (9–24 for a long video)',
 };
@@ -129,16 +147,19 @@ export const isEnglish = t => { const s = String(t || ''); const latin = (s.matc
 export function classify(line) {
   let best = null, hits = 0, at = Infinity;
   for (const f of FORMULAS) {      // most patterns wins; on a tie, the formula that shows up earliest in the line
-    const pos = f.match.map(re => line.search(re)).filter(i => i >= 0), n = pos.length, first = Math.min(...pos);
+    const pos = f.match.map(re => line.search(re)).filter(i => i >= 0), n = pos.length + (f.strong && f.strong.test(line) ? 2 : 0), first = Math.min(...pos);
     if (n > hits || (n && n === hits && first < at)) { best = f; hits = n; at = first; }
   }
   return { formula: best ? best.name : 'Unclassified', id: best ? best.id : null, hits };
 }
+const SURPRISE = new Set(['scale', 'mystery', 'impossible', 'myth', 'insider', 'superlative', 'origin', 'statistic']);
 export const band = v => v >= 72 ? 'STRONG' : v >= 55 ? 'WORKABLE' : 'WEAK';
 export function scoreHook(line, { long = false } = {}) {
   const t = String(line || '').trim();
   const props = Object.fromEntries(Object.entries(PROPS).map(([k, fn]) => [k, fn(t, long)]));
-  const pillars = { SPECIFICITY: props.SPECIFICITY, CURIOSITY: props.CURIOSITY, BREVITY: props.BREVITY, PULL: Math.max(props.STAKES, props.ADDRESS) };
+  // a surprise formula (a mystery, a scale shock, an impossible claim...) pulls on its own, without stakes words or "you"
+  const surprise = FORMULAS.some(f => SURPRISE.has(f.id) && f.match.some(re => re.test(t)));
+  const pillars = { SPECIFICITY: props.SPECIFICITY, CURIOSITY: props.CURIOSITY, BREVITY: props.BREVITY, PULL: Math.max(props.STAKES, props.ADDRESS, surprise ? 62 : 0) };
   const vals = Object.values(pillars), verdict = Math.round(0.6 * vals.reduce((a, b) => a + b, 0) / vals.length + 0.4 * Math.min(...vals));
   const weakest = Object.keys(pillars).reduce((a, b) => (pillars[b] < pillars[a] ? b : a));
   return { hook: t, props, verdict, band: band(verdict), ...classify(t), weakest, fix: FIX[weakest] };
@@ -154,7 +175,7 @@ export function hooksFromText(text) {
       if (col < 0) { col = cells.findIndex(c => /hook|vo line/i.test(c)); continue; }
       if (cells.every(c => /^:?-+:?$/.test(c))) continue;
       const c = cells[col]; if (c) out.push(c.replace(/^["“]|["”]$/g, ''));
-    } else if (l.trim() && !/^#/.test(l.trim()) && col < 0) out.push(l.trim().replace(/^[-*\d.)\s]+/, ''));
+    } else if (l.trim() && !/^#/.test(l.trim()) && col < 0) out.push(l.trim().replace(/^(?:[-*•]\s+|\d+[.)]\s+)/, ''));     // bullets and "1. " / "4) ", not a leading number
   }
   return out.filter(Boolean);
 }

@@ -4,7 +4,7 @@
 No rule guarantees a viral video: distribution depends on the topic, timing and the audience's response.
 These rules remove the things that reliably lose viewers. Tags: **[S]** strong evidence (peer-reviewed
 or large sample) · **[P]** platform guidance · **[C]** common practice, no published evidence.
-Research summary dated November 2026.
+Research summary dated November 2026; packaging rules added December 2026.
 
 ## The checklist (checked automatically where marked ✓)
 
@@ -14,6 +14,8 @@ Research summary dated November 2026.
 2. ✓ The first line states the why/how question or the surprising claim, short: checked as said in ≤ 5.2 s, so it
    works in every language (Urdu needs more words than English for the same line); best ~9 words in
    informational niches). Curiosity gaps and urgency beat "how to"/"you need to" phrasing. [S, single preprint] (MI)
+   `hooks.mjs score` rates each hook line (specificity, curiosity, brevity, pull) and names its formula; the
+   stills run prints the same panel. It's a heuristic for catching flat or self-answering lines. [C]
 3. Instagram's Reels model predicts whether a viewer watches less than 3 s; YouTube shows "stayed to watch
    vs swiped away". No platform publishes a target percentage. [P] (MT, YT1)
 
@@ -52,6 +54,24 @@ Research summary dated November 2026.
 17. Chapters: first at 0:00, at least 3, each ≥ 10 s (`chapters.txt` is checked). [P] (YT5)
 18. ✓ End screens run 5–20 s in the final 20 s: give the end card `"min": 18`. [P] (YT6)
 
+**Packaging: title + cover (checked by `package.mjs`, marked ◆)**
+19. ◆ Titles are capped at 100 characters. [P] (YT7) Put the subject first and keep the title near 60 characters:
+    search results and phone feeds cut long titles (the exact cut varies by device). [C]
+20. ◆ The title and the cover say different things with the same promise; 2–4 words on the cover, readable at
+    feed size. [C]
+21. ◆ The words people search for go in the title and the first two description lines (the lines shown before
+    "more"). Tags matter only for words that are often misspelled; YouTube says they otherwise play a minimal role,
+    and excessive tags break its spam policy. [P] (YT8)
+22. Long videos: YouTube Studio can A/B test up to 3 titles and thumbnails and keeps the one with the most watch
+    time. Not available for Shorts; thumbnails under 1280×720 are downscaled. For Shorts and Reels, test hooks as
+    separate posts (`hook_variants`). [P] (YT9)
+
+**Ideas from data**
+23. Rank a niche's videos by views ÷ their own channel's median (`outliers.mjs`): raw views mostly measure channel
+    size. Use the outliers for topics and shapes, never to copy a script or visuals (rule 14). Naming a title's
+    formula describes its words, not why it worked. Ignore multiples from channels with tiny medians (noise) and
+    50×+ spikes on brand channels (often paid promotion). `outliers.mjs self` does the same for your own channel. [C]
+
 ## Myths to avoid
 - "85% watch muted": a 2016 Facebook-publisher figure. TikTok/Reels are sound-on, and muted Reels are shown less.
 - "Faster cuts are always better": pacing vs memory is an inverted U; ~1.9 s per shot reduced continued watching.
@@ -75,6 +95,9 @@ YT3 YouTube monetization policies — https://support.google.com/youtube/answer/
 YT4 YouTube key moments for audience retention — https://support.google.com/youtube/answer/9314415 ·
 YT5 YouTube video chapters — https://support.google.com/youtube/answer/9884579 ·
 YT6 YouTube end screens — https://support.google.com/youtube/answer/6388789 ·
+YT7 YouTube, Edit video settings (100-character titles) — https://support.google.com/youtube/answer/57404 ·
+YT8 YouTube, Add tags to your videos — https://support.google.com/youtube/answer/146402 ·
+YT9 YouTube, A/B test titles & thumbnails — https://support.google.com/youtube/answer/16391400 ·
 DH Dost & Huang (2026), jump cuts and transition frequency — https://archives.marketing-trends-congress.com/2026/PDF/paper_professor_DOST_HUANG.pdf ·
 L Lang et al. (1999), production pacing — https://www.tandfonline.com/doi/abs/10.1080/08838159909364504 ·
 MI Mishra (2025), The Science of the First Three Seconds — https://doi.org/10.31235/osf.io/rj2mz_v1 ·
@@ -89,5 +112,10 @@ RO Speech rate and comprehension — https://www.sciencedirect.com/science/artic
 ZG Ghibellini & Meier (2025), Zeigarnik/Ovsiankina meta-analysis — https://www.nature.com/articles/s41599-025-05000-w
 
 ## Your own numbers beat general rules
-After 5–10 videos, `analytics.mjs report` shows what holds *your* audience (hook types, looks, lengths, scene types).
-When it disagrees with the general rules above, follow your own data, and keep testing (hook variants, `variants.mjs`).
+For one video, `analytics.mjs show` splits the loss into three problems with three fixes: the **hook leak** (lost by
+3 s on a reel, 30 s on a long video: fix the first line and frame), **cliffs** (single moments people left at,
+with the scene and the line being said) and the **slide** (steady loss through the middle: pacing, so cut). It names
+ONE fix; if the hook holds and there are no cliffs, the problem is packaging (rules 19–22).
+After 5–10 videos, `analytics.mjs report` shows what holds *your* audience (hook formulas, looks, lengths, scene
+types). When it disagrees with the general rules above, follow your own data, and keep testing (hook variants,
+`variants.mjs`).

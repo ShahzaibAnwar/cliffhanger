@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-/* Cliffhanger AI illustrations — free tiers of Cloudflare Workers AI (FLUX schnell) and Google Gemini.
+/* Cliffhanger AI illustrations — free tiers of Cloudflare Workers AI (FLUX schnell), local SDXL on the NVIDIA GPU,
+   and Google Gemini.
 
    In reel.json, any art object can ask for an image instead of (or as well as) an SVG:
      { "type": "art", "image_prompt": "human brain, side view", "image_style": "engraving", "svg_file": "@lib/brain.svg" }
@@ -15,9 +16,11 @@
    "character": "sleeper" on each object. The first image of that character becomes the reference for the
    rest (Cloudflare FLUX.2 [klein], free; or Gemini).
 
-   Provider "auto": Cloudflare if configured (FLUX schnell, or FLUX.2 when there is a reference image),
-   else Gemini. Keys: settings page (node settings.mjs) → Images, or env vars
-   CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN, GEMINI_API_KEY. */
+   Provider "auto": Cloudflare if configured (FLUX schnell, or FLUX.2 when there is a reference image), then local
+   SDXL if installed (GPU only, no key, no daily limit), then Gemini. "sdxl" uses only the local GPU. Keys: settings
+   page (node settings.mjs) → Images, or env vars CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN, GEMINI_API_KEY.
+   SDXL: a diffusers SDXL folder (default ~/models/sdxl/base-1.0, or images.sdxl_model / SDXL_MODEL) and a Python
+   with CUDA PyTorch + diffusers (default ~/tools/gpu/.venv, or images.sdxl_python / CLIFF_GPU_PYTHON). */
 import fs from 'node:fs';
 import dns from 'node:dns';
 dns.setDefaultResultOrder('ipv4first');   // some networks time out on the IPv6 route to Cloudflare/ElevenLabs
@@ -58,6 +61,20 @@ export const STYLES = {
     p: s => `Cinematic moody photograph: ${s}. Shallow depth of field, warm practical lamp light, subtle film grain, vertical 9:16 composition with empty space in the top third for a headline. ${NO_TEXT}` },
 };
 
+// Scenes that fill the frame (a cloud deck, the deep ocean, a skyline) can't be cut out: keying them failed QA and re-rolled.
+// "cutout": false forces a full-frame image in any style; "cutout": true keeps the cut-out even when the prompt reads like a scene.
+const SCENE_RE = /\b(landscape|seascape|cityscape|skyline|panorama|panoramic|scenery|vista|horizon|cloud ?(deck|layer|tops|bank)|sea of clouds|deep (ocean|sea)|ocean floor|seabed|sea ?floor|underwater (scene|view)|night sky|starfield|star field|aerial (view|shot|photo)|wide (shot|view|angle view)|full[- ]frame|full[- ]bleed|edge to edge|surface of (venus|mars|the moon|a planet|jupiter|titan|io|europa)|inside (a|an|the) (cave|room|cathedral|forest|jungle|tunnel))\b/i;
+const bgOf = (spec, st) => st.bg !== 'full' && isScene(spec) ? 'full' : st.bg;
+// the scene word has to lead the prompt ("the deep ocean, …"); "a bird flying across the night sky" stays a cut-out
+export const isScene = spec => { if (spec.cutout === false) return true; if (spec.cutout === true || spec._bg) return false;
+  const t = String(spec.image_prompt || ''), m = t.match(SCENE_RE); return !!m && t.slice(0, m.index).trim().split(/\s+/).filter(Boolean).length < 4; };
+// a cut-out style's prompt asks for an isolated subject on a plain background: turn that into a frame-filling scene
+const FILL = 'The scene fills the whole frame edge to edge, no plain background, no empty margin.';
+const asScene = p => p.replace(/Plain light grey studio backdrop, even soft studio light, /i, 'Natural light, ')
+  .replace(/One (isolated )?subject, centred,[^.]*\./i, FILL)
+  .replace(/(,\s*|\.\s*)[Ii]solated and centred on a [^.]*\./, '. ' + FILL + ' ')
+  .replace(/,? ?generous empty margin/i, '').replace(/ No border, no frame, no plate lines, no box around the subject\./, ' No border, no frame.')
+  .replace(/\s+/g, ' ').replace(/\s+\./g, '.').trim();
 const slug = s => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
 function styleFor(spec, theme, cfg) {
   if (spec.image_style) return spec.image_style;
@@ -73,7 +90,9 @@ export function genKey(spec, theme, cfg, proj) {
   const style = styleFor(spec, theme, cfg);
   if (!STYLES[style]) throw new Error(`unknown image_style "${style}" (see: node imagegen.mjs --styles)`);
   const ref = spec.image_ref ? path.resolve(proj, spec.image_ref) : null;
-  const h = crypto.createHash('sha1').update(JSON.stringify([spec.image_prompt, style, spec.image_seed ?? 0, ref && fs.existsSync(ref) ? fileHash(ref) : null])).digest('hex').slice(0, 10);
+  const key = [spec.image_prompt, style, spec.image_seed ?? 0, ref && fs.existsSync(ref) ? fileHash(ref) : null];
+  if (STYLES[style].bg !== 'full' && isScene(spec)) key.push('scene');    // a new picture when it switches to full-frame (older cut-outs keep their names)
+  const h = crypto.createHash('sha1').update(JSON.stringify(key)).digest('hex').slice(0, 10);
   return { style, ref, hash: h, base: path.join(proj, 'art', 'gen', `${slug(spec.image_prompt)}-${h}`) };
 }
 export function findGenerated(base) {
@@ -158,7 +177,7 @@ export function resolveGenerated(scenes, proj, cfg = {}, characters = null) {
     if (!f) { missing.push(`${it.scene}: ${it.spec.image_prompt} → ${it.key === 'bg_image' ? 'dark background' : (o.svg_file ? 'hand-drawn ' + o.svg_file : 'NO FALLBACK (add svg_file)')}`); continue; }
     const rel = path.relative(proj, f).replace(/\\/g, '/');
     if (it.key === 'bg_image') { it.target.bg_image = rel; it.target.bg_ai = true; continue; }
-    const bg = STYLES[k.style].bg;
+    const bg = bgOf(it.spec, STYLES[k.style]);
     o.image = rel; o.ai = true;                                               // generated: gets the "ai_label" mark when that is on
     if (o.svg_file) o.fallback_svg_file = o.svg_file;                         // swapped in if the image fails to load
     delete o.svg_file; delete o.svg;
@@ -245,8 +264,60 @@ async function gemini(prompt, cfg, aspect, refPath) {
   const d = p.inlineData || p.inline_data, mt = d.mimeType || d.mime_type || 'image/png';
   return { buf: Buffer.from(d.data, 'base64'), ext: mt.includes('jpeg') ? '.jpg' : mt.includes('webp') ? '.webp' : '.png' };
 }
+
+// ---------- local SDXL on the NVIDIA GPU (sdxl.py) ----------
+// No key, no daily limit, nothing leaves the computer. GPU only: if PyTorch can't see CUDA the worker refuses and
+// the next provider is used; it never falls back to the CPU. One worker per run loads the model once (~10 s) and
+// makes each 1024 px image in ~25 s on an 8 GB card. SDXL reads only the first ~77 tokens of a prompt, so "no
+// text / no border" goes into the negative prompt instead of the end of the prompt.
+const HOME = os.homedir();
+export function sdxlPaths(cfg = {}) {
+  const model = cfg.sdxl_model || readEnv('SDXL_MODEL') || path.join(HOME, 'models', 'sdxl', 'base-1.0');
+  const venv = path.join(HOME, 'tools', 'gpu', '.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
+  const python = cfg.sdxl_python || readEnv('CLIFF_GPU_PYTHON') || (fs.existsSync(venv) ? venv : (process.platform === 'win32' ? 'python' : 'python3'));
+  return { model, python, ok: fs.existsSync(path.join(model, 'model_index.json')) && (!path.isAbsolute(python) || fs.existsSync(python)) };
+}
+export const SDXL_NEGATIVE = 'text, letters, numbers, words, writing, handwriting, signature, watermark, logo, label, caption, border, frame, ornate border, decorative frame, corner ornaments, vignette, book page, plate, grid, graph paper, ruled lines, multiple views, collage, blurry, lowres, jpeg artifacts, deformed, extra fingers, extra limbs';
+export function sdxlPrompt(spec, style) {
+  const keep = fullPrompt(spec, style).split(/(?<=\.)\s+/).filter(s => !/^(Absolutely no|No border|No text|No border, no frame)/i.test(s.trim()));
+  return keep.join(' ').replace(/\s+/g, ' ').trim();
+}
+let SDXL = null;
+function sdxlWorker(cfg) {
+  if (SDXL) return SDXL;
+  const { model, python } = sdxlPaths(cfg);
+  const child = spawn(python, ['-u', path.join(path.dirname(fileURLToPath(import.meta.url)), 'sdxl.py'), '--model', model],
+    { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, SDXL_MEMORY: cfg.sdxl_memory || process.env.SDXL_MEMORY || 'auto' } });
+  const waiting = [];
+  let buf = '', errTail = '';
+  const idle = () => { child.unref(); child.stdin.unref?.(); child.stdout.unref?.(); child.stderr.unref?.(); };   // never keeps a finished run alive
+  const busy = () => { child.ref(); child.stdin.ref?.(); child.stdout.ref?.(); child.stderr.ref?.(); };
+  child.stdout.on('data', d => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, i); buf = buf.slice(i + 1); let m; try { m = JSON.parse(line); } catch { continue; } const w = waiting.shift(); if (w) w(m); if (!waiting.length) idle(); } });
+  child.stderr.on('data', d => { errTail = (errTail + d).slice(-600); });
+  const fail = msg => { while (waiting.length) waiting.shift()({ ok: false, ready: false, error: msg }); SDXL = null; };
+  child.on('error', e => fail(`could not start ${python}: ${e.message}`));
+  child.on('exit', code => fail(`the SDXL worker stopped (exit ${code}): ${errTail.trim().split('\n').pop() || ''}`));
+  const ask = obj => new Promise(res => { busy(); waiting.push(res); if (obj) child.stdin.write(JSON.stringify(obj) + '\n'); });
+  const ready = ask(null);                      // first line: {"ready": ...}
+  SDXL = { child, ready, ask };
+  return SDXL;
+}
+export function closeSdxl() { if (SDXL) { try { SDXL.child.stdin.end(JSON.stringify({ quit: true }) + '\n'); } catch { /* gone */ } SDXL = null; } }
+async function sdxl(prompt, cfg, seed, aspect, negative) {
+  if (!sdxlPaths(cfg).ok) throw new Error('SDXL model or GPU Python not found (settings images.sdxl_model / sdxl_python)');
+  const w = sdxlWorker(cfg), r = await w.ready;
+  if (!r.ready) { SDXL = null; noteStatus('sdxl', { error: r.error }); throw new Error('SDXL (GPU only, not run on the CPU): ' + r.error); }
+  if (!w.announced) { w.announced = true; console.log(`  sdxl: ${r.gpu} · ${r.memory === 'offload' ? 'GPU compute, idle weights in system memory' : 'all on the GPU'} · loaded in ${r.load_seconds}s`); }
+  const [W, H] = aspect === '9:16' ? [768, 1344] : aspect === '16:9' ? [1344, 768] : [1024, 1024];
+  const out = path.join(os.tmpdir(), `cliff-sdxl-${process.pid}-${seed}-${Date.now()}.png`);
+  const res = await w.ask({ prompt, negative, seed, width: W, height: H, steps: cfg.sdxl_steps || 25, guidance: cfg.sdxl_guidance || 6.5, out });
+  if (!res.ok) throw new Error('SDXL: ' + res.error);
+  noteStatus('sdxl', null);
+  const buf = fs.readFileSync(out); fs.rmSync(out, { force: true });
+  return { buf, ext: '.png' };
+}
 // Light-background images: sample the corner colour and key it out → transparent PNG (no halo on paper).
-import { spawnSync } from 'node:child_process';
+import { spawnSync, spawn } from 'node:child_process';
 export function knockOutBackground(src, dst, similarity = 0.14) {
   const px = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-i', src, '-vf', 'crop=24:24:4:4,scale=1:1:flags=area', '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1 << 20 });
   if (px.status !== 0 || !px.stdout || px.stdout.length < 3) return false;
@@ -394,7 +465,7 @@ export function noteStatus(provider, info) {
 }
 export function providerStatus() { try { return JSON.parse(fs.readFileSync(STATUS_FILE, 'utf8')); } catch { return {}; } }
 export function availableProviders() {
-  return { cloudflare: !!(readEnv('CLOUDFLARE_ACCOUNT_ID') && readEnv('CLOUDFLARE_API_TOKEN')), gemini: !!readEnv('GEMINI_API_KEY') };
+  return { cloudflare: !!(readEnv('CLOUDFLARE_ACCOUNT_ID') && readEnv('CLOUDFLARE_API_TOKEN')), sdxl: sdxlPaths(loadSettings().images || {}).ok, gemini: !!readEnv('GEMINI_API_KEY') };
 }
 
 // The exact prompt sent to a provider (also used by inbox.mjs pack for manual Gemini/other apps).
@@ -402,21 +473,24 @@ export function availableProviders() {
 // on black backgrounds a shadowed subject gets keyed out with the background, so ask for front light.
 export function fullPrompt(spec, style) {
   const st = STYLES[style];
+  if (st.bg !== 'full' && isScene(spec)) return asScene(st.p(spec.image_prompt));
   const subj = spec.image_prompt + (st.bg !== 'full' ? ', the whole subject, complete and uncropped, centred with empty space all around it' : '')
     + (st.bg === 'dark' ? ', brightly lit from the front, no deep shadows on the subject' : '');
   return st.p(subj);
 }
 
 export async function generate(spec, theme, cfg, proj, { provider } = {}) {
-  const k = genKey(spec, theme, cfg, proj), st = STYLES[k.style];
+  const k = genKey(spec, theme, cfg, proj), st = STYLES[k.style], bg = bgOf(spec, st);
   const av = availableProviders();
   let order = [];
   const want = provider || spec.image_provider || cfg.provider || 'auto';
   if (want === 'off') throw new Error('AI images are turned off in settings (Images → Provider).');
-  if (want === 'cloudflare' || want === 'gemini') order = [want];
-  else order = ['cloudflare', 'gemini'];                        // FLUX.2 on Cloudflare handles references too
+  if (want === 'cloudflare' || want === 'gemini' || want === 'sdxl') order = [want];
+  // free cloud FLUX first (best prompt-following), then the local GPU (no limit, no key), then paid Gemini.
+  // SDXL can't follow a reference image, so a character's later images try it last.
+  else order = k.ref ? ['cloudflare', 'gemini', 'sdxl'] : ['cloudflare', 'sdxl', 'gemini'];
   order = order.filter(p => av[p]);
-  if (!order.length) throw new Error('No image provider configured. Add a Cloudflare or Gemini key in the settings page (node scripts/settings.mjs → Images).');
+  if (!order.length) throw new Error('No image provider configured. Add a Cloudflare or Gemini key in the settings page (node scripts/settings.mjs → Images), or install SDXL locally (references/visual-style.md → Local SDXL).');
   const prompt = fullPrompt(spec, k.style);
   const seed = spec.image_seed ?? (parseInt(k.hash.slice(0, 6), 16) % 100000);
   let lastErr;
@@ -425,17 +499,20 @@ export async function generate(spec, theme, cfg, proj, { provider } = {}) {
     try {
       let file, q, attempt = 0;
       for (; attempt < tries; attempt++) {      // automatic re-roll when the quality check fails
-        const res = p === 'cloudflare' ? await cloudflare(prompt, cfg, seed + attempt * 7919, k.ref) : await gemini(prompt, cfg, st.aspect, k.ref);
+        if (p === 'sdxl' && k.ref && attempt === 0) console.warn(`  ! sdxl can't follow the character reference: ${spec.image_prompt.slice(0, 50)} may not match the first image`);
+        const res = p === 'cloudflare' ? await cloudflare(prompt, cfg, seed + attempt * 7919, k.ref)
+          : p === 'sdxl' ? await sdxl(sdxlPrompt(spec, k.style), cfg, seed + attempt * 7919, st.aspect, SDXL_NEGATIVE)
+          : await gemini(prompt, cfg, st.aspect, k.ref);
         fs.mkdirSync(path.dirname(k.base), { recursive: true });
         // keep the original; reels use a cut-out, trimmed PNG (backgrounds stay full-frame)
         const orig = k.base + '.orig' + res.ext;
         fs.writeFileSync(orig, res.buf);
-        file = k.base + (st.bg === 'full' ? res.ext : '.png');
-        q = postProcess(orig, file, st.bg, st.cut);
+        file = k.base + (bg === 'full' ? res.ext : '.png');
+        q = postProcess(orig, file, bg, st.cut);
         if (q.ok) break;
         console.warn(`  ↻ ${spec.image_prompt.slice(0, 50)}: ${q.reason}${attempt + 1 < tries ? ', re-rolling' : ', keeping the last try (review it)'}`);
       }
-      fs.writeFileSync(k.base + '.json', JSON.stringify({ prompt: spec.image_prompt, style: k.style, bg: st.bg, provider: p, seed, ref: spec.image_ref || null, attempts: Math.min(attempt + 1, tries), qa: q.ok ? 'pass' : 'fail: ' + q.reason, full_prompt: prompt }, null, 1));
+      fs.writeFileSync(k.base + '.json', JSON.stringify({ prompt: spec.image_prompt, style: k.style, bg, ...(bg !== st.bg ? { scene: true } : {}), provider: p, seed, ref: spec.image_ref || null, attempts: Math.min(attempt + 1, tries), qa: q.ok ? 'pass' : 'fail: ' + q.reason, full_prompt: p === 'sdxl' ? sdxlPrompt(spec, k.style) : prompt, ...(p === 'sdxl' ? { negative: SDXL_NEGATIVE } : {}) }, null, 1));
       return { file, provider: p, style: k.style, qa: q };
     } catch (e) { lastErr = e; if (order.length > 1) console.warn(`  ! ${p} failed (${e.message.slice(0, 160)}), trying next provider`); }
   }
@@ -453,8 +530,9 @@ if (process.argv[1] && isMainModule(import.meta.url)) {
   if (a.includes('--check')) {
     const av = availableProviders(), st = providerStatus();
     const gem = !av.gemini ? 'not set' : st.gemini?.no_free_quota ? `key set, but no free image quota (seen ${st.gemini.at.slice(0, 10)}); needs billing` : 'ready';
-    const usable = cfg.provider !== 'off' && (av.cloudflare || (av.gemini && !st.gemini?.no_free_quota));
-    console.log(JSON.stringify({ ai_images: usable ? 'available' : 'unavailable', setting: cfg.provider || 'auto', cloudflare: av.cloudflare ? 'ready' : 'not set', gemini: gem }));
+    const sd = !av.sdxl ? 'not installed' : st.sdxl?.error ? `installed, but the last start failed: ${st.sdxl.error.slice(0, 120)}` : 'ready (local NVIDIA GPU)';
+    const usable = cfg.provider !== 'off' && (av.cloudflare || (av.sdxl && !st.sdxl?.error) || (av.gemini && !st.gemini?.no_free_quota));
+    console.log(JSON.stringify({ ai_images: usable ? 'available' : 'unavailable', setting: cfg.provider || 'auto', cloudflare: av.cloudflare ? 'ready' : 'not set', sdxl: sd, gemini: gem }));
     process.exit(0);
   }
   if (a.includes('--styles')) { for (const [k, v] of Object.entries(STYLES)) console.log(`${k.padEnd(15)} ${v.d}`); process.exit(0); }
@@ -483,7 +561,7 @@ if (process.argv[1] && isMainModule(import.meta.url)) {
       if (!orig) continue;
       let src = orig;
       if (!/\.orig\./.test(orig)) { src = k.base + '.orig' + path.extname(orig); fs.renameSync(orig, src); }
-      postProcess(src, k.base + (st.bg === 'full' ? path.extname(src) : '.png'), st.bg, st.cut);
+      const bg = bgOf(it.spec, st); postProcess(src, k.base + (bg === 'full' ? path.extname(src) : '.png'), bg, st.cut);
       console.log(`  ~ ${it.scene}: reprocessed`);
     }
     process.exit(0);

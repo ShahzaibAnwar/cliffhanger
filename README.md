@@ -1,7 +1,7 @@
 # 🎬 Cliffhanger: a curiosity reel studio for Claude
 
-**Idea → research → story → script → voiceover → animated reel → social captions**, all in one
-Claude skill.
+**Idea → research → story → script → voiceover → animated reel → title, cover and captions → learn from the
+numbers**, all in one Claude skill. Vertical reels, Shorts and TikToks, or 16:9 long YouTube videos.
 
 Created with ❤️ by **[Shahzaib Anwar](https://github.com/ShahzaibAnwar)** ·
 [YouTube](https://www.youtube.com/@m.shahzaibanwar) ·
@@ -32,19 +32,24 @@ that sets up Part 2.
 
 | step | output |
 |---|---|
-| **Ideas** | Scored slate of 8–10 reel ideas: hook, twist and Part-2 cliffhanger for each |
+| **Ideas** | Scored slate of 8–10 reel ideas (hook, twist and Part-2 cliffhanger for each), backed by what's beating its own channel in your niche |
 | **Research** | `facts.md`: every claim with a source and confidence level |
-| **Story & script** | Beat map (hook → myth → escalation → twist → bigger question → cliffhanger) plus a scorecard |
+| **Story & script** | Beat map (hook → myth → escalation → twist → bigger question → cliffhanger), a scorecard, and five hooks scored by formula |
 | **Voiceover** | ElevenLabs (with request stitching and word timestamps), or free Microsoft Edge neural voices |
 | **Animated reel** | 1080×1920 MP4 at 30 fps: word-synced animation, synthesized SFX, a suspense drone ducked under the voice, mixed to ‑14 LUFS |
 | **Captions** | Ready-to-paste text for Instagram, TikTok, YouTube Shorts, Facebook, X, LinkedIn and Threads, plus alt text, a pinned comment and an `.srt` |
+| **Title + cover** | Title options ranked against the cover text as one pair: length, repeated words, vague adjectives, search words |
+| **After posting** | Retention read scene by scene: hook leak, cliffs (with the line being said), slide, and ONE fix |
 
 Works in any language the voices support (English, Hindi/Hinglish, Urdu, Arabic, Spanish…).
 
 **Motion:** scene transitions (whip, glitch, zoom, paper slide, page flip, flash), a slow camera push and
 crash zooms, film dust and flicker on dark scenes, living grain, motion blur, spring entrances,
-punch-word underline and highlighter effects, and a whiteboard-style **sketch** entrance that draws any
-illustration in by hand.
+punch-word underline and highlighter effects, a whiteboard-style **sketch** entrance that draws any
+illustration in by hand, sliding headlines, and a match-cut montage (pages cut fast while one word stays locked in the same spot).
+
+**3D close-ups:** surfaces, depth and glow that flat drawings do badly (skin, cells, a firing nerve, a throat cut-away) render as short
+three.js clips on the GPU at the scene's exact length, cached and reused, with the hand drawing as a fallback.
 
 **Sound:** 21 built-in effects placed automatically (whooshes, impacts, horror hits, heartbeat,
 clock, buzz, glitch, typing, pencil…), per-scene sound cues and ambience, and optional **AI sound effects**
@@ -60,7 +65,9 @@ subtitles included), and `variants.mjs` renders alternative hooks for A/B tests.
 
 **Video extras:** burned-in word-by-word subtitles that dodge on-screen chips, a designed cover and
 grid-crop preview, platform safe-zone and long-scene checks, beats (several visuals per line),
-newspaper clippings, comparisons, timelines, zoom lenses, map pins, and five music moods.
+newspaper clippings, comparisons, timelines, zoom lenses, map pins, and five music moods. The cover can be frame 0
+(so WhatsApp, X and LinkedIn previews show it), music skips a silent intro, and quiet moods leave out rock-tagged
+tracks.
 
 **Real photos, clips and sounds (free licences):** `photos.mjs` finds CC0 / public-domain / CC BY photos
 (Openverse, NASA, Art Institute of Chicago), turns plain-background ones into paper cut-outs and the rest into
@@ -102,8 +109,9 @@ See [`references/engagement.md`](references/engagement.md) for the rules and the
 right automatically, chapter cards, a YouTube-player safe-zone check and a 1280×720 `thumbnail.jpg`.
 
 **AI illustrations:** `scripts/imagegen.mjs` generates engraved, cutaway, x-ray or photo-style
-illustrations with **Cloudflare Workers AI** (FLUX schnell, about 170 free images a day) or **Google Gemini**
-(paid, billing required). **Characters** stay the same person from scene to scene: the first image of a
+illustrations with **Cloudflare Workers AI** (FLUX schnell, about 170 free images a day), **local Stable Diffusion
+XL on your NVIDIA GPU** (no key, no limit, nothing uploaded; never the CPU) or **Google Gemini** (paid, billing
+required). **Characters** stay the same person from scene to scene: the first image of a
 character becomes the reference for the rest (FLUX.2 [klein], also free). Backgrounds are cut out
 automatically so images sit on the paper or dark page, and hand-drawn SVGs remain the fallback.
 
@@ -185,14 +193,14 @@ A reel is just a `reel.json` plus an `art/` folder. See
 ```
 SKILL.md                    the workflow Claude follows
 references/
-  story-engine.md           idea formulas, beat map, curiosity devices, scorecard
+  story-engine.md           idea formulas, outliers, hook formulas, beat map, curiosity devices, scorecard
   reel-json.md              scene schema and component catalog
   visual-style.md           art direction, SVG art rules, AI image prompts
   voiceover.md              ElevenLabs and Edge settings, voices per language
   sound-design.md           automatic SFX, presets, real recordings, AI sound cues, the sound pass
-  engagement.md             researched retention rules (with sources) behind the engagement check
+  engagement.md             researched retention and packaging rules (with sources) behind the checks
   settings.md               every setting and how to change it
-  social-captions.md        platform specs and captions template
+  social-captions.md        platform specs, captions template, title + cover rules
 scripts/
   voiceover.py              TTS and word timings
   tighten.py                pacing pass: shorter pauses, faster delivery, timings remapped
@@ -209,8 +217,13 @@ scripts/
   render.mjs                HTML engine → frames → ffmpeg, with audio mix, SRT, cover and contact sheet
   sfx.mjs                   sound presets, ElevenLabs sound effects and cache, preview
   art-preview.mjs           review sheet for SVG drawings (paper, dark, mid-sketch)
+  artlint.mjs               drawing checks: flat clip-art, text inside art, cut-off ink
+  artkit.py                 helpers for drawing art in the kit's shaded, engraved style
+  three-render.mjs          3D stills and clips from three.js pages, frame-exact on the GPU
+  align.mjs                 subtitle words kept as written, on the timing of what the voice said
   settings.mjs              local settings page and CLI
-  imagegen.mjs              AI illustrations (Cloudflare / Gemini) with cut-out, cleanup, auto re-roll
+  imagegen.mjs              AI illustrations (Cloudflare / local SDXL / Gemini) with cut-out, cleanup, auto re-roll
+  sdxl.py                   local SDXL worker for imagegen: NVIDIA GPU only, model loaded once per run
   series.mjs                series memory (series.json) for a workspace
   localize.mjs              one-command language versions
   variants.mjs              hook A/B variants
@@ -222,6 +235,7 @@ scripts/
   engine/                   the deterministic animation engine (CSS + JS + art kit)
 assets/art/                 shared illustration library ("@lib/heart.svg")
 assets/geo/                 world outlines for maps (Natural Earth, public domain)
+assets/three/               3D templates (skin, cells, nerve, throat)
 examples/
   hypnic-jerk/              full example: reel.json, AI art, facts, captions, 720p preview
   component-gallery/        every component on one page
@@ -258,8 +272,10 @@ git config core.hooksPath .githooks
 | Website | [dareecha.pk](https://dareecha.pk) |
 | Email | [shahzaib@dareecha.pk](mailto:shahzaib@dareecha.pk) |
 
-Built with Node.js, Playwright, FFmpeg, ElevenLabs, Microsoft Edge neural voices, Cloudflare Workers AI
-(FLUX), Google Fonts (Anton, JetBrains Mono, Caveat, Playfair Display) and Claude.
+Built with Node.js, Playwright, FFmpeg, three.js, ElevenLabs, Microsoft Edge neural voices, Cloudflare Workers AI
+(FLUX), Openverse, yt-dlp, Google Fonts (Anton, JetBrains Mono, Caveat, Playfair Display) and Claude.
+The hook scoring, title + cover rules and outlier ranking adapt ideas from
+[youtube-agent-skill](https://github.com/Jakeschincariol/youtube-agent-skill) by Jake Schincariol (MIT).
 Style inspired by the "case file" explainer genre on Instagram and YouTube Shorts; the collage look by
 the paper-collage explainer genre.
 

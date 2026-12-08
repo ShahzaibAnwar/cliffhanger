@@ -26,6 +26,13 @@ median** (raw views only rank channel size). `--long` for 16:9, `channels @a @b`
 `--out <workspace>/outliers.md` to keep the table. Read the top 5 for the *idea and the shape*, never to copy a
 script or visuals; name the formula they share, then put the ideas this channel could make on the slate (mark
 them "outlier-backed"). Public listings only: no sign-in, nothing posted.
+Reading the results: outliers from channels with a median under 1,000 views are hidden as noise (`--min-median 0`
+shows them); `?` marks channels whose recent titles almost never use the topic's words (news, podcasts, kids'
+cartoons that a broad search drags in): drop them with `--on-topic` or `--exclude "BBC,UCLA Health"`. 50×+ on a big
+brand channel is often a paid, promoted Short. A channel with no Shorts tab falls back to its long videos (and the
+reverse with `--long`); a handle with few or no uploads probably isn't the channel you mean, so paste its URL.
+**Your own channel:** `node scripts/outliers.mjs self @YourChannel` ranks every video against your own median,
+best and worst, and the average multiple per hook formula: the shapes that work for *this* audience.
 
 ## Hook formulas
 

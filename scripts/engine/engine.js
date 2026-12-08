@@ -462,7 +462,19 @@
 
   // ---------- visuals ----------
   const V = {
-    art(v, sc) { S._mainArt = { el: obj(v, sc), spec: v }; },
+    art(v, sc) {
+      const el = obj(v, sc); S._mainArt = { el, spec: v };
+      // 16:9 split: tall art (a globe, a door) sized by width ran into the subtitle band. Fit it to the art slot by height
+      // too: below the top bar, above the subtitles. "fit": false keeps the given size.
+      if (SPLIT && v.fit !== false) { const s = S; s._layout.push(() => {
+        const top = 150, bot = (SUB && (D.subs || []).length ? SUBY : H - 90) - 24, room = bot - top, hh = el.offsetHeight;
+        if (!hh || room < 200) return;
+        let w = el.offsetWidth, y = parseFloat(el.style.top);
+        if (hh > room) { w = Math.floor(w * room / hh); el.style.width = w + 'px'; }
+        const nh = Math.min(hh, room), ny = Math.min(Math.max(y, top + nh / 2), bot - nh / 2);
+        if (Math.abs(ny - y) > 0.5) el.style.top = Math.round(ny) + 'px';
+      }); }
+    },
     // newspaper clipping: masthead, date line, headline, columns of text with highlighted lines
     newspaper(v, sc) {
       const c = h('div', 'news', sc); c.style.left = (v.x || W / 2) + 'px'; c.style.top = (v.y || Math.round(H * 0.6)) + 'px'; if (v.w) c.style.width = v.w + 'px';
@@ -572,7 +584,7 @@
       if (v.color) num.style.color = v.color;
       enter(box, v, 'fadeUp', 0.05, 0.45);
       const m = String(v.value).match(/^([^\d]*)([\d,.]+)(.*)$/);
-      if (m && v.count !== false) {
+      if (m && v.count !== false && isFinite(parseFloat(m[2].replace(/,/g, '')))) {
         const digits = m[2].replace(/,/g, '');
         const indian = /\d,\d\d,\d{3}/.test(m[2]);
         const fmt = new Intl.NumberFormat(indian ? 'en-IN' : 'en-US', { maximumFractionDigits: 0 });
@@ -747,6 +759,9 @@
     if (v.kicker) h('div', 'k', c, esc(v.kicker));
     h('div', 't', c, esc(v.title || ''));
     (v.rows || []).forEach(r => h('div', 'r', c, esc(r[0]) + ': ' + (r[2] ? '<b>' + esc(r[1]) + '</b>' : esc(r[1]))));
+    // the card is always pale: a light look accent (blueprint/chalkboard yellow, a pale brand colour) would vanish on it
+    S._layout.push(() => { const card = lumOf(getComputedStyle(c).backgroundColor); c.querySelectorAll('.r b').forEach(b => {
+      const L = lumOf(getComputedStyle(b).color); if (card != null && L != null && contrast(L, card) < 3) b.style.color = '#B3261E'; }); });
     if (v.signature) h('div', 'sig', c, `<span>${esc(v.signature)}</span>` + (v.signed_by ? `<small>${esc(v.signed_by)}</small>` : ''));
     enter(c, v, 'slideR', 0.1, 0.55, 'translate(-50%,-50%)', v.rot != null ? v.rot : 1.5);
     sfx('swish', T(v.at, 0.1), 0.3);
@@ -894,6 +909,11 @@
       case 'chip': { const e = h('div', 'ov chip ' + (o.style || ''), sc, esc(o.text)); if (o.color) { e.style.background = o.color; e.style.outlineColor = o.color; } inkChip(e); place(e, 'pop', 0.35); sfx('pop', T(o.at, 0.2), 0.18); break; }
       case 'stamp': {
         const e = h('div', 'ov stamp ' + (o.size || ''), sc, esc(o.text));
+        // a long stamp ("big" + two words) ran off both edges on 9:16: shrink it to fit, counting the tilt
+        S._layout.unshift(() => { const w = e.offsetWidth, hh = e.offsetHeight, t = Math.abs(rot) * Math.PI / 180;
+          const max = (W - 80 - hh * Math.sin(t)) / Math.max(0.5, Math.cos(t));
+          if (w > max) { const k = max / w; e.style.fontSize = Math.floor(parseFloat(getComputedStyle(e).fontSize) * k) + 'px';
+            e.style.borderWidth = Math.max(4, Math.round(parseFloat(getComputedStyle(e).borderTopWidth) * k)) + 'px'; } });
         const a = place(e, 'slam', 0.22);
         if (!o.sfx) sfx('impact', a.t0 + 0.2, 0.6);
         A(S._shaker, 'shake', a.t0 + 0.2, 0.28, { amp: 14 });
@@ -906,7 +926,7 @@
         const e = h('div', 'ov big ' + (o.style || 'red'), sc); if (o.size) e.style.fontSize = o.size + 'px';
         const a = place(e, 'pop', 0.3);
         const m = String(o.value).match(/^([^\d]*)([\d,.]+)(.*)$/);
-        if (!m) { e.textContent = String(o.value ?? ''); break; }        // no number in it ("DAY TEN"): shown as text
+        if (!m || !isFinite(parseFloat(m[2].replace(/,/g, '')))) { e.textContent = String(o.value ?? ''); break; }        // no number in it ("DAY TEN"): shown as text, never NaN
         const indian = /\d,\d\d,\d{3}/.test(m[2]), dec = (m[2].split('.')[1] || '').length;
         A(e, 'count', a.t0, o.count_dur || 1, { from: 0, to: parseFloat(m[2].replace(/,/g, '')), prefix: m[1], suffix: m[3], dec, fmt: new Intl.NumberFormat(indian ? 'en-IN' : 'en-US', { minimumFractionDigits: dec, maximumFractionDigits: dec }) });
         if (!o.size) fitWidth(e, String(o.value));     // long values ("2,688 KM") shrink to fit the frame

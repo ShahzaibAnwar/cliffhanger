@@ -1,6 +1,6 @@
 ---
 name: cliffhanger
-description: End-to-end faceless explainer video studio for reels AND long YouTube videos. Finds viral "why/how" ideas, researches facts, writes suspense-and-curiosity scripts with open loops and Part-2 cliffhangers, generates voiceover (ElevenLabs, or free Edge neural voices) with a pacing pass, renders animated videos on the GPU (9:16 reels/Shorts/TikToks, or 16:9 long YouTube videos with chapters and thumbnails) in a "case file" style (notebook paper, bold two-tone headlines, stamps, pencil strikes, terminals, x-rays, counters) or a paper-collage cut-out style, with free AI illustrations and consistent characters, and writes platform-ready captions for Instagram, TikTok, YouTube, Facebook, X, LinkedIn and Threads. Use when the user wants reel/short/TikTok ideas, a reel or video script or story, a voiceover, an animated explainer reel or long-form YouTube explainer, a faceless video series, YouTube chapters, or social captions for a rendered video. Works in any language (English, Hindi/Hinglish, Urdu, ...).
+description: End-to-end faceless explainer video studio for reels AND long YouTube videos. Finds "why/how" ideas (including what beats its own channel in a niche), researches facts, writes suspense scripts with scored hooks and Part-2 cliffhangers, voices them (ElevenLabs or free Edge voices), and renders animated videos on the GPU (9:16 reels/Shorts/TikToks, or 16:9 YouTube videos with chapters and thumbnails) in a "case file" style (notebook paper, two-tone headlines, stamps, pencil strikes, x-rays, counters) or a paper-collage style, with free AI illustrations and 3D close-ups. Writes captions for Instagram, TikTok, YouTube, Facebook, X, LinkedIn and Threads, checks title + cover as one pair, and reads retention exports to name the one fix. Use for reel/short ideas, a script, hook, voiceover, animated explainer reel or long YouTube explainer, a faceless series, chapters, titles or thumbnail text, captions, or why a posted video lost viewers. Any language (English, Hindi/Hinglish, Urdu, ...).
 ---
 
 # Cliffhanger — curiosity reel studio
@@ -87,7 +87,8 @@ there, and say so when you do.
 
 For a niche or topic, run `node "$SKILL_DIR/scripts/outliers.mjs" search "<niche>" --out <workspace>/outliers.md`
 first: videos ranked by how far they beat their own channel's median, with the hook formula of each title
-(story-engine.md → "What's already working"). Use it for ideas and shapes, never to copy.
+(story-engine.md → "What's already working"). Use it for ideas and shapes, never to copy. `outliers.mjs self
+@<the user's channel>` shows which of their own videos and hook formulas beat their median.
 
 Read `references/story-engine.md` → "Idea engine". Produce an **idea slate** of 8–10 ideas in a table:
 title · hook line (first 2 s, spoken) · the twist · the Part-2 cliffhanger · score /25
@@ -137,13 +138,16 @@ Create the project folder: `reel.json`, `art/`. Schema and every component are i
   several scenes goes in `reel.characters` (with a `look`), and each object showing them gets
   `"character": "<name>"`, so it's the same face and clothes every time. Use `image_ref` to keep one
   object consistent across scenes. See `references/visual-style.md` → "AI illustrations".
+  With local SDXL installed (`--check` shows `sdxl: ready`), images are free and unlimited on the NVIDIA GPU: it
+  takes over when Cloudflare is missing, out of daily quota or failing, and `"provider": "sdxl"` keeps every image
+  on the computer. It never runs on the CPU. Budget ~25 s per image; prefer FLUX for hands, faces and characters.
 - Art: follow `references/visual-style.md` → "Drawing objects". First reuse the library
   (`"svg_file": "@lib/heart.svg"`; list it with `ls "$SKILL_DIR/assets/art"`). Draw new objects in
   layers (silhouette clip → kit gradient → hatched shadow side → highlight → `class="draw"` details →
   rough ink outline). Animals, fur, limbs, tails and other organic shapes: generate them with
   `python "$SKILL_DIR/scripts/artkit.py"` helpers (spline silhouettes, fur tufts, tapered tubes,
   `shaded()` for the whole layer stack) instead of hand-placing béziers. Textured surfaces and macro
-  close-ups (skin, cells, a signal along a nerve) can be 3D clips: `"three": "@three/nerve"` on the art, rendered on the
+  close-ups (skin, cells, a signal along a nerve, a throat cut-away) can be 3D clips: `"three": "@three/nerve"` on the art, rendered on the
   GPU and cached at build time (`visual-style.md` → "3D clips").
   If the user supplies images or an image tool is available, use PNG cutouts.
 - **Art review (required for new drawings):**
@@ -410,7 +414,12 @@ Offer the Part-2 script as the next episode — the series engine is the growth 
 
 - Original work only: never copy another creator's brand name, handle, catchphrases or exact
   scripts. The *style* is a genre; the brand comes from `reel.brand`.
-- Facts over drama: dramatize the delivery, never the data. Mark estimates.
+- Facts over drama: dramatize the delivery, never the data. Mark estimates. Never invent a number: if a figure
+  isn't in facts.md, leave it out or ask the user.
+- Learn from other videos, don't copy them: outliers and reference videos inform topics and shapes, never scripts,
+  visuals or titles. Read public listings only; never sign in to a platform or use the user's accounts.
+- Show choices with their scores: two hooks (hooks.mjs), the top title options (package.mjs). Give ONE fix first
+  (retention, engagement), the rest only if asked.
 - Keep reels 35–75 s (sweet spot 45–60 s), 120–170 spoken words in English.
 - GPU first: dedicated GPU, then integrated graphics, then the CPU as the last fallback.
 - Don't publish or post anywhere; the user uploads.

@@ -15,7 +15,8 @@ import { pathToFileURL, fileURLToPath } from 'node:url';
 import { gpuPref, browserGpuArgs, pickEncoder as pickEncoderFor } from './gpu.mjs';
 import { alignWords } from './align.mjs';
 import { lintSvg, overflowProbe, overflowMessage } from './artlint.mjs';
-import { scoreHook, isEnglish } from './hooks.mjs';
+// the hook panel is advice only: if hooks.mjs fails to load (e.g. mid-edit), skip the panel, never the render
+const HOOKS = await import('./hooks.mjs').catch(e => { console.warn(`  (hook panel skipped: hooks.mjs did not load: ${String(e.message || e).split('\n')[0]})`); return null; });
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -524,7 +525,7 @@ function engagementCheck() {
   if (WIDE) { const endDur = (main[main.length - 1] || {}).dur || 0; add(endDur >= 8, 'End card covers the end screen', `last scene ${endDur.toFixed(1)} s`, 'give the end card "min": 18 so YouTube end-screen elements fit'); }
   const score = out.filter(x => x.ok).length;
   // hook panel (hooks.mjs): advice only, not part of the score; English hooks only
-  const hookLine = String(first.vo || '').trim(), hp = isEnglish(hookLine) ? scoreHook(hookLine, { long: WIDE }) : null;
+  const hookLine = String(first.vo || '').trim(), hp = HOOKS && HOOKS.isEnglish(hookLine) ? (() => { try { return HOOKS.scoreHook(hookLine, { long: WIDE }); } catch { return null; } })() : null;
   return { score: `${score}/${out.length}`, checks: out, ...(hp ? { hook: { line: hookLine, verdict: hp.verdict, band: hp.band, formula: hp.formula, weakest: hp.weakest, fix: hp.fix } } : {}) };
 }
 function printEngagement(e) {

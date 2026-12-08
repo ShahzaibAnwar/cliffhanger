@@ -91,7 +91,7 @@ on the dark theme, which the contrast check can't see because the outline stays 
 colour), which works great for the first appearance of a key object. `spring`/`swing` suit small props,
 `slideL`/`slideR` suit reaching arms and incoming objects, and `zoom` suits reveals.
 
-## AI illustrations (Cloudflare free; Gemini paid)
+## AI illustrations (Cloudflare free; local SDXL on the GPU; Gemini paid)
 
 When an image provider is set up (settings page → **Images**), the best-looking option for hero
 objects is a generated illustration. Ask for it in `reel.json`, and keep an SVG as the fallback:
@@ -127,7 +127,9 @@ node scripts/art-preview.mjs <project>/art/gen
   key, provider down, quota used up, AI turned off, a deleted file, and a corrupt file that fails to load.
   Still give every hero object an explicit `svg_file` when no library match fits.
 - **Re-roll** a bad result: change `image_seed` (any number) and run `imagegen.mjs` again; `--force`
-  regenerates everything. When reviewing, look for **stray text** (FLUX sometimes adds fake captions or dates
+  regenerates everything. A **scene** (a cloud deck, the deep ocean, a skyline, the surface of Venus) fills the frame
+  instead of being cut out: prompts that start with a scene word get that automatically, and `"cutout": false` forces it
+  (so they no longer re-roll with "background not removed at the edges"). When reviewing, look for **stray text** (FLUX sometimes adds fake captions or dates
   despite the prompt), extra limbs, and cropped subjects, and re-roll those.
 - Every image is saved as an original (`*.orig.*`) plus the PNG the reel uses: background cut out and
   **trimmed to the subject**, so `w` sets the subject's real size. `imagegen.mjs <project> --reprocess`
@@ -136,7 +138,18 @@ node scripts/art-preview.mjs <project>/art/gen
   "Nano Banana" (**needs billing**: image models have no free quota as of late 2026; better at following
   detailed instructions and edits). Reference images (`image_ref`, `character`) use Cloudflare
   FLUX.2 [klein] (`images.cloudflare_ref_model`), which is on the free tier too.
-  If one fails, the other is tried, and if both fail the `svg_file` fallback is used.
+  If one fails, the next is tried, and if all fail the `svg_file` fallback is used.
+- **Local SDXL (NVIDIA GPU only)**: with Stable Diffusion XL installed (a diffusers folder, default
+  `~/models/sdxl/base-1.0`) and a Python with CUDA PyTorch + diffusers (default `~/tools/gpu/.venv`), images are
+  made on the computer: no key, no daily limit, nothing uploaded. "auto" order is Cloudflare FLUX → SDXL → Gemini,
+  so SDXL takes over when Cloudflare isn't set up, hits its daily limit or fails; `"provider": "sdxl"` uses only
+  the local GPU. It never runs on the CPU: if PyTorch can't see CUDA it stops and the next provider is used. The
+  model loads once per run (~10 s), then ~25 s per 1024 px image on an 8 GB card (under 10 GB, idle weights wait in
+  system memory between steps while all computation stays on the GPU, which is ~2.5× faster than overfilling the
+  card; `images.sdxl_memory: "gpu"` keeps everything on the card). SDXL reads only the first ~77 words of a prompt,
+  so "no text, no border" goes into a negative prompt automatically. It's weaker than FLUX at hands and anatomy and
+  can't follow a reference image, so character scenes keep using FLUX.2 or Gemini (SDXL is their last resort, with
+  a warning). `imagegen.mjs --check` shows whether it's ready.
 - `"enter": "sketch"` needs SVG strokes, so generated images use `blur` (a "develop" effect) instead.
 - **Don't** put text in images, ask for a whole scene in one image, or show real people's faces.
   One object per image, composed in the reel with overlays.
@@ -177,7 +190,9 @@ node scripts/three-render.mjs @three/nerve <project>/art/nerve.mp4 --video 4    
 - **Templates** (`assets/three/`, each lists its options at the top): `skin` (goosebump skin; in a clip the
   bumps rise and the hairs stand up; `raised=0`, `rise=0.4,1.6`), `cells` (red blood cells drifting and
   turning; `n=`, `color=`, `flow=`), `nerve` (a glowing pulse racing down a nerve, a flash where it lands;
-  `pulses=`, `color=`, `speed=`). For something new, copy the closest one.
+  `pulses=`, `color=`, `speed=`), `throat` (a side cut-away of head and throat: air paths blue, food amber;
+  `shot=1`–`7`: breathing push-in, the crossroads, soft palate seals the nose, voice box lifts, epiglottis trapdoor,
+  peristalsis, the larynx dropping from baby to adult; dark backgrounds). For something new, copy the closest one.
 - **The page contract**: an importmap `{"three": "__THREE__", "three/addons/": "__THREE_ADDONS__"}` (filled in by
   three-render.mjs); `w`, `h`, `bg` (and `t` for a still) from the query string; `WebGLRenderer({ preserveDrawingBuffer:
   true, powerPreference: 'high-performance' })`; `window.renderAt(t)` draws the frame at `t` seconds; `window.sceneReady

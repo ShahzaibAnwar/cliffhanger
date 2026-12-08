@@ -35,6 +35,9 @@
     "cloudflare_steps": 6,
     "cloudflare_ref_model": "@cf/black-forest-labs/flux-2-klein-4b",
     "gemini_model": "gemini-2.5-flash-image",
+    "sdxl_steps": 25,
+    "sdxl_guidance": 6.5,
+    "sdxl_memory": "auto",
     "feather": false,
     "max_rerolls": 2
   },

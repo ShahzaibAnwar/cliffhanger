@@ -90,6 +90,15 @@ async function main() {
   k('ELEVENLABS_API_KEY') ? ok('ElevenLabs key', 'set') : soft('ElevenLabs key', 'not set: free Edge voices will be used');
   k('CLOUDFLARE_ACCOUNT_ID') && k('CLOUDFLARE_API_TOKEN') ? ok('Cloudflare Workers AI', 'set (free AI illustrations)') : soft('Cloudflare Workers AI', 'not set: hand-drawn art only');
   k('GEMINI_API_KEY') ? ok('Gemini key', 'set (images need billing)') : soft('Gemini key', 'not set (optional)');
+  {
+    const { sdxlPaths } = await import('./imagegen.mjs');
+    const sp = sdxlPaths(loadSettings().images || {});
+    if (!sp.ok) soft('Local SDXL', 'not installed (optional: free, unlimited AI images on an NVIDIA GPU)');
+    else {
+      const cu = run(sp.python, ['-c', 'import glob,os,sys\nfor d in glob.glob(os.path.join(sys.prefix,"Lib","site-packages","nvidia","*","bin")):\n  os.add_dll_directory(d)\nimport torch,diffusers;print(torch.cuda.is_available(), diffusers.__version__)']);
+      cu && /^True/.test(cu) ? ok('Local SDXL', `model found, CUDA ready (diffusers ${cu.split(' ')[1]}): GPU only`) : soft('Local SDXL', `model found, but ${cu ? 'PyTorch sees no CUDA GPU' : 'the GPU Python has no torch/diffusers'}: it won't run (never on the CPU)`);
+    }
+  }
   const ytv = run('yt-dlp', ['--version']);
   ytv ? ok('yt-dlp', `${ytv.trim()} (outliers.mjs: what's working in a niche)`) : soft('yt-dlp', 'not found: only outliers.mjs needs it (pip install -U yt-dlp)');
 

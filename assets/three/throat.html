@@ -1,0 +1,174 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>html,body{margin:0;background:transparent;overflow:hidden}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"__THREE__","three/addons/":"__THREE_ADDONS__"}}</script>
+</head><body>
+<script type="module">
+// Inside You · the swallow. A stylised side cut-away of head and throat (face points left).
+// ?shot=1 hook push-in, breathing   ?shot=2 crossroads (air + food paths)   ?shot=3 soft palate seals the nose
+// ?shot=4 voice box lifts           ?shot=5 epiglottis trapdoor, food slides past   ?shot=6 peristalsis down the gullet
+// ?shot=7 the larynx drops (baby high → adult low)
+// Clip:   node scripts/three-render.mjs @three/throat out.mp4 --video 5 --set shot=5
+// Still:  node scripts/three-render.mjs @three/throat out.png --set shot=2,t=3
+// Query:  shot=1..7 · bg=0D1230 (dark backgrounds: the bloom glows wash out on paper) · seed=7 · t (a still's moment)
+// Colours: air paths blue, food amber. Deterministic: renderAt(t) only. Contributed from the WonderByte "swallow" Short.
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+try {
+const q = new URLSearchParams(location.search);
+const W = +(q.get('w') || 1080), H = +(q.get('h') || 1080), SHOT = +(q.get('shot') || 1), BG = '#' + (q.get('bg') || '0D1230');
+let seed = +(q.get('seed') || 7); const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;   // seeded: the same clip every render
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(1); renderer.setSize(W, H);
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+document.body.appendChild(renderer.domElement);
+const gl = renderer.getContext(); const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+window.gpuName = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : '';
+
+const scene = new THREE.Scene(); scene.background = new THREE.Color(BG);
+const camera = new THREE.PerspectiveCamera(32, W / H, 0.1, 100);
+scene.add(new THREE.AmbientLight('#b8c6ff', 0.55));
+const key = new THREE.DirectionalLight('#ffffff', 1.6); key.position.set(-4, 6, 8); scene.add(key);
+const rim = new THREE.DirectionalLight('#7dd3fc', 1.0); rim.position.set(6, 2, -5); scene.add(rim);
+
+const V = (x, y, z = 0) => new THREE.Vector3(x, y, z);
+const AIR = new THREE.Color('#38BDF8'), FOOD = new THREE.Color('#F59E0B');
+
+// ---------- head silhouette: glassy extruded profile ----------
+const prof = [[2.5, 5.0], [0.2, 5.4], [-2.0, 4.8], [-2.8, 3.4], [-2.9, 2.6], [-3.8, 1.55], [-3.1, 1.15], [-3.25, 0.75], [-3.05, 0.45], [-3.25, 0.15],
+  [-3.1, -0.4], [-2.85, -0.95], [-1.7, -1.35], [-1.05, -2.0], [-0.95, -5.8], [2.1, -5.8], [2.2, -2.2], [3.3, 0.2], [3.5, 2.6], [3.1, 4.2]];
+const shape = new THREE.Shape(); prof.forEach(([x, y], i) => i ? shape.lineTo(x, y) : shape.moveTo(x, y)); shape.closePath();
+const headGeo = new THREE.ExtrudeGeometry(shape, { depth: 1.6, bevelEnabled: true, bevelThickness: 0.5, bevelSize: 0.45, bevelSegments: 8, curveSegments: 24 });
+headGeo.translate(0, 0, -0.8);
+const head = new THREE.Mesh(headGeo, new THREE.MeshPhysicalMaterial({ color: '#F3C6B4', transparent: true, opacity: 0.07, roughness: 0.4, depthWrite: false, side: THREE.DoubleSide }));
+scene.add(head);
+const outline = new THREE.Line(new THREE.BufferGeometry().setFromPoints([...prof, prof[0]].map(([x, y]) => V(x, y, 1.25))), new THREE.LineBasicMaterial({ color: '#FBE3D6', transparent: true, opacity: 0.85 }));
+scene.add(outline);
+
+// ---------- paths ----------
+const airPts = [V(-3.5, 1.45), V(-2.5, 1.85), V(-1.2, 2.0), V(0.15, 1.75), V(0.75, 1.05), V(0.82, 0.1), V(0.55, -0.8), V(0.3, -1.5), V(0.2, -2.8), V(0.15, -5.7)];
+const foodPts = [V(-3.0, 0.45), V(-1.8, 0.5), V(-0.6, 0.55), V(0.5, 0.3), V(0.88, -0.35), V(1.0, -1.25), V(1.05, -2.6), V(1.05, -5.7)];
+const airCurve = new THREE.CatmullRomCurve3(airPts), foodCurve = new THREE.CatmullRomCurve3(foodPts);
+const tubeMat = (c, o) => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.15, roughness: 0.45, transparent: true, opacity: o, depthWrite: false, side: THREE.DoubleSide });
+const airTube = new THREE.Mesh(new THREE.TubeGeometry(airCurve, 200, 0.3, 24), tubeMat(AIR, 0.35)); scene.add(airTube);
+const foodTube = new THREE.Mesh(new THREE.TubeGeometry(foodCurve, 200, 0.3, 24), tubeMat(FOOD, 0.35)); scene.add(foodTube);
+
+// tongue, hard palate, spine hint
+const tShape = new THREE.Shape(); [[-2.85, 0.22], [-1.5, 0.36], [-0.35, 0.22], [0.28, -0.3], [0.18, -0.95], [-1.0, -0.65], [-2.45, -0.35]].forEach(([x, y], i) => i ? tShape.lineTo(x, y) : tShape.moveTo(x, y));
+const tongue = new THREE.Mesh(new THREE.ExtrudeGeometry(tShape, { depth: 1.0, bevelEnabled: true, bevelThickness: 0.35, bevelSize: 0.22, bevelSegments: 8, curveSegments: 24 }),
+  new THREE.MeshStandardMaterial({ color: '#E06C75', roughness: 0.55 }));
+tongue.geometry.translate(0, 0, -0.5); scene.add(tongue);
+const hard = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.14, 1.5), new THREE.MeshStandardMaterial({ color: '#F1E6D2', roughness: 0.5 })); hard.position.set(-1.6, 1.28, 0); scene.add(hard);
+for (let i = 0; i < 9; i++) { const v = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.42, 1.0), new THREE.MeshStandardMaterial({ color: '#CBD5E1', roughness: 0.7, transparent: true, opacity: 0.35 })); v.position.set(1.95, 0.6 - i * 0.6, -0.2); scene.add(v); }
+
+// soft palate: flap hinged at the back of the hard palate
+const palPivot = new THREE.Group(); palPivot.position.set(-0.55, 1.26, 0); scene.add(palPivot);
+const palGeo = new THREE.CapsuleGeometry(0.13, 0.85, 8, 16); palGeo.rotateZ(Math.PI / 2); palGeo.translate(0.52, 0, 0);
+const palMat = new THREE.MeshStandardMaterial({ color: '#F08A8A', emissive: '#FF4D6D', emissiveIntensity: 0, roughness: 0.5 });
+palPivot.add(new THREE.Mesh(palGeo, palMat)); palPivot.scale.z = 4;
+
+// larynx group: ring of cartilage + two vocal cords + epiglottis
+const lar = new THREE.Group(); scene.add(lar);
+const LAR0 = V(0.28, -1.55);
+const ring = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.1, 16, 48), new THREE.MeshStandardMaterial({ color: '#A7F3D0', emissive: '#34D399', emissiveIntensity: 0.1, roughness: 0.4 }));
+ring.rotation.x = Math.PI / 2; lar.add(ring);
+const ring2 = ring.clone(); ring2.position.y = -0.35; ring2.scale.setScalar(0.92); lar.add(ring2);
+const cordMat = new THREE.MeshStandardMaterial({ color: '#FDE68A', emissive: '#FBBF24', emissiveIntensity: 0.1 });
+const cordL = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.05, 0.12), cordMat), cordR = cordL.clone(); cordL.position.set(-0.17, -0.15, 0); cordR.position.set(0.17, -0.15, 0);
+cordL.rotation.y = 0.0; lar.add(cordL, cordR);
+const epiPivot = new THREE.Group(); epiPivot.position.set(0.05, 0.6, 0); lar.add(epiPivot);
+const epiGeo = new THREE.CapsuleGeometry(0.12, 0.95, 8, 16); epiGeo.translate(0, 0.55, 0);
+const epiMat = new THREE.MeshStandardMaterial({ color: '#DDD6FE', emissive: '#A78BFA', emissiveIntensity: 0.35, roughness: 0.45 });
+const epi = new THREE.Mesh(epiGeo, epiMat); epi.scale.z = 3.6; epi.renderOrder = 5; epiPivot.add(epi);
+
+// bolus + peristalsis rings
+const bolus = new THREE.Mesh(new THREE.SphereGeometry(0.3, 32, 32), new THREE.MeshStandardMaterial({ color: '#F59E0B', emissive: '#F97316', emissiveIntensity: 0.8, roughness: 0.35 }));
+bolus.visible = false; scene.add(bolus);
+const rings = [];
+for (let i = 0; i < 26; i++) {
+  const u = 0.5 + i * 0.019; const p = foodCurve.getPointAt(Math.min(u, 1));
+  const r = new THREE.Mesh(new THREE.TorusGeometry(0.33, 0.05, 10, 40), new THREE.MeshStandardMaterial({ color: '#FDBA74', emissive: '#FB923C', emissiveIntensity: 0.1, transparent: true, opacity: 0 }));
+  r.position.copy(p); r.rotation.x = Math.PI / 2; r.userData.u = u; scene.add(r); rings.push(r);
+}
+
+// air particles
+const parts = [];
+for (let i = 0; i < 46; i++) {
+  const m = new THREE.Mesh(new THREE.SphereGeometry(0.06, 12, 12), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.2, 2.2, 2.8), transparent: true, opacity: 0 }));
+  m.userData = { off: i / 46, jit: V((rnd() - .5) * .3, (rnd() - .5) * .3, (rnd() - .5) * .3) }; scene.add(m); parts.push(m);
+}
+const foodParts = [];
+for (let i = 0; i < 30; i++) {
+  const m = new THREE.Mesh(new THREE.SphereGeometry(0.07, 12, 12), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.8, 1.6, 0.5), transparent: true, opacity: 0 }));
+  m.userData = { off: i / 30 }; scene.add(m); foodParts.push(m);
+}
+const cross = new THREE.Mesh(new THREE.SphereGeometry(0.5, 32, 32), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.5, 2.5, 2.5), transparent: true, opacity: 0, depthWrite: false }));
+cross.position.set(0.75, 0.25, 0); scene.add(cross);
+
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+composer.addPass(new UnrealBloomPass(new THREE.Vector2(W, H), 0.55, 0.5, 0.95));
+composer.addPass(new OutputPass());
+
+const clamp01 = x => Math.min(1, Math.max(0, x));
+const ease = x => { x = clamp01(x); return x * x * (3 - 2 * x); };
+const span = (t, a, b) => ease((t - a) / (b - a));
+const lerp = (a, b, k) => a + (b - a) * k;
+
+// state → scene
+function apply(s) {
+  palPivot.rotation.z = lerp(-0.18, 0.75, s.palate); palMat.emissiveIntensity = 1.4 * s.palateGlow;
+  lar.position.set(LAR0.x - 0.18 * s.lift, LAR0.y + 0.55 * s.lift + 1.7 * s.high, 0);
+  ring.material.emissiveIntensity = 0.1 + 1.3 * s.liftGlow;
+  const close = s.cords; cordL.position.x = lerp(-0.2, -0.09, close); cordR.position.x = lerp(0.2, 0.09, close); cordMat.emissiveIntensity = 0.1 + 1.5 * s.cordGlow;
+  epiPivot.rotation.z = lerp(-0.25, -2.0, s.epi); epiMat.emissiveIntensity = 0.1 + 1.4 * s.epiGlow;
+  bolus.visible = s.bolus >= 0; if (s.bolus >= 0) bolus.position.copy(foodCurve.getPointAt(clamp01(s.bolus)));
+  rings.forEach(r => { const d = s.bolus - r.userData.u; const on = s.peri && d > 0 && d < 0.07; r.visible = s.peri; r.material.opacity = 0.55; r.scale.setScalar(on ? 0.55 : 1); r.material.emissiveIntensity = on ? 1.6 : 0.1; });
+  parts.forEach(m => { const u = (m.userData.off + s.airT) % 1; const p = airCurve.getPointAt(u).add(m.userData.jit); m.position.copy(p); m.material.opacity = s.air * (0.35 + 0.65 * Math.sin(Math.PI * u)); });
+  foodParts.forEach(m => { const u = (m.userData.off + s.foodT) % 1; m.position.copy(foodCurve.getPointAt(u)); m.material.opacity = s.food * (0.35 + 0.65 * Math.sin(Math.PI * u)); });
+  airTube.material.emissiveIntensity = 0.15 + 0.9 * s.airGlow; foodTube.material.emissiveIntensity = 0.15 + 0.9 * s.foodGlow;
+  cross.material.opacity = 0.45 * s.cross; cross.scale.setScalar(0.8 + 0.4 * s.cross);
+}
+const cam = (px, py, pz, lx, ly, lz) => { camera.position.set(px, py, pz); camera.lookAt(lx, ly, lz); };
+const base = () => ({ palate: 0, palateGlow: 0, lift: 0, liftGlow: 0, cords: 0, cordGlow: 0, epi: 0, epiGlow: 0, bolus: -1, peri: false, air: 0, airT: 0, food: 0, foodT: 0, airGlow: 0, foodGlow: 0, cross: 0, high: 0 });
+
+window.renderAt = t => {
+  const s = base();
+  if (SHOT === 1) {                                   // push in, breathing
+    s.air = 1; s.airT = t * 0.28; s.airGlow = 0.4;
+    const k = ease(t / 5); cam(lerp(-6, -3.2, k), lerp(1.2, 0.4, k), lerp(16, 10.5, k), lerp(-0.6, 0.1, k), 0, 0);
+  } else if (SHOT === 2) {                            // crossroads
+    s.air = span(t, 0.0, 0.5); s.airT = t * 0.25; s.airGlow = 0.6 * s.air;
+    s.food = span(t, 1.0, 1.6); s.foodT = t * 0.25; s.foodGlow = 0.6 * s.food;
+    s.cross = span(t, 2.0, 2.6) * (0.75 + 0.25 * Math.sin(t * 7));
+    const k = ease(t / 5); cam(lerp(-2.5, 0.5, k), lerp(1.0, 0.6, k), lerp(9.5, 7.2, k), lerp(-0.4, 0.6, k), 0.2, 0);
+  } else if (SHOT === 3) {                            // soft palate seals the nose
+    s.air = 1 - span(t, 1.0, 1.6); s.airT = t * 0.25; s.palate = span(t, 0.8, 1.6); s.palateGlow = span(t, 0.8, 1.4) * (1 - 0.4 * span(t, 3, 4));
+    const k = ease(t / 4); cam(lerp(-1.6, -0.6, k), lerp(2.2, 1.9, k), lerp(6.4, 5.2, k), -0.2, 1.3, 0);
+  } else if (SHOT === 4) {                            // larynx jumps up
+    s.palate = 1; s.lift = span(t, 0.8, 1.4); s.liftGlow = span(t, 0.7, 1.2) * (1 - 0.5 * span(t, 3, 4)); s.cords = span(t, 2.0, 2.4); s.cordGlow = span(t, 2.0, 2.4);
+    const k = ease(t / 4); cam(lerp(-2.6, -1.8, k), lerp(-0.4, -0.6, k), lerp(6.4, 5.4, k), 0.3, -1.1, 0);
+  } else if (SHOT === 5) {                            // epiglottis trapdoor, food slides past
+    s.palate = 1; s.lift = 1; s.cords = 1; s.epi = span(t, 0.6, 1.4); s.epiGlow = span(t, 0.6, 1.2);
+    s.bolus = lerp(0.05, 0.58, span(t, 0.4, 3.6));
+    const k = ease(t / 5); cam(lerp(-2.4, -1.2, k), lerp(0.4, -0.4, k), lerp(7.0, 6.0, k), 0.4, lerp(0.0, -0.9, k), 0);
+  } else if (SHOT === 6) {                            // peristalsis down the gullet
+    s.palate = 1 - span(t, 0.5, 1.2); s.lift = 1 - span(t, 0.5, 1.2); s.epi = 1 - span(t, 0.5, 1.2); s.cords = 1 - span(t, 0.5, 1.2);
+    s.peri = true; s.bolus = lerp(0.55, 0.99, span(t, 0.3, 4.6));
+    const by = foodCurve.getPointAt(clamp01(s.bolus)).y;
+    cam(-3.4, by + 0.9, 7.6, 0.8, by, 0);
+  } else {                                            // larynx drops: baby high → adult low
+    s.high = 1 - span(t, 1.2, 3.4); s.liftGlow = 0.8; s.air = 0.8; s.airT = t * 0.25; s.food = 0.8; s.foodT = t * 0.25;
+    const k = ease(t / 5); cam(lerp(-3.4, -3.0, k), lerp(0.2, -0.3, k), lerp(9.2, 9.6, k), 0.2, lerp(-0.2, -0.8, k), 0);
+  }
+  apply(s);
+  composer.render();
+};
+window.renderAt(+(q.get('t') || 0));
+window.sceneReady = true; document.title = 'done';
+} catch (e) { document.title = 'error: ' + e.message; }
+</script></body></html>

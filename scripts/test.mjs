@@ -30,8 +30,8 @@ t('scripts parse', () => {
   for (const f of files) sh(process.execPath, ['--check', path.join(HERE, f)]);
   sh(process.execPath, ['--check', path.join(HERE, 'engine', 'engine.js')]);
   const py = pythonCmd();
-  if (py) sh(py, ['-c', `import ast,sys; ast.parse(open(sys.argv[1], encoding='utf-8').read())`, path.join(HERE, 'voiceover.py')]);
-  return `${files.length} node scripts + engine${py ? ' + voiceover.py' : ''}`;
+  if (py) for (const f of ['voiceover.py', 'sdxl.py']) sh(py, ['-c', `import ast,sys; ast.parse(open(sys.argv[1], encoding='utf-8').read())`, path.join(HERE, f)]);
+  return `${files.length} node scripts + engine${py ? ' + voiceover.py, sdxl.py' : ''}`;
 });
 
 t('JSON files are valid', () => {
@@ -153,7 +153,17 @@ t('hook scorer: formulas and weakest-link verdict', () => {
   for (const [l, f] of Object.entries(want)) if (classify(l).formula !== f) throw new Error(`"${l}" → ${classify(l).formula}, expected ${f}`);
   const h = hooksFromText('| # | title | hook line | score |\n|---|---|---|---|\n| 1 | Sleep | Why do you jerk awake? | 20 |\n| 2 | Bites | "Don\'t scratch it." | 18 |');
   if (h.join('|') !== "Why do you jerk awake?|Don't scratch it.") throw new Error('table parse: ' + JSON.stringify(h));
-  return `${good.verdict} vs ${flat.verdict}, 4 formulas named, ideas.md table read`;
+  const plain = hooksFromText('4,500 years ago, a city had drains.\n1. Why do you yawn?\n- Nobody knows.');
+  if (plain.join('|') !== '4,500 years ago, a city had drains.|Why do you yawn?|Nobody knows.') throw new Error('leading number eaten: ' + JSON.stringify(plain));
+  for (const l of ["If Earth's History Were One Day, Humans Arrive at 11:59:54 PM", 'Astronauts come home up to 5 cm taller than when they left.', "A light-year is so big your brain can't hold it",
+    'You live closer to T. rex than T. rex lived to Stegosaurus. How is that possible?', 'Cleopatra lived closer to you than to the pyramids.',
+    'Cleopatra lived closer in time to the Moon landing than to the building of the pyramids.'])
+    if (classify(l).formula !== 'The Scale Shock') throw new Error(`"${l}" → ${classify(l).formula}, expected The Scale Shock`);
+  const myst = scoreHook('Nobody alive can read the writing of the people who built Mohenjo-daro');
+  if (myst.formula !== 'The Mystery' || myst.verdict < 55) throw new Error(`mystery hook: ${myst.formula} ${myst.verdict}`);
+  const cleo = scoreHook('Cleopatra lived closer to you than to the pyramids.');
+  if (cleo.props.SPECIFICITY < 55) throw new Error(`named eras should count as specific: ${cleo.props.SPECIFICITY}`);
+  return `${good.verdict} vs ${flat.verdict}, 7 formulas named, leading numbers kept, a mystery pulls without "you" (${myst.verdict}), time overlaps are Scale Shock`;
 });
 const { checkPair, fromCaptions } = await import('./package.mjs');
 t('title + cover pair check', () => {
@@ -166,13 +176,19 @@ t('title + cover pair check', () => {
   if (c.title !== 'Why you jerk awake' || c.description !== 'Line one. Line two.') throw new Error(JSON.stringify(c));
   return `${bad.issues.length} issues on the bad pair, clean pair passes, captions.md read`;
 });
-const { rankOutliers } = await import('./outliers.mjs');
+const { rankOutliers, selfReport } = await import('./outliers.mjs');
 t('outliers: views over own channel median, thin channels skipped', () => {
   const rows = [...[1, 2, 3, 4, 5].map(i => ({ channel: 'Big', title: 'b' + i, views: 1e6 })), { channel: 'Big', title: 'Big normal', views: 1.2e6 },
     ...[1, 2, 3, 4].map(i => ({ channel: 'Small', title: 's' + i, views: 2000 })), { channel: 'Small', title: 'Why do cats purr? #shorts', views: 20000 }, { channel: 'Thin', title: 'x', views: 5e6 }];
   const r = rankOutliers(rows, { min: 2 });
   if (r.outliers.length !== 1 || r.outliers[0].channel !== 'Small' || r.outliers[0].multiple !== 10 || r.outliers[0].formula !== 'The Question' || r.thin[0]?.channel !== 'Thin') throw new Error(JSON.stringify(r));
-  return 'small channel 10× its median beats a big channel\'s 1.2×';
+  const noisy = rankOutliers(rows, { min: 2, minMedian: 5000, offNiche: new Set(['Small']) });
+  if (noisy.outliers.length || noisy.small !== 1) throw new Error('tiny-median channel not hidden: ' + JSON.stringify(noisy));
+  const marked = rankOutliers(rows, { min: 2, offNiche: new Set(['Small']) });
+  if (!marked.outliers[0].off_niche) throw new Error('off-niche not marked');
+  const self = selfReport([1, 2, 3, 4, 5, 6, 7].map(i => ({ title: 't' + i, views: i * 10 })));
+  if (self.best.some(b => self.worst.includes(b)) || self.best[0].title !== 't7' || self.worst[0].title !== 't1') throw new Error('self best/worst: ' + JSON.stringify(self));
+  return 'small channel 10× its median beats a big channel\'s 1.2×; tiny medians hidden, off-niche marked, self mode splits best/worst';
 });
 t('looks, map and chart render', () => {
   const proj = path.join(tmpProj, 'vis'); fs.mkdirSync(path.join(proj, 'data'), { recursive: true });
@@ -342,7 +358,42 @@ t('3D close-ups render (three.js, when installed)', () => {
   if (!(a > 10 && a < 245)) throw new Error('expected a transparent PNG with cells on it (mean alpha ' + a + ')');
   const s2 = spawnSync(process.execPath, [path.join(HERE, 'three-render.mjs'), '@three/skin', path.join(tmpProj, 'three', 'skin.png'), '--w', '400', '--h', '300', '--bg', 'F1EBDF'], { encoding: 'utf8', cwd: ROOT });
   if (s2.status !== 0) throw new Error('skin template failed: ' + (s2.stderr || '').slice(-300));
-  return 'cells (transparent) + skin (paper background)';
+  const s3 = spawnSync(process.execPath, [path.join(HERE, 'three-render.mjs'), '@three/throat', path.join(tmpProj, 'three', 'throat.png'), '--w', '400', '--h', '400', '--set', 'shot=5,t=2'], { encoding: 'utf8', cwd: ROOT });
+  if (s3.status !== 0) throw new Error('throat template failed: ' + (s3.stderr || '').slice(-300));
+  return 'cells (transparent) + skin (paper background) + throat (shot 5)';
+});
+t('16:9 split fits tall art above the subtitles; big stamps, "+" counters and blueprint file flags', () => {
+  const proj = path.join(tmpProj, 'wide-fit'); fs.mkdirSync(path.join(proj, 'art'), { recursive: true });
+  fs.writeFileSync(path.join(proj, 'art', 'door.svg'), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 800"><rect x="20" y="20" width="260" height="760" fill="#5A3A1B" stroke="#111" stroke-width="10"/></svg>');
+  fs.writeFileSync(path.join(proj, 'reel.json'), JSON.stringify({ format: { width: 1920, height: 1080 }, scenes: [
+    { id: 'door', duration: 2, headline: ['DOOR'], visual: { type: 'art', svg_file: 'art/door.svg', w: 600, shadow: false } },
+    { id: 'raw', duration: 2, headline: ['RAW'], visual: { type: 'art', svg_file: 'art/door.svg', w: 600, shadow: false, fit: false } }] }));
+  const r = spawnSync(process.execPath, [path.join(HERE, 'render.mjs'), proj, '--stills'], { encoding: 'utf8', cwd: ROOT, maxBuffer: 64 << 20 });
+  if (r.status !== 0) throw new Error((r.stderr || r.stdout).slice(-400));
+  const row = f => spawnSync('ffmpeg', ['-v', 'error', '-i', path.join(proj, 'build', 'stills', f), '-vf', 'crop=120:4:1322:1000,scale=1:1', '-f', 'rawvideo', '-pix_fmt', 'gray', '-'], { maxBuffer: 1 << 20 }).stdout?.[0];
+  const [fit, raw] = [row('01.png'), row('02.png')];
+  if (!(fit > 150 && raw < 110)) throw new Error(`door at y 1000: fitted ${fit} (want paper), fit:false ${raw} (want the door)`);
+  const p2 = path.join(tmpProj, 'stamp-fit'); fs.mkdirSync(p2, { recursive: true });
+  fs.writeFileSync(path.join(p2, 'reel.json'), JSON.stringify({ scenes: [
+    { id: 'st', duration: 2, headline: ['SAME'], overlays: [{ type: 'stamp', size: 'big', text: 'SAME MOMENT AGAIN', rot: -5, x: 540, y: 1100, at: 0.2 }, { type: 'counter', value: '+10%', y: 1400, at: 0.2 }] },
+    { id: 'lab', theme: 'dark', look: 'blueprint', duration: 2, headline: ['FILE'], overlays: [{ type: 'labfile', title: 'VENUS', x: 540, y: 1100, rows: [['#1', 'CLASSIFIED', true]] }] }] }));
+  const r2 = spawnSync(process.execPath, [path.join(HERE, 'render.mjs'), p2, '--stills'], { encoding: 'utf8', cwd: ROOT, maxBuffer: 64 << 20 });
+  const all = (r2.stdout || '') + (r2.stderr || '');
+  if (r2.status !== 0 || /off canvas|page error/i.test(all)) throw new Error('stamp/counter scene: ' + all.slice(-400));
+  // the stamp's ink stays inside the frame: the outer 30 px columns hold no stamp red
+  const edge = spawnSync('ffmpeg', ['-v', 'error', '-i', path.join(p2, 'build', 'stills', '01.png'), '-vf', 'crop=30:200:0:1000,format=rgb24,scale=1:1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1 << 20 }).stdout;
+  if (edge && edge[0] - edge[2] > 40) throw new Error('the big stamp runs off the left edge');
+  return `tall art fitted (row ${fit} vs ${raw} with fit:false); long big stamp kept in frame`;
+});
+const IMGGEN = await import('./imagegen.mjs');
+t('imagegen: scene prompts fill the frame instead of being cut out', () => {
+  const m = IMGGEN;
+  if (!m.isScene({ image_prompt: 'a sea of clouds seen from a plane' }) || !m.isScene({ image_prompt: 'the deep ocean, a faint light' })) throw new Error('scene prompt not detected');
+  if (m.isScene({ image_prompt: 'a bird flying across the night sky' }) || m.isScene({ image_prompt: 'a human heart' })) throw new Error('a subject read as a scene');
+  if (!m.isScene({ image_prompt: 'a cat', cutout: false }) || m.isScene({ image_prompt: 'a skyline', cutout: true })) throw new Error('cutout hint ignored');
+  for (const st of Object.keys(m.STYLES)) { const p = m.fullPrompt({ image_prompt: 'the deep ocean' }, st);
+    if (/isolated|generous empty margin|centred with empty space|on a plain (pure )?white background|solid black background/i.test(p)) throw new Error(`${st} still asks for a cut-out: ${p}`); }
+  return 'scene words lead the prompt → full frame in every style; cutout true/false wins';
 });
 t('ink auto keeps dark hair, caption band covers art and compare labels, cut-ins split long shots', () => {
   const proj = path.join(tmpProj, 'why04'); fs.mkdirSync(path.join(proj, 'art'), { recursive: true }); fs.mkdirSync(path.join(proj, 'build'), { recursive: true });
@@ -587,6 +638,23 @@ t('3D clips: "three" art renders once on the GPU, moves, is cached, falls back t
   if (!(d / a.length > 0.5)) throw new Error('the clip does not move (frame difference ' + (d / a.length).toFixed(2) + ')');
   const gpu = (first.match(/3d: nerve .* · (.+)$/m) || ['', 'unknown'])[1];
   return `clip moves (Δ ${(d / a.length).toFixed(1)}), cached, fallback works · ${gpu.slice(0, 40)}`;
+});
+const IG = await import('./imagegen.mjs');
+t('local SDXL: GPU only, never the CPU; short prompt + negative', () => {
+  const pr = IG.sdxlPrompt({ image_prompt: 'a human heart' }, 'engraving');
+  if (/Absolutely no/i.test(pr) || !/^Vintage scientific engraving illustration of a human heart/.test(pr) || !/text/.test(IG.SDXL_NEGATIVE)) throw new Error('prompt: ' + pr);
+  if (IG.sdxlPaths({ sdxl_model: path.join(os.tmpdir(), 'no-such-sdxl') }).ok) throw new Error('missing model counted as ready');
+  const sp = IG.sdxlPaths({});
+  if (!sp.ok) return 'prompt/paths checked (SDXL not installed here: GPU run skipped)';
+  const worker = path.join(HERE, 'sdxl.py'), job = JSON.stringify({ prompt: 'a red apple on a white background', seed: 1, width: 512, height: 512, steps: 4, out: path.join(tmpProj, 'sdxl.png') });
+  // with the GPU hidden from PyTorch it must refuse, not fall back to the CPU
+  const off = spawnSync(sp.python, [worker, '--model', sp.model], { input: job + '\n', encoding: 'utf8', env: { ...process.env, CUDA_VISIBLE_DEVICES: '' }, timeout: 120000 });
+  const first = JSON.parse((off.stdout || '{}').split('\n')[0] || '{}');
+  if (first.ready !== false || !/GPU only/.test(first.error || '')) throw new Error('no-GPU run did not refuse: ' + (off.stdout || off.stderr).slice(0, 300));
+  const on = spawnSync(sp.python, [worker, '--model', sp.model], { input: job + '\n' + JSON.stringify({ quit: true }) + '\n', encoding: 'utf8', timeout: 300000 });
+  const lines = (on.stdout || '').trim().split('\n').map(l => { try { return JSON.parse(l); } catch { return {}; } });
+  if (!lines[0]?.ready || !lines[1]?.ok || !fs.existsSync(path.join(tmpProj, 'sdxl.png'))) throw new Error('GPU run failed: ' + (on.stdout + on.stderr).slice(-400));
+  return `refuses without CUDA; ${lines[0].gpu} made a 512 px image in ${lines[1].seconds}s (${lines[0].memory})`;
 });
 const { pickStyle } = await import('./style.mjs');
 t('auto style picks a look from the topic', () => {

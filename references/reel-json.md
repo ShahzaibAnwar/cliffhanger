@@ -10,7 +10,8 @@ use the **split layout** by default: the headline sits in the left column, art d
 full-width chapter cards. The safe-zone check watches the YouTube player bar instead of Reels buttons, and
 the final render also writes `out/thumbnail.jpg` (1280 × 720).
 
-16:9 recipe (used across several long videos): art slot centre x = 1380, y = 560 (`w` 560–900); chips, captions
+16:9 recipe (used across several long videos): art slot centre x = 1380, y = 560 (`w` 560–900; tall art is shrunk to fit
+between the top bar and the subtitles, `"fit": false` keeps the given size); chips, captions
 and big numbers at x = 480, y = 620–880; left-column captions ≤ 40 characters; chapter cards dark, ~1.7 s,
 `transition: "glitch"`, `headline_style: "center"`, `headline_y: 360`, `headline_size: 170`; end card `"min": 18`.
 Overlays are kept inside the canvas automatically (with room for the camera push), and the stills check
@@ -98,6 +99,7 @@ a pop. A whoosh right on a cut is left to the cut's own swish. `--stills` warns 
 `assets/art/`) | `svg` (inline string) | `image` (png/jpg path) | **`image_prompt`** (AI-generated
 by `imagegen.mjs`; keep an `svg_file` as fallback; `"ai_label": true` at the top of the reel, or a text, marks every
 generated picture "AI ILLUSTRATION" in its corner, and `"ai_label": false` on one object hides it there). AI keys: `image_style`, `image_seed`,
+`cutout` (`false`: keep the whole frame, for scenes such as a cloud deck or the deep ocean; prompts that start with a scene word, like "the deep ocean…" or "a sea of clouds…", get this automatically, and `true` forces a cut-out),
 `image_ref` (reference image for a consistent variant), `character` (a name from `reel.characters`),
 `finish` (`collage`: grayscale halftone cut-out with a paper edge · `print`: photo print with a white border and
 tape · `torn`: torn-paper edges · `tone: "bw"` makes a print black and white), `photo_query` (real free-licence photo,

@@ -46,7 +46,9 @@ settings, `voiceover.py` retries automatically with a simpler request.
 | `audio.bed` (`drone`/`none`), `bed_volume`, `music`, `music_volume`, `sfx`, `lufs` | mix defaults |
 | `captions.platforms, always_hashtags, emoji` (`none`/`light`/`heavy`) | captions.md defaults |
 | `images.ai_label` | `true` or a text: every AI-generated picture gets a small "AI ILLUSTRATION" mark in its corner (reel.json `"ai_label"` overrides; off by default) |
-| `images.provider` | `auto` (Cloudflare first, Gemini second) · `cloudflare` · `gemini` · `off` |
+| `images.provider` | `auto` (Cloudflare, then local SDXL, then Gemini) · `cloudflare` · `sdxl` (local NVIDIA GPU only) · `gemini` · `off` |
+| `images.sdxl_model, sdxl_python` | SDXL diffusers folder (default `~/models/sdxl/base-1.0`, or env `SDXL_MODEL`) and a Python with CUDA PyTorch + diffusers (default `~/tools/gpu/.venv`, or env `CLIFF_GPU_PYTHON`) |
+| `images.sdxl_steps, sdxl_guidance, sdxl_memory` | 25 steps, guidance 6.5; memory `auto` (idle weights in system memory on cards under 10 GB, compute on the GPU) · `gpu` (all on the card) · `offload`. Never the CPU |
 | `images.style` | default look: `auto` (engraving; engraving-dark on dark scenes) · `engraving` · `diagram` · `photo` · `xray` |
 | `images.cloudflare_model, cloudflare_steps, gemini_model, feather` | provider models (FLUX schnell, up to 8 steps; Gemini 2.5 Flash Image) and soft-edge option |
 | `images.cloudflare_ref_model` | model used when there is a reference image (`character`, `image_ref`): `@cf/black-forest-labs/flux-2-klein-4b` (default) or `flux-2-klein-9b` |
