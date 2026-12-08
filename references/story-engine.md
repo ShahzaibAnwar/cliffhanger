@@ -20,6 +20,25 @@ A strong idea sits where an everyday experience meets a hidden, slightly scary m
 myth-buster lists, recent science news (last 30 days), comments on the user's own past reels
 ("do one on ___"), and every Part-2 cliffhanger you've already promised.
 
+**What's already working (data, not guesses)**: `node scripts/outliers.mjs search "<topic or niche>"` finds the
+channels making this kind of video, reads their recent Shorts and ranks each one by **views ÷ its own channel's
+median** (raw views only rank channel size). `--long` for 16:9, `channels @a @b` for channels the user names,
+`--out <workspace>/outliers.md` to keep the table. Read the top 5 for the *idea and the shape*, never to copy a
+script or visuals; name the formula they share, then put the ideas this channel could make on the slate (mark
+them "outlier-backed"). Public listings only: no sign-in, nothing posted.
+
+## Hook formulas
+
+`node scripts/hooks.mjs list` prints 17 hook formulas for explainers (The Statistic, Scale Shock, Question, Body
+Moment, Myth Flip, Mystery, Impossible Claim, Warning, Mistake, Hidden Thing, Superlative, Comparison, Before and
+After, Origin, List, Clock, Direct Address), each with an example and the way it fails.
+`node scripts/hooks.mjs score "line" "line" …` (or `--file ideas.md`) scores each hook on SPECIFICITY, CURIOSITY,
+BREVITY and PULL (stakes, or "you" early), weighted toward the weakest, and names the formula. Write **five**
+hooks off different formulas, score them, keep the top two: the best is the hook, the runner-up becomes
+`hook_variants` "b". A heuristic: it catches flat, vague and self-answering lines; it can't pick between two good
+ones (the 3-second hold does). English only: score the English draft of an Urdu/Hindi hook. Vary the formula
+across episodes (repeating one shape every day is what makes a series feel templated).
+
 **Score each idea /25** (5 each): Relatability (has the viewer felt this?) · Stakes (death, pain,
 disgust, money, status) · Visual-ability (can it be drawn as objects/diagrams?) · Series potential
 (does the answer open another question?) · Fact-checkability (can you source the core claim?).

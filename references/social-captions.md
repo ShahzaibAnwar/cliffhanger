@@ -51,8 +51,22 @@ Write `out/captions.md` after the final render. Base everything on the actual sc
 ## Extras
 - **Pinned comment:** "Part 2 drops tomorrow: <teaser>. Guess the answer below 👇"
 - **Alt text:** <one-sentence description of the visuals for accessibility>
-- **Thumbnail/cover text:** <3–5 word headline from the strongest scene>
+- **Thumbnail/cover text:** <2–4 word headline from the strongest scene, NOT repeating the title's words>
 - **Sources:** <from facts.md>
 ```
 
 Emojis: 0–3 per caption, only where they add meaning (👉 🧠 ⚠️). None on LinkedIn headlines.
+
+## Title + cover, as one pair
+
+The feed shows the title and the cover together, so they must not say the same thing twice: different words, the
+same promise (title "Why your body jerks awake", cover "NOT A JOLT / A GUNSHOT"). Keep titles under 60 characters
+(desktop search cuts there; a phone feed shows about 40, so the subject goes first), at most two all-caps words, and
+a number, name or year over any adjective ("insane", "secret", "amazing" read as spam). 2–4 words on the cover.
+
+**Search test:** write the three searches this video should win ("why do i jerk awake", "hypnic jerk"). Their words
+must be in the title and the first two description lines (the only lines shown before "more"). If they aren't,
+fix the title, not the description. Hashtags and tags are weak signals: use them for spellings and names people
+type, not as a strategy.
+
+`node scripts/package.mjs <project> --title "…" --title "…" --query "…"` checks all of this and ranks the options.

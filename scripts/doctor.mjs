@@ -90,6 +90,8 @@ async function main() {
   k('ELEVENLABS_API_KEY') ? ok('ElevenLabs key', 'set') : soft('ElevenLabs key', 'not set: free Edge voices will be used');
   k('CLOUDFLARE_ACCOUNT_ID') && k('CLOUDFLARE_API_TOKEN') ? ok('Cloudflare Workers AI', 'set (free AI illustrations)') : soft('Cloudflare Workers AI', 'not set: hand-drawn art only');
   k('GEMINI_API_KEY') ? ok('Gemini key', 'set (images need billing)') : soft('Gemini key', 'not set (optional)');
+  const ytv = run('yt-dlp', ['--version']);
+  ytv ? ok('yt-dlp', `${ytv.trim()} (outliers.mjs: what's working in a niche)`) : soft('yt-dlp', 'not found: only outliers.mjs needs it (pip install -U yt-dlp)');
 
   const s = loadSettings();
   const voices = s.voice?.elevenlabs?.voices || [];

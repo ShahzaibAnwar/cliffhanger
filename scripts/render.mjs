@@ -15,6 +15,7 @@ import { pathToFileURL, fileURLToPath } from 'node:url';
 import { gpuPref, browserGpuArgs, pickEncoder as pickEncoderFor } from './gpu.mjs';
 import { alignWords } from './align.mjs';
 import { lintSvg, overflowProbe, overflowMessage } from './artlint.mjs';
+import { scoreHook, isEnglish } from './hooks.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -361,7 +362,7 @@ const W = parseInt(reel.format?.width || 1080, 10), H = parseInt(reel.format?.he
 const TIMELINE = { total: TOTAL, look: reel.look || ANIM.look || 'case-file', captions: SUBS.burn ? (SUBS.style || 'word') : null,
   hook: (scenes.find(x => x.vo) || {}).vo || '', format: `${W}x${H}`,
   scenes: scenes.map(x => ({ id: x.id, start: x.start, end: x.end, visual: x.visual?.type || null, beat: !!x._beatOf, theme: x.theme,
-    headline: [].concat(x.headline || []).join(' ').slice(0, 60) || undefined })) };
+    headline: [].concat(x.headline || []).join(' ').slice(0, 60) || undefined, vo: x._beatOf ? undefined : String(x.vo || '').slice(0, 140) || undefined })) };
 fs.writeFileSync(path.join(build, 'timeline.json'), JSON.stringify(TIMELINE, null, 1));
 const data = {
   size: { w: W, h: H }, layout: reel.layout || null, geo: GEO ? { countries: GEO.countries } : null, mascot: reel.mascot || null, ai_label: reel.ai_label ?? SETTINGS.images?.ai_label ?? false, mouth: MOUTH,
@@ -522,11 +523,14 @@ function engagementCheck() {
   // 9. 16:9: end card long enough for YouTube end screens (5–20 s)
   if (WIDE) { const endDur = (main[main.length - 1] || {}).dur || 0; add(endDur >= 8, 'End card covers the end screen', `last scene ${endDur.toFixed(1)} s`, 'give the end card "min": 18 so YouTube end-screen elements fit'); }
   const score = out.filter(x => x.ok).length;
-  return { score: `${score}/${out.length}`, checks: out };
+  // hook panel (hooks.mjs): advice only, not part of the score; English hooks only
+  const hookLine = String(first.vo || '').trim(), hp = isEnglish(hookLine) ? scoreHook(hookLine, { long: WIDE }) : null;
+  return { score: `${score}/${out.length}`, checks: out, ...(hp ? { hook: { line: hookLine, verdict: hp.verdict, band: hp.band, formula: hp.formula, weakest: hp.weakest, fix: hp.fix } } : {}) };
 }
 function printEngagement(e) {
   console.log(`\nEngagement check: ${e.score}  (rules and sources: references/engagement.md)`);
   for (const c of e.checks) console.log(`  ${c.ok ? '✔' : '✘'} ${c.rule}: ${c.detail}${c.ok ? '' : '\n      → ' + c.fix}`);
+  if (e.hook) console.log(`  · hook panel: ${e.hook.verdict} ${e.hook.band} · ${e.hook.formula}${e.hook.band === 'STRONG' ? '' : ` · weakest ${e.hook.weakest}: ${e.hook.fix}`}  (node scripts/hooks.mjs score "…" tries rewrites)`);
 }
 
 function chaptersText() {

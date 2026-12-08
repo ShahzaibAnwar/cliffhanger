@@ -85,6 +85,10 @@ updated), build it once: `node "$SKILL_DIR/scripts/gallery.mjs"` (~4 min, offlin
 it says which hooks, looks, lengths and scene types hold *this* audience. Lean ideas and scripts toward what works
 there, and say so when you do.
 
+For a niche or topic, run `node "$SKILL_DIR/scripts/outliers.mjs" search "<niche>" --out <workspace>/outliers.md`
+first: videos ranked by how far they beat their own channel's median, with the hook formula of each title
+(story-engine.md → "What's already working"). Use it for ideas and shapes, never to copy.
+
 Read `references/story-engine.md` → "Idea engine". Produce an **idea slate** of 8–10 ideas in a table:
 title · hook line (first 2 s, spoken) · the twist · the Part-2 cliffhanger · score /25
 (relatability, stakes/shock, visual-ability, series potential, fact-checkability).
@@ -104,6 +108,9 @@ Follow `references/story-engine.md` → "Beat map" and "Script rules". Write `<p
 table: `# · VO line · on-screen headline (line1 / PUNCH) · visual idea · curiosity device`.
 Then run the **scorecard** in that file and rewrite until it passes (hook ≤ 2 s, an open loop
 every ~10 s, one visual idea per line, a cliffhanger that is bigger than the opening question).
+**Hook:** write five off different formulas, score them with `node "$SKILL_DIR/scripts/hooks.mjs" score "…" "…"`,
+show the user the top two with their scores; the runner-up goes into `hook_variants` (story-engine.md → "Hook
+formulas"). Render's engagement check repeats the panel for the hook in reel.json.
 Show the script to the user before building unless they asked for a one-shot run.
 
 Language: VO in the user's language/register (Hinglish, Urdu, English...). On-screen headlines are
@@ -330,6 +337,11 @@ the split layout puts headlines left and art right automatically (see reel-json.
 - **Render time:** GPU + parallel tabs render 5,000+ frames in a few minutes. Keep the computer awake and
   plugged in during long renders; the progress line shows fps and an ETA and warns if the frame rate collapses
   (sleep or overheating). The cover becomes `out/thumbnail.jpg`.
+- **Shorts from the long video:** pick 20–55 s stretches that survive without the rest: they open on a complete
+  thought (not "so, as we saw"), contain a turn (a claim, then the proof or the twist) and end on a line, not a
+  trail-off. For each, write a NEW first line (score it with `hooks.mjs`), copy those scenes into a vertical
+  reel.json (the same art works; headlines go back to the top), and end on the question the long video answers.
+  Rank candidates and show the user the top 3–5 with times and first lines.
 
 ## 7.57 More visuals: maps, charts, a talking mascot, real music
 
@@ -354,7 +366,12 @@ When the user shares results, import them: `analytics.mjs retention <project> <e
 retention export), or read the numbers off their insights screenshots (Read the image) and enter them:
 `analytics.mjs point <project> 3=78 10=55 30=41` and `analytics.mjs add <project> --views … --avg … --shares …`.
 `analytics.mjs show <project>` says which scenes lost viewers (the opening always loses the most: compare it with
-their average); `analytics.mjs report` writes `learnings.md` for the whole workspace. Summarise what to do more or
+their average), then splits the loss into three problems with three fixes: **hook leak** (lost by 3 s on a reel,
+30 s on a long video: fix the first line and frame), **cliffs** (single moments people left at, with the scene and
+the line being said: usually an unsignposted jump, a long setup or a held visual) and **slide** (steady loss
+through the middle: pacing, so cut rather than rewrite). It ends with ONE fix; give the user that one first, the
+rest only if asked. If the hook holds and there are no cliffs, the problem is packaging (title + cover:
+`package.mjs`). `analytics.mjs report` writes `learnings.md` for the whole workspace (hooks grouped by formula). Summarise what to do more or
 less of, and use it for the next ideas. Don't over-read fewer than ~5 videos.
 
 ## 7.59 Batch production (several episodes, e.g. overnight)
@@ -377,6 +394,11 @@ Follow `references/social-captions.md` and write `<project>/out/captions.md` wit
 block for Instagram Reels, TikTok, YouTube Shorts (title + description), Facebook Reels, X,
 LinkedIn and Threads, plus alt text and a pinned-comment line. Captions must tease, not spoil, the
 Part-2 cliffhanger.
+Then check the title and cover as one pair: `node "$SKILL_DIR/scripts/package.mjs" <project> --query "<what people
+type>"` (title from the YouTube block, cover text from reel.json). Write 5–10 title options, pass each as `--title`
+to rank them, and fix anything it flags: over 60 characters, the cover repeating the title's words, more than 4
+words on the cover, vague adjectives instead of a number or name, search words missing from the title and the first
+two description lines.
 
 ## 9. Deliver
 

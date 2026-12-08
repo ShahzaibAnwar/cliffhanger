@@ -83,7 +83,13 @@ moves with the voice, and free CC0 / CC BY music by mood.
 
 **Learns from your numbers:** import each video's retention (YouTube Studio export, or numbers read from your
 insights screenshots); `analytics.mjs` shows which scenes lost viewers and writes `learnings.md` (which hooks, looks,
-lengths and scene types work for *your* audience) for Claude to use when planning the next ones.
+lengths and scene types work for *your* audience) for Claude to use when planning the next ones. It splits each
+video's loss into the hook leak, cliffs (with the line being said when people left) and the slow slide, and names
+ONE fix.
+
+**Ideas, hooks and titles from data:** `outliers.mjs` finds what is working in a niche (videos ranked by how far they
+beat their own channel's median, via yt-dlp on public listings); `hooks.mjs` scores hook lines and names the formula
+(17 formulas for explainers); `package.mjs` checks the title and cover text as one pair (length, repeats, search words).
 
 **Batch production:** `batch.mjs` produces every planned episode overnight (keeps the computer awake, resumes after a
 stop) and ends with a review page of covers, scores and captions.
@@ -193,7 +199,10 @@ scripts/
   photos.mjs                free-licence photo finder: search, download, cut-out or print, credits
   gallery.mjs               style gallery: every look, caption style and finish as images/clips + one page
   style.mjs                 automatic style per topic (look + captions + music) from an editable map
-  analytics.mjs             retention import, scene-by-scene drops, learnings across videos
+  analytics.mjs             retention import, scene-by-scene drops, hook leak / cliffs / slide, learnings across videos
+  hooks.mjs                 hook scorer + 17 hook formulas for explainers
+  outliers.mjs              what's working in a niche: views ÷ the channel's own median (yt-dlp, public listings)
+  package.mjs               title + cover text checked as one pair, ranked options, search test
   batch.mjs                 overnight production of many episodes + review page
   inbox.mjs                 hand-off folder: prompt packs for Gemini/Veo, imports your own files
   library.mjs               shared search, licence filter, download and credits (images + sounds)

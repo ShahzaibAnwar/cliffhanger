@@ -137,6 +137,43 @@ t('retention import (CSV with % positions or seconds)', () => {
   if (a[1].t !== 30 || a[1].r !== 60 || b[1].t !== 30 || b[1].r !== 55) throw new Error(JSON.stringify({ a, b }));
   return 'YouTube export + generic CSV';
 });
+const { leaks } = await import('./analytics.mjs');
+t('retention: hook leak, cliffs with the line said, slide', () => {
+  const tl = { total: 40, format: '1080x1920', scenes: [{ id: 'a', start: 0, vo: 'Why?' }, { id: 'b', start: 4, vo: 'Myth.' }, { id: 'jump', start: 22, vo: 'Now 1890.' }, { id: 'e', start: 30 }] };
+  const curve = [[0, 100], [3, 74], [6, 70], [10, 67], [14, 65], [18, 63], [22, 61], [24, 50], [30, 46], [40, 42]].map(([t, r]) => ({ t, r }));
+  const L = leaks(curve, tl);
+  if (L.hook_leak !== 26 || L.cliffs[0]?.scene !== 'jump' || L.cliffs[0].said !== 'Now 1890.' || !(L.slide_per_s > 0)) throw new Error(JSON.stringify(L));
+  return `leak ${L.hook_leak}%, cliff at ${L.cliffs[0].from} s (${L.cliffs[0].scene}), slide ${L.slide_per_s}%/s`;
+});
+const { scoreHook, classify, hooksFromText } = await import('./hooks.mjs');
+t('hook scorer: formulas and weakest-link verdict', () => {
+  const good = scoreHook('Why do you jerk awake right as you fall asleep?'), flat = scoreHook('This is an amazing video about sleep, basically.');
+  if (!(good.verdict >= 55 && flat.verdict < 45)) throw new Error(`good ${good.verdict}, flat ${flat.verdict}`);
+  const want = { 'Scientists still can\'t explain why you yawn.': 'The Mystery', "Don't scratch a mosquito bite.": 'The Warning', '7 lakh people die every year.': 'The Statistic', 'Everyone says goldfish forget in 3 seconds.': 'The Myth Flip' };
+  for (const [l, f] of Object.entries(want)) if (classify(l).formula !== f) throw new Error(`"${l}" → ${classify(l).formula}, expected ${f}`);
+  const h = hooksFromText('| # | title | hook line | score |\n|---|---|---|---|\n| 1 | Sleep | Why do you jerk awake? | 20 |\n| 2 | Bites | "Don\'t scratch it." | 18 |');
+  if (h.join('|') !== "Why do you jerk awake?|Don't scratch it.") throw new Error('table parse: ' + JSON.stringify(h));
+  return `${good.verdict} vs ${flat.verdict}, 4 formulas named, ideas.md table read`;
+});
+const { checkPair, fromCaptions } = await import('./package.mjs');
+t('title + cover pair check', () => {
+  const bad = checkPair('The INSANE Secret Behind Sleep Starts That NOBODY Talks ABOUT', ['SLEEP STARTS', 'EXPLAINED NOW TODAY'], { queries: ['why do i jerk awake'] });
+  const kinds = bad.issues.map(i => i[0]);
+  for (const k of ['length', 'shouting', 'vague', 'duplicate', 'cover-length', 'search']) if (!kinds.includes(k)) throw new Error(`missed ${k}: ${kinds}`);
+  const ok = checkPair('Why your body jerks awake', ['NOT A JOLT', 'A GUNSHOT'], { queries: ['why do i jerk awake'], description: 'Why do I jerk awake when I fall asleep?' });
+  if (ok.issues.length) throw new Error('clean pair flagged: ' + JSON.stringify(ok.issues));
+  const c = fromCaptions('## TikTok\nx\n## YouTube Shorts\n**Title:** Why you jerk awake\n**Description:** Line one.\nLine two.\nLine three.\n## X\ny');
+  if (c.title !== 'Why you jerk awake' || c.description !== 'Line one. Line two.') throw new Error(JSON.stringify(c));
+  return `${bad.issues.length} issues on the bad pair, clean pair passes, captions.md read`;
+});
+const { rankOutliers } = await import('./outliers.mjs');
+t('outliers: views over own channel median, thin channels skipped', () => {
+  const rows = [...[1, 2, 3, 4, 5].map(i => ({ channel: 'Big', title: 'b' + i, views: 1e6 })), { channel: 'Big', title: 'Big normal', views: 1.2e6 },
+    ...[1, 2, 3, 4].map(i => ({ channel: 'Small', title: 's' + i, views: 2000 })), { channel: 'Small', title: 'Why do cats purr? #shorts', views: 20000 }, { channel: 'Thin', title: 'x', views: 5e6 }];
+  const r = rankOutliers(rows, { min: 2 });
+  if (r.outliers.length !== 1 || r.outliers[0].channel !== 'Small' || r.outliers[0].multiple !== 10 || r.outliers[0].formula !== 'The Question' || r.thin[0]?.channel !== 'Thin') throw new Error(JSON.stringify(r));
+  return 'small channel 10× its median beats a big channel\'s 1.2×';
+});
 t('looks, map and chart render', () => {
   const proj = path.join(tmpProj, 'vis'); fs.mkdirSync(path.join(proj, 'data'), { recursive: true });
   fs.writeFileSync(path.join(proj, 'data', 'u.csv'), 'year,n\n2020,1\n2021,3\n2022,6\n');

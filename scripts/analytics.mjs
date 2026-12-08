@@ -16,6 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadSettings } from './settings-lib.mjs';
+import { classify, isEnglish } from './hooks.mjs';
 
 const readJson = p => { try { return JSON.parse(fs.readFileSync(p, 'utf8').replace(/^﻿/, '')); } catch { return null; } };
 const A = proj => path.join(proj, 'analytics.json');
@@ -50,7 +51,30 @@ export function perScene(proj) {
     const r0 = at(d.retention, s.start), r1 = at(d.retention, s.end);
     return { ...s, r0, r1, lost: +(r0 - r1).toFixed(1), lost_per_s: +((r0 - r1) / Math.max(0.5, s.end - s.start)).toFixed(2) };
   });
-  return { total: tl.total, hook3: at(d.retention, 3), end: at(d.retention, tl.total - 0.5), rows };
+  return { total: tl.total, hook3: at(d.retention, 3), end: at(d.retention, tl.total - 0.5), rows, ...leaks(d.retention, tl) };
+}
+
+// three different problems, three different fixes: the hook leak (the opening), cliffs (single moments people left
+// at) and the slide (the steady bleed through the middle). Cliff = the steepest drops between curve points, each
+// named by the scene on screen and the line being said, so the report can be acted on without scrubbing the video.
+export function leaks(curve, tl) {
+  if (!curve?.length || !tl) return {};
+  const [fw, fh] = String(tl.format || '').split('x').map(Number), wide = fw > fh;
+  const hookT = wide ? 30 : 3, start = at(curve, 0) ?? 100;
+  const hook_leak = +(start - at(curve, Math.min(hookT, tl.total))).toFixed(1);
+  const sceneAt = t => (tl.scenes || []).filter(x => !x.beat && x.start <= t + 0.01).pop() || (tl.scenes || [])[0] || {};
+  const pts = curve.filter(q => q.t > 0.5 && q.t < tl.total - 0.5);
+  const drops = [];
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i], lost = a.r - b.r, span = Math.max(0.5, b.t - a.t);
+    if (lost > 0) drops.push({ from: a.t, to: b.t, lost: +lost.toFixed(1), rate: lost / span });
+  }
+  const after = drops.filter(x => x.from >= hookT), rates = after.map(x => x.rate).sort((x, y) => x - y);
+  const typical = rates.length ? rates[rates.length >> 1] : 0;
+  const cliffs = after.filter(x => x.lost >= 0.8 && x.rate >= Math.max(0.05, typical * 2.5)).sort((x, y) => y.rate - x.rate).slice(0, 4)
+    .map(x => { const sc = sceneAt(x.from); return { ...x, rate: +x.rate.toFixed(2), scene: sc.id, said: sc.vo || sc.headline || '' }; });
+  const midLost = at(curve, Math.min(hookT, tl.total)) - at(curve, tl.total - 0.5), midDur = Math.max(1, tl.total - 0.5 - hookT);
+  return { hook_t: hookT, hook_leak, cliffs, slide_per_s: +(midLost / midDur).toFixed(2) };
 }
 
 function show(proj) {
@@ -60,6 +84,15 @@ function show(proj) {
   const worst = [...p.rows].sort((a, b) => b.lost_per_s - a.lost_per_s).slice(0, 3).map(r => r.id);
   for (const r of p.rows) console.log(`  ${worst.includes(r.id) ? '✘' : ' '} ${r.start.toFixed(1).padStart(5)}s ${r.id.padEnd(12)} ${String(r.r0?.toFixed(0)).padStart(3)}% → ${String(r.r1?.toFixed(0)).padStart(3)}%  (-${r.lost_per_s}/s)  ${r.visual || ''} ${r.headline ? '· ' + r.headline : ''}`);
   console.log(`biggest drops: ${worst.join(', ')} → look at what those scenes show and say`);
+  if (p.hook_leak == null) return;
+  const wide = p.hook_t > 3, verdict = wide ? (p.hook_leak < 25 ? 'healthy' : p.hook_leak < 40 ? 'leaking' : 'severe') : (p.hook_leak < 30 ? 'healthy' : p.hook_leak < 45 ? 'leaking' : 'severe');
+  console.log(`\nHOOK LEAK  ${p.hook_leak}% lost in the first ${p.hook_t} s  [${verdict}]${verdict === 'healthy' ? '' : ': fix the first line and the first frame before anything else'}`);
+  console.log('CLIFFS     single moments people left at' + (p.cliffs.length ? '' : ': none, the loss after the hook is all slide'));
+  for (const c of p.cliffs) console.log(`  -${c.lost}% at ${c.from.toFixed(0)}–${c.to.toFixed(0)} s  ${c.scene || ''}${c.said ? `  "${String(c.said).slice(0, 90)}"` : ''}`);
+  console.log(`SLIDE      ${p.slide_per_s}% per second through the middle (a steady slide is pacing: cut, don't rewrite)`);
+  const fix = verdict !== 'healthy' ? 'the hook (first line + first frame)' : p.cliffs[0] ? `the cliff at ${p.cliffs[0].from.toFixed(0)} s (${p.cliffs[0].scene}): a topic jump with no signpost, a long setup, or a held visual` : 'the packaging (title + cover): the video holds people, so more need to start it (package.mjs)';
+  console.log(`\nONE FIX    ${fix}`);
+
 }
 
 // ---------- patterns across every video in a workspace ----------
@@ -75,7 +108,9 @@ function report(ws) {
   if (!vids.length) { console.log('No videos with analytics yet. Import some with: node analytics.mjs retention|add|point <project> ...'); return; }
   const mean = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null, fmt = x => x == null ? '–' : x.toFixed(1);
   const group = (keyFn, valFn) => { const g = {}; for (const v of vids) { const k = keyFn(v), val = valFn(v); if (k == null || val == null) continue; (g[k] ||= []).push(val); } return Object.entries(g).map(([k, a]) => ({ k, n: a.length, avg: mean(a) })).sort((a, b) => b.avg - a.avg); };
-  const hookKind = v => { const l = String(v.tl.hook || ''); return /\?\s*$/.test(l) ? 'question' : /\d/.test(l) ? 'number/stat' : /\b(you|your)\b/i.test(l) ? 'talks to "you"' : 'statement'; };
+  // hook formula (hooks.mjs) for English hooks; a rough shape for other languages
+  const hookKind = v => { const l = String(v.tl.hook || ''); if (isEnglish(l)) { const f = classify(l); if (f.hits) return f.formula; }
+    return /[?؟？]\s*$/.test(l) ? 'question' : /\d/.test(l) ? 'number/stat' : /\b(you|your|aap|tum)\b/i.test(l) ? 'talks to "you"' : 'statement'; };
   const lenBand = v => v.tl.total < 40 ? 'under 40 s' : v.tl.total <= 60 ? '40–60 s' : v.tl.total <= 90 ? '60–90 s' : 'over 90 s';
   const hook = vids.map(v => v.p?.hook3).filter(x => x != null), endR = vids.map(v => v.p?.end).filter(x => x != null);
   const shareRate = v => v.d.metrics.views && v.d.metrics.shares != null ? v.d.metrics.shares / v.d.metrics.views * 1000 : null;
