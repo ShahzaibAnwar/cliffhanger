@@ -80,7 +80,7 @@ export async function aiMusic(prompt, seconds) {
 }
 
 const ff = a => {
-  const r = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...a], { encoding: 'utf8' });
+  const r = spawnSync('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', ...a], { encoding: 'utf8' });
   if (r.status !== 0) throw new Error('ffmpeg: ' + r.stderr);
 };
 
@@ -150,6 +150,30 @@ function listAudio(dir) {
   return out;
 }
 function readIndex() { try { return JSON.parse(fs.readFileSync(path.join(LIB_DIR, 'index.json'), 'utf8')); } catch { return {}; } }
+// A sound ffmpeg can actually play: parses and lasts at least 0.1 s. A 236-byte download (an ID3 header and one empty
+// frame) once stopped a whole render's audio mix. Remembered per file (path + size + time).
+const _play = new Map();
+export function isPlayable(file) {
+  let st; try { st = fs.statSync(file); } catch { return false; }
+  const key = `${file}|${st.size}|${st.mtimeMs}`; if (_play.has(key)) return _play.get(key);
+  let ok = st.size >= 1024 || /\.wav$/i.test(file) && st.size > 44;
+  if (ok) { const r = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', file], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    ok = r.status === 0 && parseFloat(r.stdout) >= 0.1 && !/two consecutive|Invalid data|could not find codec/i.test(r.stderr || ''); }
+  _play.set(key, ok); return ok;
+}
+// broken takes: a download of ours (in index.json) is removed so it gets fetched again; your own files are only skipped
+function dropBroken(files) {
+  const idx = readIndex(); let changed = false;
+  const good = files.filter(f => {
+    if (isPlayable(f)) return true;
+    const b = path.basename(f);
+    if (idx[b] && path.dirname(f) === LIB_DIR) { fs.rmSync(f, { force: true }); delete idx[b]; changed = true; console.warn(`  ! removed a broken cached sound: ${b} (it will be fetched again)`); }
+    else console.warn(`  ! skipped a sound that won't play: ${path.relative(SKILL_DIR, f).startsWith('..') ? f : path.relative(SKILL_DIR, f)}`);
+    return false;
+  });
+  if (changed) fs.writeFileSync(path.join(LIB_DIR, 'index.json'), JSON.stringify(idx, null, 1));
+  return good;
+}
 function matches(query, dirs) {
   const q = words(query); if (!q.length) return [];
   const idx = readIndex();
@@ -160,7 +184,7 @@ function matches(query, dirs) {
 }
 // Trim leading silence, keep at most `max` s, fade out, even loudness.
 function processClip(src, out, max = 6) {
-  const r = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-i', src, '-af',
+  const r = spawnSync('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-i', src, '-af',
     `silenceremove=start_periods=1:start_threshold=-45dB,atrim=0:${max},afade=t=out:st=${Math.max(0, max - 0.25)}:d=0.25,loudnorm=I=-20:TP=-2:LRA=11`,
     '-ar', '48000', '-ac', '2', '-c:a', 'libmp3lame', '-q:a', '3', out], { encoding: 'utf8' });
   return r.status === 0;
@@ -169,7 +193,7 @@ function processClip(src, out, max = 6) {
 export async function findSound(query, { proj = null, allowNetwork = true, variant = 0, licence = 'cc0', takes = 3 } = {}) {
   findSound.lastWhy = '';                           // why nothing came back (read by render.mjs)
   const dirs = [proj && path.join(proj, 'sfx'), LIB_DIR].filter(Boolean);
-  let have = matches(query, dirs);
+  let have = dropBroken(matches(query, dirs));
   if (have.length < takes && allowNetwork) {
     try {
       const { searchSounds, download } = await import('./library.mjs');
@@ -188,13 +212,14 @@ export async function findSound(query, { proj = null, allowNetwork = true, varia
         for (let a = 0; a < 2 && !ok; a++) { try { await download(c.url, raw); ok = true; } catch (e) { if (a) { failed++; findSound.lastWhy = `download failed (${e.message.slice(0, 40)})`; } else await new Promise(r => setTimeout(r, 800)); } }
         if (!ok) continue;
         if (!processClip(raw, out)) { failed++; findSound.lastWhy = 'could not process the download'; continue; }
+        if (!isPlayable(out)) { fs.rmSync(out, { force: true }); fs.rmSync(raw, { force: true }); failed++; findSound.lastWhy = 'the download was empty or broken'; continue; }
         got++;
         fs.rmSync(raw, { force: true });
         idx[path.basename(out)] = { query, id: c.id, title: c.title, creator: c.creator, licence: c.licence, licence_version: c.licence_version, source: c.source, page: c.page };
         fs.mkdirSync(LIB_DIR, { recursive: true }); fs.writeFileSync(path.join(LIB_DIR, 'index.json'), JSON.stringify(idx, null, 1));
         console.log(`  + sound "${query}": ${c.title.slice(0, 50)} (${c.licence}, ${c.source})`);
       }
-      have = matches(query, dirs);
+      have = dropBroken(matches(query, dirs));
       if (failed && !have.length) findSound.lastWhy = `${failed} download(s) failed (${findSound.lastWhy || ''})`;
     } catch (e) {
       const net = /ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNRESET|ECONNREFUSED|timed? ?out|fetch failed|network|socket/i.test(String(e.message || e) + ' ' + String(e.cause?.code || ''));
@@ -231,7 +256,7 @@ export async function findMusic(mood, { key = '', allowNetwork = true, avoid = [
         const raw = path.join(CACHE_DIR, 'dl-music-' + c.id.replace(/[^\w-]/g, '').slice(-12));
         const name = `${mood}-${c.id.replace(/[^\w-]/g, '').slice(-10)}.mp3`;
         try { await download(c.url, raw); } catch (e) { console.warn(`! music download failed (${c.title.slice(0, 40)}): ${e.message}`); continue; }
-        const r = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-i', raw, '-af', 'loudnorm=I=-20:TP=-2:LRA=11', '-ar', '48000', '-ac', '2', '-c:a', 'libmp3lame', '-q:a', '3', path.join(dir, name)]);
+        const r = spawnSync('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-i', raw, '-af', 'loudnorm=I=-20:TP=-2:LRA=11', '-ar', '48000', '-ac', '2', '-c:a', 'libmp3lame', '-q:a', '3', path.join(dir, name)]);
         fs.rmSync(raw, { force: true });
         if (r.status !== 0) continue;
         idx[name] = { mood, ...c }; fs.writeFileSync(idxFile, JSON.stringify(idx, null, 1));

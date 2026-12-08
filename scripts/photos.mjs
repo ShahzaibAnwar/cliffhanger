@@ -42,7 +42,7 @@ function collect(reel) {
 // Plain background? The image border must be fairly uniform (studio backdrop, sky, paper), else a cut-out goes ragged.
 export function borderPlain(src) {
   const S = 160;
-  const r = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-i', src, '-vf', `scale=${S}:${S},format=gray`, '-frames:v', '1', '-f', 'rawvideo', '-'], { maxBuffer: S * S + 64 });
+  const r = spawnSync('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-i', src, '-vf', `scale=${S}:${S},format=gray`, '-frames:v', '1', '-f', 'rawvideo', '-'], { maxBuffer: S * S + 64 });
   if (r.status !== 0 || !r.stdout || r.stdout.length < S * S) return { plain: false, std: 99 };
   // texture, not brightness spread: mean difference between neighbouring pixels in a 6 px border band
   // (a smooth vignette or sky gradient stays low; a busy room or crowd scores high)
@@ -61,7 +61,7 @@ export function prepare(src, base, { force } = {}) {
   const ok = force === 'print' ? false : (bp.plain || force === 'cutout') && floodKnockout(src, cut);
   let kind = 'print', fg = 1;
   if (ok) {
-    const st = spawnSync('ffmpeg', ['-hide_banner', '-i', cut, '-vf', 'alphaextract,format=gray,scale=200:-1,signalstats,metadata=print:key=lavfi.signalstats.YAVG', '-f', 'null', '-'], { encoding: 'utf8' });
+    const st = spawnSync('ffmpeg', ['-nostdin', '-hide_banner', '-i', cut, '-vf', 'alphaextract,format=gray,scale=200:-1,signalstats,metadata=print:key=lavfi.signalstats.YAVG', '-f', 'null', '-'], { encoding: 'utf8' });
     const m = (st.stderr || '').match(/YAVG=([\d.]+)/); fg = m ? +m[1] / 255 : 1;
     // photos carry dust, stars and sensor noise: drop detached bits under 2% of the main subject (AI art uses 0.4%)
     if (fg > 0.08 && fg < 0.8) { cleanSpecks(cut, 0.02); autoTrim(cut); kind = 'cutout'; }
@@ -69,7 +69,7 @@ export function prepare(src, base, { force } = {}) {
   }
   if (kind === 'print') {
     fs.rmSync(cut, { force: true });
-    spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-i', src, '-vf', "scale='min(1600,iw)':-2", '-q:v', '3', base + '.jpg']);
+    spawnSync('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-i', src, '-vf', "scale='min(1600,iw)':-2", '-q:v', '3', base + '.jpg']);
   }
   return { kind, foreground: +fg.toFixed(2), border_std: bp.std };
 }

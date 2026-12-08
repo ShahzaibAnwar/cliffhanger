@@ -304,10 +304,16 @@ It copies visuals and AI images, picks the series' voice for that language, plac
 cue at the same spot in the translated line, and writes `<project>-ur/`. Then voiceover → render.
 Keep technical words in English where people say them that way.
 - **Text on screen:** headlines, chips, tags and the end card stay as in the source unless `lines.<lang>.json`
-  replaces them per scene: `"headline"`, `"section"`, `"visual"` (merged, e.g. the end card's `kicker`/`title`/`next`),
+  replaces them per scene: `"headline"`, `"section"`, `"visual"` (merged, e.g. the end card's `kicker`/`title`/`next`;
+  lists of items such as notepad lines, timeline items and bar rows merge by position, so `[{ "text": "…" }, {}]` keeps
+  each item's cue, and an English `"word:…"` copied into the lines file is mapped like the rest),
   `"overlays"` (by position; `false` leaves one out), and the same inside `"beats"` (by position). localize lists
   what still shows the source's words.
+- **Cue on a repeated word:** `"cues": { "closer": "قریب#2" }` (or `"at": "word:قریب#2"`) uses the second time it is said.
+  localize warns about a repeated cue word only when the English word sat nearer a later occurrence.
 - **Longer lines:** translations usually run longer (Urdu about 20%), so a scene may now hold one visual over 5 s.
+  localize prints an estimated voice length and the scenes likely to be held too long, before voicing: add their
+  beats to the lines file then, and you save a voice round-trip.
   `--stills` names each one with a ready beat (`"at": "word:…"` near the middle) and, in a localized project, writes
   them as a block for the lines file (`build/beats.ur.json`): fill in each `"visual"`, merge it into `lines.ur.json`
   and run localize again. A beat in the lines file past the source's beats is added as a new beat (it needs `"at"`
@@ -416,6 +422,9 @@ Offer the Part-2 script as the next episode — the series engine is the growth 
   scripts. The *style* is a genre; the brand comes from `reel.brand`.
 - Facts over drama: dramatize the delivery, never the data. Mark estimates. Never invent a number: if a figure
   isn't in facts.md, leave it out or ask the user.
+- One render per project at a time: render.mjs holds `build/.render.lock` and stops with a message if another live
+  render of that project holds it (a dead one's lock is taken over). Don't pipe a render into `head`: the pipe
+  closes but the render keeps going.
 - Learn from other videos, don't copy them: outliers and reference videos inform topics and shapes, never scripts,
   visuals or titles. Read public listings only; never sign in to a platform or use the user's accounts.
 - Show choices with their scores: two hooks (hooks.mjs), the top title options (package.mjs). Give ONE fix first

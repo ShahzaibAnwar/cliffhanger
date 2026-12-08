@@ -81,6 +81,9 @@ anything else warns at render time with the closest name, or use `{ "find": "<wo
   render downloads up to 3 takes per effect from Freesound (through Openverse; CC0 only, no key needed),
   trims the silence, evens the loudness and stores them in `sfx-library/` for every later project. Takes
   rotate so repeated cues don't sound identical. Offline, or with `--offline`, the synthesized presets play.
+  Every take is checked after download and before use (it must play and last 0.1 s or more): a broken cached
+  take is deleted and fetched again, and a broken file of your own is skipped with a warning (a preset plays
+  instead). A bad sound never stops the render.
 - Any cue can ask for a specific sound: `{ "find": "thunder rumble", "at": "word:storm", "vol": 0.5, "dur": 2 }`.
   When nothing can be found or downloaded (the next search result is tried, and a failed download once more), the render
   lists each such cue with the reason and skips it, or plays its `"fallback"` preset if it has one: a cat hiss turning

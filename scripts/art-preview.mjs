@@ -86,7 +86,7 @@ await browser.close();
 if (warns.length) { console.warn(`! ${warns.length} drawing warning(s):`); for (const w of warns) console.warn('   - ' + w); }
 const cols = parseInt(opt('cols', String(Math.min(4, shots.length))), 10), rows = Math.ceil(shots.length / cols);
 const out = path.resolve(opt('out', path.join(root, sheetName)));
-const r = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-framerate', '1', '-start_number', '1', '-i', path.join(tmp, '%03d.png'),
+const r = spawnSync('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-framerate', '1', '-start_number', '1', '-i', path.join(tmp, '%03d.png'),
   '-vf', `scale=360:-1,tile=${cols}x${rows}:padding=6:color=white`, '-frames:v', '1', '-update', '1', out], { encoding: 'utf8' });
 fs.rmSync(tmp, { recursive: true, force: true });
 if (r.status) { console.error(r.stderr); process.exit(1); }

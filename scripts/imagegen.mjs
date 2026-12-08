@@ -200,7 +200,7 @@ async function cloudflareFlux2(prompt, cfg, refPath) {
   form.append('width', '1024'); form.append('height', '1024');
   if (refPath) {
     const tmp = path.join(os.tmpdir(), `cf-ref-${process.pid}-${Date.now()}.png`);
-    const r0 = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-i', refPath, '-vf', 'scale=500:500:force_original_aspect_ratio=decrease', '-frames:v', '1', tmp]);
+    const r0 = spawnSync('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-i', refPath, '-vf', 'scale=500:500:force_original_aspect_ratio=decrease', '-frames:v', '1', tmp]);
     if (r0.status !== 0) throw new Error('could not prepare the reference image');
     form.append('input_image_0', new Blob([fs.readFileSync(tmp)], { type: 'image/png' }), 'ref.png'); fs.rmSync(tmp, { force: true });
   }
@@ -319,10 +319,10 @@ async function sdxl(prompt, cfg, seed, aspect, negative) {
 // Light-background images: sample the corner colour and key it out → transparent PNG (no halo on paper).
 import { spawnSync, spawn } from 'node:child_process';
 export function knockOutBackground(src, dst, similarity = 0.14) {
-  const px = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-i', src, '-vf', 'crop=24:24:4:4,scale=1:1:flags=area', '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1 << 20 });
+  const px = spawnSync('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-i', src, '-vf', 'crop=24:24:4:4,scale=1:1:flags=area', '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1 << 20 });
   if (px.status !== 0 || !px.stdout || px.stdout.length < 3) return false;
   const hex = [...px.stdout.subarray(0, 3)].map(b => b.toString(16).padStart(2, '0')).join('');
-  const r = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-i', src, '-vf', `format=rgba,colorkey=0x${hex}:${similarity}:0.12`, '-frames:v', '1', dst], { encoding: 'utf8' });
+  const r = spawnSync('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-i', src, '-vf', `format=rgba,colorkey=0x${hex}:${similarity}:0.12`, '-frames:v', '1', dst], { encoding: 'utf8' });
   return r.status === 0;
 }
 // Photo-safe background removal: only background CONNECTED TO THE IMAGE EDGE is removed (flood fill from the
@@ -331,7 +331,7 @@ export function knockOutBackground(src, dst, similarity = 0.14) {
 export function floodKnockout(src, dst) {
   const [W, H] = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', src], { encoding: 'utf8' }).stdout.trim().split(',').map(Number);
   if (!W || !H) return false;
-  const raw = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-i', src, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: W * H * 3 + 1024 });
+  const raw = spawnSync('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-i', src, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: W * H * 3 + 1024 });
   if (raw.status !== 0 || !raw.stdout || raw.stdout.length < W * H * 3) return false;
   const P = raw.stdout, N = W * H, M = 6;
   // background colour = median of an 8 px border band (sampled)
@@ -366,7 +366,7 @@ export function floodKnockout(src, dst) {
     if (x > 0 && bg[i - 1]) edge++; if (x < W - 1 && bg[i + 1]) edge++; if (i >= W && bg[i - W]) edge++; if (i < N - W && bg[i + W]) edge++;
     out[i * 4 + 3] = edge ? 150 : 255;
   }
-  const r = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${W}x${H}`, '-i', '-', '-frames:v', '1', dst], { input: out, maxBuffer: 1 << 20 });
+  const r = spawnSync('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${W}x${H}`, '-i', '-', '-frames:v', '1', dst], { input: out, maxBuffer: 1 << 20 });
   return r.status === 0;
 }
 // Crop empty (transparent) margins so the subject fills the slot it's given; keeps a small border.
@@ -374,7 +374,7 @@ export function autoTrim(file, marginPct = 0.04) {
   const [W, H] = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', file], { encoding: 'utf8' }).stdout.trim().split(',').map(Number);
   if (!W || !H) return false;
   // exact bounding box of pixels with real opacity (thin legs, antennae and hairs count)
-  const raw = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-i', file, '-vf', 'alphaextract,format=gray', '-f', 'rawvideo', '-'], { maxBuffer: W * H + 1024 });
+  const raw = spawnSync('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-i', file, '-vf', 'alphaextract,format=gray', '-f', 'rawvideo', '-'], { maxBuffer: W * H + 1024 });
   if (raw.status !== 0 || !raw.stdout || raw.stdout.length < W * H) return false;
   const A = raw.stdout; let x0 = W, y0 = H, x1 = -1, y1 = -1;
   for (let yy = 0; yy < H; yy++) { const row = yy * W; for (let xx = 0; xx < W; xx++) if (A[row + xx] > 60) { if (xx < x0) x0 = xx; if (xx > x1) x1 = xx; if (yy < y0) y0 = yy; y1 = yy; } }
@@ -384,7 +384,7 @@ export function autoTrim(file, marginPct = 0.04) {
   const mx = Math.round(Math.max(w, h) * marginPct);
   x = Math.max(0, x - mx); y = Math.max(0, y - mx); w = Math.min(W - x, w + 2 * mx); h = Math.min(H - y, h + 2 * mx);
   const tmp = file.replace(/\.png$/, '.trim.png');
-  const r = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-i', file, '-vf', `crop=${w}:${h}:${x}:${y}`, '-frames:v', '1', tmp], { encoding: 'utf8' });
+  const r = spawnSync('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-i', file, '-vf', `crop=${w}:${h}:${x}:${y}`, '-frames:v', '1', tmp], { encoding: 'utf8' });
   if (r.status !== 0) return false;
   fs.renameSync(tmp, file); return true;
 }
@@ -393,7 +393,7 @@ export function autoTrim(file, marginPct = 0.04) {
 export function cleanSpecks(file, minFrac = 0.004) {
   const [W, H] = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', file], { encoding: 'utf8' }).stdout.trim().split(',').map(Number);
   if (!W || !H) return 0;
-  const raw = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-i', file, '-f', 'rawvideo', '-pix_fmt', 'rgba', '-'], { maxBuffer: W * H * 4 + 1024 });
+  const raw = spawnSync('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-i', file, '-f', 'rawvideo', '-pix_fmt', 'rgba', '-'], { maxBuffer: W * H * 4 + 1024 });
   if (raw.status !== 0 || raw.stdout.length < W * H * 4) return 0;
   const px = Buffer.from(raw.stdout), N = W * H, lab = new Int32Array(N), sizes = [0];
   const solid = i => px[i * 4 + 3] > 40;
@@ -415,7 +415,7 @@ export function cleanSpecks(file, minFrac = 0.004) {
   for (let i = 0; i < N; i++) { const l = lab[i]; if (l && sizes[l] < keepMin) { px[i * 4 + 3] = 0; removed++; } else if (!l && px[i * 4 + 3]) px[i * 4 + 3] = 0; }
   if (!removed) return 0;
   const tmp = file.replace(/\.png$/, '.clean.png');
-  const w = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${W}x${H}`, '-i', '-', '-frames:v', '1', tmp], { input: px, maxBuffer: 1 << 24 });
+  const w = spawnSync('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${W}x${H}`, '-i', '-', '-frames:v', '1', tmp], { input: px, maxBuffer: 1 << 24 });
   if (w.status !== 0) return 0;
   fs.renameSync(tmp, file); return removed;
 }
@@ -424,7 +424,7 @@ export function cleanSpecks(file, minFrac = 0.004) {
 // and missing subjects. Returns {ok, reason}.
 export function assessCutout(file) {
   const [W, H] = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', file], { encoding: 'utf8' }).stdout.trim().split(',').map(Number);
-  const raw = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-i', file, '-vf', 'alphaextract,format=gray', '-f', 'rawvideo', '-'], { maxBuffer: W * H + 1024 });
+  const raw = spawnSync('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-i', file, '-vf', 'alphaextract,format=gray', '-f', 'rawvideo', '-'], { maxBuffer: W * H + 1024 });
   if (!W || raw.status !== 0) return { ok: true };
   const A = raw.stdout, on = (x, y) => A[y * W + x] > 60;
   let total = 0, border = 0, borderN = 0, x0 = W, y0 = H, x1 = -1, y1 = -1;

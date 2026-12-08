@@ -314,7 +314,7 @@ t('localize: channel block, text overrides, cue warnings, destination voice', ()
   if (h.headline[0] !== 'KYUN' || h.overlays.length !== 1 || h.overlays[0].kicker !== 'SILSILA B' || h.overlays[0].text !== 'EP 01') throw new Error('overlay overrides wrong: ' + JSON.stringify(h.overlays));
   if (e.visual.title !== 'JAMAAI' || e.visual.kicker !== 'TOMORROW') throw new Error('end card merge wrong');
   if (o.voice.elevenlabs.voice_id !== 'dest-voice-ur') throw new Error('voice not taken from the destination series.json');
-  if (!/cue "cry" → "دو" uses "دو", which matches/.test(all)) throw new Error('repeated cue word not warned');
+  if (!/cue "cry" → "دو" matches .*write "دو#2"/.test(all)) throw new Error('repeated cue word not warned');
   return 'brand/series/title, overlays (merge + drop), beats, end card, destination voice, cue warning';
 });
 t('drawing checks: flat clip-art, text in art, cut-off ink; artkit, view crop, --at names', () => {
@@ -452,6 +452,40 @@ t('localize: late punch words get punch_at, new beats from the lines file, beats
   if (!b.long?.beats?.[0]?.at) throw new Error('beats block has no "at" for the long scene: ' + JSON.stringify(b));
   return `punch_at 0.6 on a verb-final line, beat added, block → ${b.long.beats[0].at}`;
 });
+t('one render per project: a live lock stops a second render, a stale one is taken over', () => {
+  const p = path.join(tmpProj, 'lock'); fs.mkdirSync(path.join(p, 'build'), { recursive: true });
+  fs.writeFileSync(path.join(p, 'reel.json'), JSON.stringify({ scenes: [{ id: 'a', duration: 1.5, headline: ['LOCK'] }] }));
+  const lock = path.join(p, 'build', '.render.lock');
+  fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, started: new Date().toISOString(), args: ['--stills'] }));   // this test process: alive
+  const busy = spawnSync(process.execPath, [path.join(HERE, 'render.mjs'), p, '--stills'], { encoding: 'utf8', cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
+  if (busy.status !== 3 || !/another render of this project is running/.test(busy.stderr)) throw new Error('a live lock did not stop the render: ' + busy.status + ' ' + busy.stderr.slice(-200));
+  fs.writeFileSync(lock, JSON.stringify({ pid: 4194000, started: new Date().toISOString() }));                         // no such process
+  const ok = spawnSync(process.execPath, [path.join(HERE, 'render.mjs'), p, '--stills'], { encoding: 'utf8', cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 << 20 });
+  if (ok.status !== 0) throw new Error('a stale lock blocked the render: ' + ok.stderr.slice(-300));
+  if (fs.existsSync(lock)) throw new Error('the lock was left behind after the render');
+  return 'live lock → exit 3 with a message; stale lock taken over and removed at the end';
+});
+t('localize: visual lists merge by position, cues in them are mapped, "#2" picks an occurrence, length estimated', () => {
+  const srcP = path.join(tmpProj, 'loc2'), out = path.join(tmpProj, 'loc2-ur'); fs.mkdirSync(path.join(srcP, 'build'), { recursive: true });
+  const vo = 'Four billion years ago the first cells appeared and then four more things happened';
+  fs.writeFileSync(path.join(srcP, 'reel.json'), JSON.stringify({ title: 'Time', scenes: [
+    { id: 'n', vo, headline: ['TIME'], visual: { type: 'notepad', lines: [{ text: 'FOUR BILLION', at: 'word:four' }, { text: 'FIRST CELLS', at: 'word:cells' }] },
+      overlays: [{ type: 'chip', text: 'MORE', at: 'word:more' }] }] }));
+  const w = vo.split(' '); fs.writeFileSync(path.join(srcP, 'build', 'timings.json'), JSON.stringify({ scenes: { n: { duration: w.length * 0.4, words: w.map((q, i) => ({ w: q, s: i * 0.4, e: i * 0.4 + 0.35 })) } } }));
+  const lp = path.join(tmpProj, 'lines2.ur.json');
+  fs.writeFileSync(lp, JSON.stringify({ n: { vo: 'چار ارب سال پہلے پہلے خلیے بنے اور پھر چار اور باتیں ہوئیں',
+    cues: { cells: 'خلیے', more: 'چار#2' }, visual: { lines: [{ text: 'چار ارب' }, { text: 'پہلے خلیے', at: 'word:cells' }] } } }));
+  const r = spawnSync(process.execPath, [path.join(HERE, 'localize.mjs'), srcP, '--lang', 'ur', '--lines', lp, '--out', out], { encoding: 'utf8', cwd: ROOT });
+  const log = (r.stdout || '') + (r.stderr || '');
+  if (r.status !== 0) throw new Error('localize failed: ' + log.slice(-300));
+  const s = JSON.parse(fs.readFileSync(path.join(out, 'reel.json'), 'utf8')).scenes[0], L = s.visual.lines;
+  if (L.length !== 2 || L[0].text !== 'چار ارب' || !L[0].at || L[0].at === 'word:four') throw new Error('first notepad line lost its cue or kept the English word: ' + JSON.stringify(L[0]));
+  if (L[1].at !== 'word:خلیے') throw new Error('an English cue in the lines file was not mapped: ' + L[1].at);
+  if (s.overlays[0].at !== 'word:چار#2') throw new Error('"#2" cue not kept: ' + s.overlays[0].at);
+  if (/cue "more"/.test(log)) throw new Error('"#2" cue still warned');
+  if (!/estimated voice length: ~\d+ s \(source \d+ s/.test(log)) throw new Error('no length estimate:\n' + log);
+  return `list merged (${L.length} items, cues kept), word:cells → خلیے, چار#2 kept, estimate printed`;
+});
 t('match-cut montage, sliding headline, first-frame cover, music skips a silent intro', () => {
   const proj = path.join(tmpProj, 'ideas'); fs.mkdirSync(path.join(proj, 'build'), { recursive: true }); fs.mkdirSync(path.join(proj, 'audio'), { recursive: true });
   const reel = { title: 'ideas', audio: { music: 'audio/track.wav', bed: 'none' }, scenes: [
@@ -526,6 +560,27 @@ t('find sounds that fail are reported (skipped, or their fallback); credits list
   if (cr.some(c => c.kind === 'music' || c.kind === 'sound')) throw new Error('stale music/sound credits kept: ' + JSON.stringify(cr));
   if (!cr.some(c => c.kind === 'photo')) throw new Error('a photo credit was removed');
   return 'skipped + fallback reported with the reason; old music and sound credits dropped, photo kept';
+});
+t('broken sounds never stop a render: a bad cached take is removed, a bad own file falls back to a preset', () => {
+  const lib = path.join(tmpProj, 'lib-bad'), proj = path.join(tmpProj, 'badsfx');
+  for (const d of [lib, path.join(proj, 'build'), path.join(proj, 'audio'), path.join(proj, 'sfx')]) fs.mkdirSync(d, { recursive: true });
+  // the real failure: a 236-byte "mp3" (an ID3 header and one empty frame), still listed in index.json
+  const bad = Buffer.concat([Buffer.from('ID3\x03\x00\x00\x00\x00\x00\x00', 'latin1'), Buffer.from([0xFF, 0xFB, 0x90, 0x64]), Buffer.alloc(222)]);
+  fs.writeFileSync(path.join(lib, 'steam-hiss-12a4ac64a2.mp3'), bad); fs.writeFileSync(path.join(proj, 'sfx', 'broken.mp3'), bad);
+  fs.writeFileSync(path.join(lib, 'index.json'), JSON.stringify({ 'steam-hiss-12a4ac64a2.mp3': { query: 'steam hiss', id: 'freesound:1', title: 'Hiss', creator: 'x', licence: 'cc0', source: 'test', page: 'https://example.org' } }));
+  sh('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'anoisesrc=d=1.2:a=0.2', path.join(lib, 'steam-hiss-good.wav')]);
+  sh('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=f=220:d=2.4:sample_rate=48000', path.join(proj, 'audio', 'v.wav')]);
+  const vo = 'The pressure builds until the valve gives way.', w = vo.split(' ');
+  fs.writeFileSync(path.join(proj, 'reel.json'), JSON.stringify({ title: 'hiss', audio: { bed: 'none' }, scenes: [{ id: 'a', vo, headline: ['HISS'],
+    sfx: [{ at: 0.4, file: 'sfx/broken.mp3' }, { at: 1.0, find: 'steam hiss' }] }] }));
+  fs.writeFileSync(path.join(proj, 'build', 'timings.json'), JSON.stringify({ scenes: { a: { file: 'audio/v.wav', duration: 2.4, words: w.map((q, i) => ({ w: q, s: i * 0.28, e: i * 0.28 + 0.25 })) } } }));
+  const r = spawnSync(process.execPath, [path.join(HERE, 'render.mjs'), proj, '--offline'], { encoding: 'utf8', cwd: ROOT, env: { ...process.env, CLIFF_SFX_LIBRARY: lib }, maxBuffer: 64 << 20, stdio: ['ignore', 'pipe', 'pipe'] });
+  const all = (r.stdout || '') + (r.stderr || '');
+  if (r.status !== 0 || !fs.readdirSync(path.join(proj, 'out')).some(f => f.endsWith('.mp4'))) throw new Error('render failed: ' + all.slice(-500));
+  if (!/won't play \(empty or broken file\): broken\.mp3/.test(all)) throw new Error('bad own sound not reported');
+  if (!/removed a broken cached sound: steam-hiss-12a4ac64a2\.mp3/.test(all)) throw new Error('bad cached take not removed:\n' + all.slice(-400));
+  if (fs.existsSync(path.join(lib, 'steam-hiss-12a4ac64a2.mp3')) || JSON.parse(fs.readFileSync(path.join(lib, 'index.json'), 'utf8'))['steam-hiss-12a4ac64a2.mp3']) throw new Error('the broken take is still in the library');
+  return 'video made; broken cached take removed from disk and index, the good take used; own broken file → preset';
 });
 t('quiet music moods skip rock-tagged tracks; loud tags warn inside compound tags', () => {
   const lib = path.join(tmpProj, 'lib'), md = path.join(lib, 'music'); fs.mkdirSync(md, { recursive: true });

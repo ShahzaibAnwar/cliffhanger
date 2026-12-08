@@ -28,7 +28,7 @@ export function pickEncoder(prev, GPU = 'auto') {
   const order = GPU in cands ? [GPU, ...tiers.filter(k => k !== GPU)] : tiers;
   const why = [];
   for (const k of order) {      // a real 0.2 s test encode: listed encoders can still fail (old driver, no device)
-    const t = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', ...(k === 'vaapi' ? cands[k].args.slice(0, 2) : []), '-f', 'lavfi', '-i', 'color=black:s=256x256:d=0.2', ...(k === 'vaapi' ? cands[k].args.slice(2) : cands[k].args), '-f', 'null', '-'], { encoding: 'utf8' });
+    const t = spawnSync('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', ...(k === 'vaapi' ? cands[k].args.slice(0, 2) : []), '-f', 'lavfi', '-i', 'color=black:s=256x256:d=0.2', ...(k === 'vaapi' ? cands[k].args.slice(2) : cands[k].args), '-f', 'null', '-'], { encoding: 'utf8' });
     if (t.status === 0) return { ...cands[k], why };
     const lines = (t.stderr || '').split('\n');
     const msg = lines.find(l => /minimum required/i.test(l)) || lines.find(l => /driver|not supported|No device|Cannot load|failed/i.test(l)) || 'unavailable';

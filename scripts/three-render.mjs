@@ -104,9 +104,9 @@ if (video == null) {                                          // ---- a still --
 
 // ---- a clip: renderAt(t) per frame, PNGs streamed to the encoder (NVENC when it works here, else x264) ----
 if (!(await p.evaluate(() => typeof window.renderAt === 'function'))) { await browser.close(); console.error('--video needs window.renderAt(t) in the page'); process.exit(1); }
-const nv = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=black:s=256x256:d=0.1', '-c:v', 'h264_nvenc', '-f', 'null', '-'], { encoding: 'utf8' }).status === 0;
+const nv = spawnSync('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=black:s=256x256:d=0.1', '-c:v', 'h264_nvenc', '-f', 'null', '-'], { encoding: 'utf8' }).status === 0;
 const codec = nv ? 'h264_nvenc' : 'libx264 (NVENC unavailable)';
-const ff = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'image2pipe', '-c:v', 'png', '-framerate', String(fps), '-i', '-',
+const ff = spawn('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-f', 'image2pipe', '-c:v', 'png', '-framerate', String(fps), '-i', '-',
   ...(nv ? ['-c:v', 'h264_nvenc', '-preset', 'p6', '-tune', 'hq', '-rc', 'vbr', '-cq', '18', '-b:v', '0'] : ['-c:v', 'libx264', '-crf', '18', '-preset', 'medium']),
   '-pix_fmt', 'yuv420p', '-movflags', '+faststart', path.resolve(out)], { stdio: ['pipe', 'ignore', 'pipe'] });
 let ffErr = ''; ff.stderr.on('data', d => { ffErr += d; });

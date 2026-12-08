@@ -40,7 +40,7 @@ export const FINISHES = [
 ];
 
 const sh = (args, opts = {}) => spawnSync(process.execPath, [path.join(HERE, 'render.mjs'), ...args], { encoding: 'utf8', maxBuffer: 1 << 26, ...opts });
-const ffm = a => spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...a], { encoding: 'utf8' });
+const ffm = a => spawnSync('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', ...a], { encoding: 'utf8' });
 const write = (dir, reel, timings) => {
   fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(path.join(dir, 'art'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'reel.json'), JSON.stringify(reel, null, 1));

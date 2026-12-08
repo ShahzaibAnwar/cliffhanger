@@ -77,7 +77,7 @@ noticed in playback.
 ## Time specs (`at`, `punch_at`, `reveal_at`, `strike_at`, `until` …)
 
 Relative to scene start: `1.2` · `"40%"` · `"vo:0.42"` (42% through the spoken line) · `"word:fall"` (when that word is spoken — prefix match,
-case/punctuation-insensitive) · `"word:fall+0.2"` / `"word:fall-0.3"` · `"end-0.5"` · `"start"`.
+case/punctuation-insensitive) · `"word:fall+0.2"` / `"word:fall-0.3"` · `"word:fall#2"` (the second time it is said) · `"end-0.5"` · `"start"`.
 Add `"until": <time>` to any visual/overlay to fade it out.
 
 ## Common object keys

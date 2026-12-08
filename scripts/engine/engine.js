@@ -48,13 +48,17 @@
   // ---------- timing ----------
   // A time spec is relative to the scene: 1.2 | "40%" | "word:breath" | "word:breath+0.2" | "end-0.5"
   function wordTime(s, target) {
+    const occ = String(target).match(/#(\d+)\s*$/), nth = occ ? Math.max(1, +occ[1]) : 1;   // "word:قریب#2": the 2nd time it's said
+    if (occ) target = String(target).slice(0, occ.index);
     const tgt = norm(String(target).split(/\s+/)[0]);
     if (!tgt) return null;
     const ws = s.words || [];
+    let seen = 0, last = null;
     for (const w of ws) {
       const n = norm(w.w);
-      if (n && (n === tgt || (n.startsWith(tgt) && tgt.length >= 3) || (tgt.startsWith(n) && n.length >= 4))) return w.s;
+      if (n && (n === tgt || (n.startsWith(tgt) && tgt.length >= 3) || (tgt.startsWith(n) && n.length >= 4))) { last = w.s; if (++seen === nth) return w.s; }
     }
+    if (last != null) return last;                    // fewer occurrences than asked: the last one
     const vo = String(s.vo || '').toLowerCase();
     const i = vo.indexOf(String(target).toLowerCase());
     if (i >= 0 && vo.length) return (i / vo.length) * (s.vo_dur || s.dur);

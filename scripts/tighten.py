@@ -44,7 +44,7 @@ def tighten(proj, tempo=1.14, keep=0.24, min_sil=0.32, quiet=False):
             json.dump({"words": sc["words"], "duration": sc["duration"]}, open(rawj, "w", encoding="utf-8"), ensure_ascii=False)
         base = json.load(open(rawj, encoding="utf-8"))
         D = dur_of(raw)
-        r = subprocess.run(["ffmpeg", "-hide_banner", "-i", raw, "-af", f"silencedetect=noise=-38dB:d={min_sil}", "-f", "null", "-"],
+        r = subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-i", raw, "-af", f"silencedetect=noise=-38dB:d={min_sil}", "-f", "null", "-"],
                            capture_output=True, text=True).stderr
         st = [float(x) for x in re.findall(r"silence_start: ([\d.]+)", r)]
         en = [float(x) for x in re.findall(r"silence_end: ([\d.]+)", r)]
@@ -81,7 +81,7 @@ def tighten(proj, tempo=1.14, keep=0.24, min_sil=0.32, quiet=False):
 
         sel = "+".join(f"between(t,{a:.4f},{b:.4f})" for a, b in segs)
         tmp = mp3 + ".tmp.mp3"
-        subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", raw, "-af",
+        subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i", raw, "-af",
                         f"aselect='{sel}',asetpts=N/SR/TB,atempo={tempo:.4f}", "-c:a", "libmp3lame", "-b:a", "160k", tmp], check=True)
         os.replace(tmp, mp3)
         sc["duration"] = round(dur_of(mp3), 3)

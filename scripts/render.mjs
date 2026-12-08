@@ -63,6 +63,24 @@ const ANIM = deepMerge(SETTINGS.animation || {}, reel.animation || {});
 const LIB = path.join(path.dirname(HERE), 'assets', 'art');        // "@lib/brain.svg" -> shared art library
 const build = path.join(proj, 'build'); const outDir = path.join(proj, 'out');
 fs.mkdirSync(build, { recursive: true }); fs.mkdirSync(outDir, { recursive: true });
+// one render per project at a time: two renders (e.g. a pipe into `head` closed, the first kept going) both wrote
+// build/mix.wav and both stalled. A lock from a dead process, or older than 6 h, is taken over.
+{
+  const lock = path.join(build, '.render.lock'), alive = pid => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+  const take = () => { try { fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, started: new Date().toISOString(), args: process.argv.slice(3) }), { flag: 'wx' }); return true; } catch { return false; } };
+  if (!take()) {
+    let held = {}; try { held = JSON.parse(fs.readFileSync(lock, 'utf8')); } catch { /* half-written */ }
+    const age = Date.now() - (Date.parse(held.started) || 0);
+    if (held.pid && held.pid !== process.pid && alive(held.pid) && age < 6 * 3600e3) {
+      console.error(`! another render of this project is running (pid ${held.pid}, started ${held.started}${held.args?.length ? ', ' + held.args.join(' ') : ''}).\n  Wait for it, or stop it first. If it is gone, delete ${lock}`);
+      process.exit(3);
+    }
+    fs.rmSync(lock, { force: true }); take();
+  }
+  const release = () => { try { if (JSON.parse(fs.readFileSync(lock, 'utf8')).pid === process.pid) fs.rmSync(lock, { force: true }); } catch { /* gone */ } };
+  process.on('exit', release);
+  for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => process.exit(130));
+}
 const timingsPath = path.join(build, 'timings.json');
 const timings = fs.existsSync(timingsPath) ? JSON.parse(fs.readFileSync(timingsPath, 'utf8')) : { scenes: {} };
 if (!fs.existsSync(timingsPath)) console.warn('! No build/timings.json — run voiceover.py first. Estimating durations from word count.');
@@ -135,7 +153,11 @@ function atTime(s, spec, def = 0) {
   else if (str.endsWith('%')) r = parseFloat(str) / 100 * s.dur;
   else if (str === 'end') r = s.dur;
   else if (str.startsWith('vo:')) r = (s.vo_at - s.start) + parseFloat(str.slice(3)) * (s.vo_dur || s.dur);
-  else if (str.startsWith('word:')) { const n = nzw(str.slice(5)); const w = s.words.find(x => { const m = nzw(x.w); return m === n || (n.length >= 3 && m.startsWith(n)); }); if (w) r = w.s; }
+  else if (str.startsWith('word:')) {      // "word:قریب#2": the 2nd time the word is said
+    const oc = str.match(/#(\d+)\s*$/), nth = oc ? Math.max(1, +oc[1]) : 1, n = nzw((oc ? str.slice(0, oc.index) : str).slice(5));
+    const all = s.words.filter(x => { const m = nzw(x.w); return m === n || (n.length >= 3 && m.startsWith(n)); });
+    const w = all[Math.min(nth, all.length) - 1]; if (w) r = w.s;
+  }
   return s.start + Math.max(0.2, Math.min(r + off, s.dur - 0.3));
 }
 
@@ -291,7 +313,7 @@ if (reel.mascot && (reel.mascot.image || reel.mascot.svg_file)) {
   for (const s of scenes) {
     const vo = timings.scenes[s.id]; if (!vo || s._beatOf) continue;
     const f = path.resolve(proj, vo.file); if (!fs.existsSync(f)) continue;
-    const r = spawnSync('ffmpeg', ['-hide_banner', '-i', f, '-af', 'aresample=8000,asetnsamples=n=267:p=0,astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.Overall.RMS_level', '-f', 'null', '-'], { encoding: 'utf8', maxBuffer: 1 << 26 });
+    const r = spawnSync('ffmpeg', ['-nostdin', '-hide_banner', '-i', f, '-af', 'aresample=8000,asetnsamples=n=267:p=0,astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.Overall.RMS_level', '-f', 'null', '-'], { encoding: 'utf8', maxBuffer: 1 << 26 });
     const db = [...(r.stderr || '').matchAll(/RMS_level=(-?[\d.]+|-inf)/g)].map(m => m[1] === '-inf' ? -90 : +m[1]);
     db.forEach((d, i) => { const k = Math.round((s.vo_at + i / 30) * 30); MOUTH[k] = +Math.max(0, Math.min(1, (d + 48) / 30)).toFixed(2); });
   }
@@ -547,7 +569,7 @@ function chaptersText() {
 }
 const slug = (reel.slug || reel.title || path.basename(proj)).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'reel';
 const ff = (a, quiet = true) => {
-  const r = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', quiet ? 'error' : 'info', '-y', ...a], { encoding: 'utf8', maxBuffer: 1 << 26 });
+  const r = spawnSync('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', quiet ? 'error' : 'info', '-y', ...a], { encoding: 'utf8', maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'pipe'] });
   if (r.status !== 0) { console.error('ffmpeg failed:', a.join(' ').slice(0, 300), '\n', r.stderr); throw new Error('ffmpeg failed'); }
   return r;
 };
@@ -739,7 +761,7 @@ else {
 const encoder = pickEncoder(preview);
 console.log(`gpu: draw = ${gpuName} · encode = ${encoder.name}`);
 for (const w of encoder.why) console.warn(`! GPU encoder skipped → ${w}`);
-const enc = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', String(fps), '-i', '-',
+const enc = spawn('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', String(fps), '-i', '-',
   ...encoder.args, '-movflags', '+faststart', silent], { stdio: ['pipe', 'inherit', 'inherit'] });
 const t0 = Date.now();
 // load sampling: CPU from the OS, GPU/encoder/temperature from nvidia-smi when present (one line at the end)
@@ -757,7 +779,7 @@ let coverFrame = null;
 if (FIRST === 'cover' && !preview) {
   try {
     const c = await makeCover(); coverMade = true;
-    const r = spawnSync('ffmpeg', ['-v', 'error', '-i', c, '-vf', `scale=${Math.round(W * scale)}:${Math.round(H * scale)}`, '-f', 'image2pipe', '-c:v', 'mjpeg', '-q:v', '2', '-'], { maxBuffer: 64 << 20 });
+    const r = spawnSync('ffmpeg', ['-nostdin', '-v', 'error', '-i', c, '-vf', `scale=${Math.round(W * scale)}:${Math.round(H * scale)}`, '-f', 'image2pipe', '-c:v', 'mjpeg', '-q:v', '2', '-'], { maxBuffer: 64 << 20 });
     if (r.status === 0 && r.stdout?.length) coverFrame = r.stdout;
   } catch (e) { console.warn('! first frame: cover failed (' + e.message + '), keeping the rendered frame'); }
 }
@@ -813,7 +835,7 @@ if (flag('no-audio') || !voScenes.length) {
   fs.copyFileSync(silent, finalPath);
 } else {
   const sfxDir = path.join(build, 'sfx'); fs.mkdirSync(sfxDir, { recursive: true });
-  const { PRESETS, presetFile, aiSfx, findSound, REAL, REAL_DUR } = await import('./sfx.mjs');
+  const { PRESETS, presetFile, aiSfx, findSound, REAL, REAL_DUR, isPlayable } = await import('./sfx.mjs');
   for (const e of events) if (!PRESETS[e.type] && SFX_ALIAS[e.type]) e.type = SFX_ALIAS[e.type];   // "tick" → clock, …
   const { addCredit, pruneCredits } = await import('./library.mjs');
   const realOn = audioCfg.real_sfx !== false, netOk = !flag('offline');
@@ -851,6 +873,7 @@ if (flag('no-audio') || !voScenes.length) {
         if (r === 'DENIED') { aiOk = false; } else if (r) { file = r; aiUsed++; } else aiFell++;
       }
       if (!file && realOn && REAL[e.type]) { file = await lib(REAL[e.type]); if (file) natural = REAL_DUR[e.type] || 1.5; }
+      if (file && !isPlayable(file)) { console.warn(`! sound at ${e.t.toFixed(1)} s won't play (empty or broken file): ${path.basename(file)}; using a preset instead`); file = null; }
       if (!file) { const ty = PRESETS[e.type] ? e.type : SFX_ALIAS[e.type]; file = presetFile(e.fallback && PRESETS[e.fallback] ? e.fallback : (ty || 'swish'), sfxDir); }
       if (!file) continue;
       const k = add(file, e.loop);
@@ -876,6 +899,7 @@ if (flag('no-audio') || !voScenes.length) {
   }
   { const { pruneCredits } = await import('./library.mjs');      // a bed or your own file: no stale track in the credits
     pruneCredits(proj, 'music', audioCfg.music ? ['music: ' + path.basename(audioCfg.music)] : []); }
+  if (audioCfg.music && !isPlayable(path.resolve(proj, audioCfg.music))) { console.warn(`! music won't play (missing, empty or broken): ${audioCfg.music}; using the ${audioCfg.bed && audioCfg.bed !== 'none' ? audioCfg.bed : 'drone'} bed`); audioCfg.music = null; if (!audioCfg.bed || audioCfg.bed === 'none') audioCfg.bed = 'drone'; }
   if (audioCfg.music) {
     const k = add(path.resolve(proj, audioCfg.music));
     // start where the music starts: "music_start" seconds into the track, else after its silent intro (if any)
@@ -900,8 +924,13 @@ if (flag('no-audio') || !voScenes.length) {
   g.push(`${mixIn.join('')}amix=inputs=${mixIn.length}:normalize=0:dropout_transition=0,atrim=0:${TOTAL},loudnorm=I=${audioCfg.lufs}:TP=-1.5:LRA=11,alimiter=limit=0.66:level=false,aresample=48000[out]`);
   const script = path.join(build, 'mix.filter'); fs.writeFileSync(script, g.join(';\n'));
   const mix = path.join(build, 'mix.wav');
-  try { ff([...inputs, '-/filter_complex', script, '-map', '[out]', '-ac', '2', mix]); }          // ffmpeg >= 7.1
-  catch { ff([...inputs, '-filter_complex_script', script, '-map', '[out]', '-ac', '2', mix]); }  // older ffmpeg
+  // ffmpeg >= 7.1 reads the graph with "-/filter_complex"; older builds only know "-filter_complex_script" (newer ones
+  // dropped it). Retry with the old option only when the new one is what failed, so a real error isn't hidden behind it.
+  const mixArgs = opt => ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', ...inputs, ...opt, script, '-map', '[out]', '-ac', '2', mix];
+  let mr = spawnSync('ffmpeg', mixArgs(['-/filter_complex']), { encoding: 'utf8', maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'pipe'] });
+  if (mr.status !== 0 && /Unrecognized option '\/filter_complex'|Unrecognized option '-\/filter_complex'|Option \/filter_complex not found/i.test(mr.stderr))
+    mr = spawnSync('ffmpeg', mixArgs(['-filter_complex_script']), { encoding: 'utf8', maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'pipe'] });
+  if (mr.status !== 0) { console.error('ffmpeg audio mix failed:\n' + mr.stderr.slice(-1500)); throw new Error('ffmpeg failed'); }
   ff(['-i', silent, '-i', mix, '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-shortest', '-movflags', '+faststart', finalPath]);
 }
 
