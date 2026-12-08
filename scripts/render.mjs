@@ -39,7 +39,8 @@ const reel = JSON.parse(fs.readFileSync(reelPath, 'utf8'));
 const { loadSettings, deepMerge } = await import('./settings-lib.mjs');
 const SETTINGS = loadSettings();                 // user defaults; reel.json values win
 // a channel's own style lock: <workspace>/style.json ({ auto, map }) overrides settings.style for reels in that folder
-try { const ws = JSON.parse(fs.readFileSync(path.join(path.dirname(proj), 'style.json'), 'utf8')); SETTINGS.style = { ...(SETTINGS.style || {}), ...ws }; } catch { /* none */ }
+let WS_MUSIC_AVOID = [];      // <workspace>/style.json "music_avoid": tracks and genres no reel in that folder should get
+try { const ws = JSON.parse(fs.readFileSync(path.join(path.dirname(proj), 'style.json'), 'utf8')); WS_MUSIC_AVOID = [].concat(ws.music_avoid || []); delete ws.music_avoid; SETTINGS.style = { ...(SETTINGS.style || {}), ...ws }; } catch { /* none */ }
 // automatic style: "look": "auto" (or no look while settings.style.auto is on) → look + caption style + music mood
 // from the topic, via the style map; anything the reel sets itself is kept
 if (reel.look === 'auto' || (!reel.look && !reel.animation?.look && SETTINGS.style?.auto && (!SETTINGS.animation?.look || SETTINGS.animation.look === 'auto'))) {
@@ -314,6 +315,33 @@ for (const s of scenes) for (const v of [s.visual, ...(s.beats || []).map(b => b
     if (v.last) v.data = v.data.slice(-v.last);
   }
 }
+// 3D clips: { "three": "@three/nerve" | "art/three/eye.html", "set": {...}, "dur": 5, "bg": "0D1230" } on any art object →
+// rendered once by three-render.mjs at the scene's length (or "dur"), cached in art/three/; its svg_file is the fallback
+{
+  const jobs = [];
+  const walk = (o, s) => { if (Array.isArray(o)) return o.forEach(x => walk(x, s)); if (!o || typeof o !== 'object') return;
+    if (typeof o.three === 'string' && !o.video) jobs.push([o, s]); for (const k of Object.keys(o)) if (k !== 'svg') walk(o[k], s); };
+  for (const s of scenes) { walk(s.visual, s); walk(s.overlays, s); }
+  for (const [o, s] of jobs) {
+    const tpl = o.three.startsWith('@three/') ? path.join(path.dirname(HERE), 'assets', 'three', o.three.slice(7).replace(/\.html$/, '') + '.html') : path.resolve(proj, o.three);
+    if (!fs.existsSync(tpl)) { console.warn(`! ${s.id}: 3D page not found: ${o.three}${o.svg_file ? ' (using its svg_file)' : ''}`); continue; }
+    const dur = +(o.dur || Math.min(30, s.dur + 0.3)).toFixed(2), fps = o.fps || 30, w = o.clip_w || 1080, h = o.clip_h || 1080;
+    if (o.bg == null) o.bg = s.theme === 'dark' ? '2E2D2A' : s.theme === 'photo' ? '111111' : 'ECE8DF';   // the page colours (engine.css)
+    if (o.feather == null) o.feather = true;
+    const set = Object.entries(o.set || {}).map(([k, v]) => `${k}=${v}`).join(',');
+    const key = (await import('node:crypto')).createHash('sha1').update(fs.readFileSync(tpl, 'utf8') + JSON.stringify([set, dur, fps, w, h, o.bg || ''])).digest('hex').slice(0, 10);
+    const rel = `art/three/${path.basename(tpl, '.html')}-${key}.mp4`, abs = path.resolve(proj, rel);
+    if (!fs.existsSync(abs)) {
+      const r = spawnSync(process.execPath, [path.join(HERE, 'three-render.mjs'), tpl, abs, '--video', String(dur), '--fps', String(fps), '--w', String(w), '--h', String(h),
+        ...(o.bg ? ['--bg', String(o.bg)] : []), ...(set ? ['--set', set] : [])], { encoding: 'utf8', maxBuffer: 16 << 20 });
+      const firstLine = String(r.stderr || '').trim().split(/\r?\n/)[0].slice(0, 120);
+      if (r.status !== 0) { console.warn(`! ${s.id}: 3D clip ${o.three} not rendered (${firstLine})${o.svg_file ? ': using its svg_file' : ''}`); continue; }
+      const gpuName = (String(r.stdout).match(/· ((?:NVIDIA|Intel|AMD)[^\r\n]*)/) || ['', ''])[1];
+      console.log(`3d: ${s.id} ← ${o.three} (${dur}s) → ${rel}${gpuName ? ' · ' + gpuName : ''}`);
+    }
+    o.video = rel; if (o.loop == null) o.loop = false;
+  }
+}
 // an explicit image/clip wins over svg_file; the drawing becomes its fallback (shown if the file is missing or fails)
 (function mediaFirst(o) {
   if (Array.isArray(o)) return o.forEach(mediaFirst);
@@ -445,7 +473,8 @@ async function openWorkers(n) {
 // long as its longest stretch without a beat, a cut or a cut-in.
 const CUT_IN = new Set(['lens', 'stamp', 'chip', 'callout', 'art', 'labfile', 'terminal', 'counter', 'tag']);
 function longestStretch(x, end = x.end) {
-  const ts = (x.overlays || []).filter(o => CUT_IN.has(o.type) && o.at != null).map(o => atTime(x, o.at))
+  const lineAt = x.visual?.type === 'notepad' ? (x.visual.lines || []).filter(l => l && typeof l === 'object' && l.at != null).map(l => ({ at: l.at })) : [];
+  const ts = [...(x.overlays || []).filter(o => CUT_IN.has(o.type) && o.at != null), ...lineAt].map(o => atTime(x, o.at))
     .filter(t => t > x.start + 0.5 && t < end - 0.5).sort((a, b) => a - b);
   let prev = x.start, m = 0;
   for (const t of [...ts, end]) { m = Math.max(m, t - prev); prev = t; }
@@ -548,7 +577,8 @@ async function makeCover() {
 if (flag('cover')) { const c = await makeCover(); await browser.close(); FINISHED = true; console.log(JSON.stringify({ cover: c, grid: path.join(outDir, WIDE ? 'thumbnail.jpg' : 'cover-grid.jpg') }, null, 1)); process.exit(0); }
 
 // the mood's track for this reel: skips tracks the last few reels in this workspace used, and genres in music_avoid
-const musicAvoidTags = cfg => [].concat(cfg.music_avoid ?? SETTINGS.audio?.music_avoid ?? []).map(String).filter(Boolean);
+// the reel's list, plus settings audio.music_avoid, plus the workspace's style.json (shared by language copies and channels)
+const musicAvoidTags = cfg => [...new Set([].concat(cfg.music_avoid || [], SETTINGS.audio?.music_avoid || [], WS_MUSIC_AVOID).map(String).filter(Boolean))];
 async function chooseMusic(cfg, allowNetwork) {
   const { findMusic } = await import('./sfx.mjs');
   const recentN = cfg.music_avoid_recent ?? 5, avoid = [];           // tracks used by the last N reels rendered in this workspace
@@ -564,7 +594,9 @@ async function chooseMusic(cfg, allowNetwork) {
 }
 const LOUD_GENRES = /rock|metal|punk|grunge|guitar|hard ?core/i;      // inside compound tags too ("psychedelicrock")
 function musicLine(r, cfg) {           // title, creator, genres; a warning when a loud genre lands under an explainer
-  const g = r.genres ? ` · ${r.genres.replace(/,/g, ', ')}` : ' · no genre tags: listen to it';
+  // well-known library composers who write instrumentals: an untagged track of theirs needs no listening note
+  const INSTR = /kevin macleod|rafael krux|scott buckley|alexander nakarada|kai engel|chris zabriskie|lee rosevere|komiku|john bartmann|keys of moon|purrple cat|myuu|serge pavkin|savfk|audionautix|bensound/i;
+  const g = r.genres ? ` · ${r.genres.replace(/,/g, ', ')}` : INSTR.test(`${r.credit?.creator || ''} ${r.credit?.title || ''}`) ? ' · no genre tags (an instrumental composer)' : ' · no genre tags: listen to it';
   const hit = (`${r.genres || ''} ${r.credit?.title || ''}`.match(LOUD_GENRES) || [''])[0].toLowerCase();
   const loud = !!hit && !musicAvoidTags(cfg).some(t => hit.includes(String(t).toLowerCase()));
   return { text: `"${r.credit?.title}" by ${r.credit?.creator || 'unknown'} (${r.credit?.licence}${g}) · ${path.basename(r.file)} ("music_avoid": ["${path.basename(r.file)}"] skips it)`,

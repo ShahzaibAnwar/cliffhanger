@@ -84,6 +84,9 @@ a thinner ink line (3.6) without `kit-rough`, or they turn into a heavy black sm
 `python scripts/artkit.py --demo out.svg` draws a sample that uses all of them. Leave room for fur,
 whiskers and strokes in the viewBox (`fit_viewbox(..., pad=)`): art-preview warns when ink runs past it.
 
+**See-through cut-aways** (x-ray heads, skin at opacity .5 over the bones): they read on paper and turn a murky grey
+on the dark theme, which the contrast check can't see because the outline stays sharp. Put those scenes on paper.
+
 **Entrances for art**: `"enter": "sketch"` draws the whole illustration in by hand (outline, then
 colour), which works great for the first appearance of a key object. `spring`/`swing` suit small props,
 `slideL`/`slideR` suit reaching arms and incoming objects, and `zoom` suits reveals.
@@ -145,37 +148,55 @@ them `slam` / `drop` entrances. Blur names and faces of private people before us
 Supplied images work the same way: `"image": "art/my-photo.png"` with `"blend": "multiply"` (white
 background) or `"screen"` (black background).
 
-## 3D close-ups (three.js)
+## 3D clips and close-ups (three.js)
 
-SVG is best for characters, objects and diagrams. Use 3D for **surfaces, depth and macro views**:
-skin texture, goosebumps, cells drifting in blood, terrain, a crystal turning in the light. These
-look flat or fake when drawn by hand. Render a still with `scripts/three-render.mjs` and use the PNG
-as the art `image`, with an `svg_file` as the fallback:
+SVG is best for characters, objects and diagrams. Use 3D for **surfaces, depth, glow and macro views**:
+skin texture, goosebumps rising, cells drifting in blood, a signal racing down a nerve, light flooding an eye.
+These look flat or fake when drawn by hand.
+
+**A moving clip** is just art with `"three"`. render.mjs renders it once, at the scene's length, on the NVIDIA
+GPU, caches it in `<project>/art/three/` and plays it as the scene's clip. Its `svg_file` is the fallback when
+three.js is missing or the page fails, so a reel never breaks over it:
+
+```json
+{ "type": "art", "three": "@three/nerve", "set": { "pulses": 2 }, "svg_file": "@lib/neuron.svg", "w": 900 }
+```
+
+`set` passes the template's options, `dur` overrides the length, `bg` the background (default: the scene's page
+colour), `clip_w`/`clip_h` the size (1080). Clips get a soft feathered edge (`"feather": false` keeps the square).
+A page of your own works too: `"three": "art/three/eye.html"`.
+
+**A still** (as the art `image`, with an `svg_file` fallback):
 
 ```bash
 node scripts/three-render.mjs @three/skin <project>/art/skin-raised.png --bg F1EBDF
-node scripts/three-render.mjs @three/skin <project>/art/skin-relaxed.png --bg F1EBDF --set raised=0
 node scripts/three-render.mjs @three/cells <project>/art/cells.png --set n=18
-node scripts/art-preview.mjs <project>/art
+node scripts/three-render.mjs @three/nerve <project>/art/nerve.mp4 --video 4      # a clip by hand
 ```
 
-```json
-{ "type": "art", "image": "art/skin-raised.png", "svg_file": "@lib/arm-goosebumps.svg", "feather": true, "w": 900 }
-```
-
-- **Templates** (`assets/three/`): `skin` (goosebump skin; `raised=0`, `skin=`, `hair=`) and
-  `cells` (red blood cells; `n=`, `color=`, `seed=`, `spread=`). Each lists its options at the top.
-  For something new, copy a template: it loads three from `__THREE__`, reads `w`/`h`/`bg` from the
-  query string and sets `document.title = 'done'` when rendered.
-- **Match the drawings**: light from the upper left, `MeshStandardMaterial` (toon shading makes
-  banding artifacts on rounded bumps) and an ink outline (an inverted hull: a slightly larger copy
-  with `side: BackSide` in `#2b2420`).
-- **Dark scenes**: dark details (hairs, pores) vanish on a transparent PNG over the dark page. Render on
-  the paper colour (`--bg F1EBDF`) and use `"feather": true` (plus `"halftone": false` in the collage
-  look), which looks like a magnifier view.
-- **three.js is not installed with the skill.** The script finds it in `scripts/node_modules`, the
-  global npm folder or `~/node_modules`. If it's missing, installing it (`cd scripts && npm install three`)
-  is a download, so ask the user first and fall back to SVG meanwhile.
+- **Templates** (`assets/three/`, each lists its options at the top): `skin` (goosebump skin; in a clip the
+  bumps rise and the hairs stand up; `raised=0`, `rise=0.4,1.6`), `cells` (red blood cells drifting and
+  turning; `n=`, `color=`, `flow=`), `nerve` (a glowing pulse racing down a nerve, a flash where it lands;
+  `pulses=`, `color=`, `speed=`). For something new, copy the closest one.
+- **The page contract**: an importmap `{"three": "__THREE__", "three/addons/": "__THREE_ADDONS__"}` (filled in by
+  three-render.mjs); `w`, `h`, `bg` (and `t` for a still) from the query string; `WebGLRenderer({ preserveDrawingBuffer:
+  true, powerPreference: 'high-performance' })`; `window.renderAt(t)` draws the frame at `t` seconds; `window.sceneReady
+  = true` when loaded. `?clip=1` is set in a clip, for pages that animate only then.
+- **Deterministic**: `renderAt(t)` uses nothing but `t` (no clocks, `Math.random` seeded or replaced), so a re-render
+  gives the same frames and the cache stays valid.
+- **GPU**: three-render.mjs starts Chrome with `--force_high_performance_gpu` and prints which GPU drew the frames
+  (a laptop otherwise falls back to the integrated GPU, about twice as slow); it warns when that isn't the NVIDIA one.
+  Clips encode with NVENC (x264 if NVENC isn't available).
+- **Match the drawings**: light from the upper left, `MeshStandardMaterial` (toon shading makes banding artifacts
+  on rounded bumps) and an ink outline (an inverted hull: a slightly larger copy with `side: BackSide` in `#2b2420`).
+- **Glow** (`UnrealBloomPass` from `three/addons`): dark scenes only, since on paper it washes out. Use threshold 1.0
+  and HDR colours (`new Color(2.6, 2, 0.9)`) on what should glow, so lit surfaces don't bloom; keep a bright source
+  (the sun) out of frame, or its glow covers the subject.
+- **Dark scenes and stills**: dark details (hairs, pores) vanish on a transparent PNG over the dark page. Render on
+  the paper colour (`--bg F1EBDF`) and use `"feather": true`, which looks like a magnifier view.
+- **three.js is not installed with the skill.** The script finds it in `scripts/node_modules`, the global npm folder
+  or `~/node_modules`. If it's missing, installing it (`cd scripts && npm install three`) is a download, so ask the
+  user first; until then reels use the `svg_file` fallback.
 
 ## Colour tokens
 

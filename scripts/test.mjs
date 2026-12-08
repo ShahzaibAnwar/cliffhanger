@@ -489,6 +489,68 @@ t('Urdu question ending counts, effects on a line\'s last word warned, localize 
   if (l.status === 0 || !/- count: "About fifteen times\."/.test(lo) || !/"hook" in the lines file has 2 sentences where the source has 1/.test(lo)) throw new Error('missing split line not explained:\n' + lo.slice(-500));
   return '؟ ending passes, last-word strike warned, split line named with a hint';
 });
+t('compare cards fit tall art under its label, chips on a drawing warned, workspace music_avoid', () => {
+  const ws = path.join(tmpProj, 'ws6'), proj = path.join(ws, 'why05'); fs.mkdirSync(path.join(proj, 'art'), { recursive: true });
+  fs.writeFileSync(path.join(proj, 'art', 'finger.svg'), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 520"><clipPath id="f"><rect x="60" y="10" width="120" height="500" rx="60"/></clipPath><g clip-path="url(#f)"><rect width="240" height="520" fill="url(#kit-skin)"/></g><rect x="60" y="10" width="120" height="500" rx="60" fill="none" stroke="#2b2420" stroke-width="6"/></svg>');
+  fs.writeFileSync(path.join(proj, 'reel.json'), JSON.stringify({ title: 'why05', audio: { music_mood: 'suspense' }, scenes: [
+    { id: 'cmp', duration: 2.5, headline: ['SOAK'], visual: { type: 'compare', cards: true, left: { svg_file: 'art/finger.svg', label: 'SOAK 1', w: 380 }, right: { svg_file: 'art/finger.svg', label: 'TYRE', w: 380 } } },
+    { id: 'chip', duration: 2.5, headline: ['BODY'], visual: { type: 'art', svg_file: 'art/finger.svg', w: 420 }, overlays: [{ type: 'chip', text: 'WHY? 05', x: 540, y: 1100, at: 0 }] }] }));
+  // the workspace avoids one track: no reel in the folder may get it
+  const lib = path.join(tmpProj, 'lib6'), md = path.join(lib, 'music'); fs.mkdirSync(md, { recursive: true });
+  const idx = {}; for (const f of ['suspense-x.mp3', 'suspense-y.mp3']) { sh('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=f=200:d=1', path.join(md, f)]); idx[f] = { mood: 'suspense', id: f, title: 'T ' + f, creator: f === 'suspense-x.mp3' ? 'Shopping Zombies' : 'Someone', licence: 'cc0', source: 'test', page: 'https://example.org', genres: 'ambient' }; }
+  fs.writeFileSync(path.join(md, 'index.json'), JSON.stringify(idx));
+  fs.writeFileSync(path.join(ws, 'style.json'), JSON.stringify({ music_avoid: ['shopping zombies'] }));
+  const r = spawnSync(process.execPath, [path.join(HERE, 'render.mjs'), proj, '--stills', '--offline'], { encoding: 'utf8', cwd: ROOT, env: { ...process.env, CLIFF_SFX_LIBRARY: lib }, maxBuffer: 64 << 20 });
+  const all = (r.stdout || '') + (r.stderr || '');
+  if (r.status !== 0) throw new Error('render failed: ' + all.slice(-300));
+  if (!/chip: "WHY\? 05" → covers part of the drawing/.test(all)) throw new Error('chip on the drawing not warned:\n' + all.slice(-500));
+  if (/cmp: "(SOAK 1|TYRE)" →/.test(all)) throw new Error('compare label still flagged: ' + all.match(/cmp: .*/)?.[0]);
+  if (!/music \(this reel\): "T suspense-y\.mp3"/.test(all)) throw new Error('the workspace music_avoid (an artist) was not applied: ' + (all.match(/music \(this reel\).*/) || ['none'])[0]);
+  // with "label_dy" forcing the old spot, the label lands on the tall finger: that is warned
+  const rj = JSON.parse(fs.readFileSync(path.join(proj, 'reel.json'), 'utf8')); rj.scenes[0].visual.left.label_dy = 300; fs.writeFileSync(path.join(proj, 'reel.json'), JSON.stringify(rj));
+  const r2 = spawnSync(process.execPath, [path.join(HERE, 'render.mjs'), proj, '--stills', '--offline'], { encoding: 'utf8', cwd: ROOT, env: { ...process.env, CLIFF_SFX_LIBRARY: lib }, maxBuffer: 64 << 20 });
+  if (!/cmp: "SOAK 1" → covers part of the drawing/.test((r2.stdout || '') + (r2.stderr || ''))) throw new Error('a label on its own tall drawing was not warned');
+  return 'tall card art fitted (label below), label on art warned with label_dy, chip on art warned, workspace avoid by artist';
+});
+t('low-contrast warning names the culprits; a chip ends when the next takes its spot', () => {
+  const proj = path.join(tmpProj, 'why06'); fs.mkdirSync(path.join(proj, 'art'), { recursive: true });
+  fs.writeFileSync(path.join(proj, 'art', 'cup.svg'), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400"><rect x="100" y="160" width="200" height="200" rx="20" fill="#EEF2F6"/><circle cx="320" cy="250" r="40" fill="none" stroke="#E2E8F0" stroke-width="14"/><path class="draw" d="M160 140 q 20 -30 0 -60 M200 140 q 20 -30 0 -60 M240 140 q 20 -30 0 -60" fill="none" stroke="#E2E8F0" stroke-width="8"/><rect x="100" y="160" width="200" height="200" rx="20" fill="none" stroke="#E5E7EB" stroke-width="4"/></svg>');
+  fs.writeFileSync(path.join(proj, 'reel.json'), JSON.stringify({ title: 'why06', scenes: [
+    { id: 'cup', duration: 3, headline: ['COLD'], visual: { type: 'art', svg_file: 'art/cup.svg', w: 700 } },
+    { id: 'chips', duration: 3, headline: ['TWO', 'CHIPS'], overlays: [{ type: 'chip', text: 'FIRST CHIP', x: 540, y: 900, at: 0.2 }, { type: 'chip', text: 'SECOND CHIP', x: 560, y: 920, at: 1.5 }] },
+    { id: 'stack', duration: 3, headline: ['A', 'STACK'], overlays: [600, 690, 780, 870, 960].map((y, i) => ({ type: 'chip', text: 'LETTER ' + 'SUNNY'[i], x: 540, y, at: 0.2 + i * 0.3 })) },
+    { id: 'pad', duration: 6.5, headline: ['NOTES'], visual: { type: 'notepad', lines: [{ text: 'one', at: 0.3 }, { text: 'two', at: 1.8 }, { text: 'three', at: 3.3 }, { text: 'four', at: 4.8 }] } }] }));
+  const r = spawnSync(process.execPath, [path.join(HERE, 'render.mjs'), proj, '--stills', '--offline'], { encoding: 'utf8', cwd: ROOT, maxBuffer: 64 << 20 });
+  const all = (r.stdout || '') + (r.stderr || '');
+  if (r.status !== 0) throw new Error('render failed: ' + all.slice(-300));
+  if (!/cup: "illustration" → low contrast with the page .*#EEF2F6 fills .*stroke.*#E2E8F0|cup: "illustration" → low contrast with the page .*#E2E8F0/.test(all)) throw new Error('low-contrast warning does not name the colours:\n' + (all.match(/cup: .*/) || [all.slice(-400)])[0]);
+  if (/chips: "(FIRST|SECOND) CHIP" → overlaps/.test(all)) throw new Error('the first chip should have left when the second came:\n' + all.match(/chips: .*/)[0]);
+  if (/- pad: 6\.\d+s/.test(all)) throw new Error('a notepad writing a line every 1.5 s counted as one long shot');
+  // all five stacked chips are still on screen at the end of their scene (a stack is not "the same spot")
+  const st = path.join(proj, 'build', 'stills', '03.png'), px = y => spawnSync('ffmpeg', ['-v', 'error', '-i', st, '-vf', `crop=40:6:520:${y - 3},scale=1:1`, '-f', 'rawvideo', '-pix_fmt', 'gray', '-'], { maxBuffer: 1 << 20 }).stdout?.[0];
+  const page = px(1300), gone = [600, 690, 780, 870, 960].filter(y => Math.abs(px(y) - page) < 25);
+  if (gone.length) throw new Error('stacked chips disappeared at y ' + gone.join(', ') + ' (page ' + page + ')');
+  return (all.match(/low contrast with the page \(art may vanish\): ([^:]+):/) || ['', ''])[1].slice(0, 90);
+});
+t('3D clips: "three" art renders once on the GPU, moves, is cached, falls back to its drawing', () => {
+  const probe = spawnSync(process.execPath, [path.join(HERE, 'three-render.mjs'), '@three/nerve', path.join(tmpProj, 'probe.png'), '--w', '64', '--h', '64'], { encoding: 'utf8', cwd: ROOT });
+  if (probe.status === 2) return 'skipped: three.js not installed (that is a download, the user\'s call)';
+  const proj = path.join(tmpProj, 'clip3d'); fs.mkdirSync(proj, { recursive: true });
+  fs.writeFileSync(path.join(proj, 'reel.json'), JSON.stringify({ title: 'clip3d', scenes: [
+    { id: 'nerve', theme: 'dark', duration: 2.5, headline: ['SIGNAL'], visual: { type: 'art', three: '@three/nerve', set: { pulses: 2 }, svg_file: '@lib/neuron.svg', clip_w: 360, clip_h: 360, w: 800 } },
+    { id: 'miss', duration: 1.5, headline: ['BACKUP'], visual: { type: 'art', three: 'art/three/none.html', svg_file: '@lib/brain.svg' } }] }));
+  const run = () => { const r = spawnSync(process.execPath, [path.join(HERE, 'render.mjs'), proj, '--stills', '--offline'], { encoding: 'utf8', cwd: ROOT, maxBuffer: 64 << 20 }); const a = (r.stdout || '') + (r.stderr || ''); if (r.status !== 0 || /\[page error\]/.test(a)) throw new Error('render failed: ' + a.slice(-400)); return a; };
+  const first = run();
+  if (!/3d: nerve ← @three\/nerve \(2\.\d+s\) → art\/three\/nerve-\w+\.mp4/.test(first)) throw new Error('clip not rendered:\n' + first.slice(-500));
+  if (!/miss: 3D page not found: art\/three\/none\.html \(using its svg_file\)/.test(first)) throw new Error('missing page did not fall back');
+  if (/3d: nerve/.test(run())) throw new Error('the clip was rendered again instead of reused');
+  const clip = path.join(proj, 'art', 'three', fs.readdirSync(path.join(proj, 'art', 'three')).find(f => f.endsWith('.mp4')));
+  const fr = n => spawnSync('ffmpeg', ['-v', 'error', '-i', clip, '-vf', `select=eq(n\\,${n}),scale=36:36`, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'gray', '-'], { maxBuffer: 1 << 20 }).stdout;
+  const a = fr(5), b = fr(40); let d = 0; for (let i = 0; i < a.length; i++) d += Math.abs(a[i] - b[i]);
+  if (!(d / a.length > 0.5)) throw new Error('the clip does not move (frame difference ' + (d / a.length).toFixed(2) + ')');
+  const gpu = (first.match(/3d: nerve .* · (.+)$/m) || ['', 'unknown'])[1];
+  return `clip moves (Δ ${(d / a.length).toFixed(1)}), cached, fallback works · ${gpu.slice(0, 40)}`;
+});
 const { pickStyle } = await import('./style.mjs');
 t('auto style picks a look from the topic', () => {
   const cases = [['the dancing plague, a real epidemic', 'newsprint'], ['unsolved signal from space? no: the unsolved wow signal', null], ['fun facts about axolotl animals', 'comic'], ['quantum gravity', 'case-file']];

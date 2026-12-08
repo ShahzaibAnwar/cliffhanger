@@ -247,7 +247,7 @@
     if (o._src) wrap.dataset.src = o._src;
     wrap.style.left = o.x + 'px'; wrap.style.top = o.y + 'px'; wrap.style.width = o.w + 'px';
     if (o.z) wrap.style.zIndex = o.z;
-    if (o.feather && o.image) wrap.classList.add('feather');
+    if (o.feather && (o.image || o.video)) wrap.classList.add('feather');
     const aiL = o.ai_label != null ? o.ai_label : D.ai_label;                 // "ai_label": true | "text" (reel, or one object; false hides it)
     if (o.ai && o.image && aiL && S._shaker && !S._aiMark) S._aiMark = h('div', 'ai-label', S._shaker, esc(aiL === true ? 'AI illustration' : aiL));   // one mark per scene, same spot every time
     if (o.adapt && o.image) wrap.classList.add('adapt-' + o.adapt);     // shared image shown on the opposite theme
@@ -535,9 +535,15 @@
       const y = v.y || 1100;
       [['left', 280, 'slideL'], ['right', 800, 'slideR']].forEach(([k, x, en], i) => {
         const o = v[k]; if (!o) return;
-        if (o.svg || o.image) { const ob = obj(Object.assign({ x, y, w: o.w || (v.cards ? 330 : 400), motion: 'float', enter: en, at: (o.at != null ? o.at : 0.1 + i * 0.35) }, o), sc); if (v.cards) ob.classList.add('cmp-card'); }
+        let ob = null;
+        if (o.svg || o.image) { ob = obj(Object.assign({ x, y, w: o.w || (v.cards ? 330 : 400), motion: 'float', enter: en, at: (o.at != null ? o.at : 0.1 + i * 0.35) }, o), sc); if (v.cards) ob.classList.add('cmp-card'); }
         const lab = h('div', 'cmp-lab', sc, `<b>${esc(o.label || '')}</b><span>${esc(o.value || '')}</span>`);
         lab.style.left = x + 'px'; lab.style.top = (y + (o.label_dy || 300)) + 'px';
+        if (ob && o.label_dy == null) S._layout.push(() => {     // tall art (a finger, a bottle): fit its height, label below it
+          const maxH = o.max_h || 560, hgt = ob.offsetHeight;
+          if (hgt > maxH) ob.style.width = Math.round(ob.offsetWidth * maxH / hgt) + 'px';
+          lab.style.top = Math.max(y + 300, y + ob.offsetHeight / 2 + 26) + 'px';
+        });
         enter(lab, { at: o.at != null ? o.at : 0.3 + i * 0.35 }, 'fadeUp', 0, 0.4, 'translate(-50%,0)', 0);
         if (v.winner === k) { const u = h('i', 'cmp-win', lab); A(u, 'width', T(v.winner_at, '70%'), 0.4, { to: 100 }); sfx('scratch', T(v.winner_at, '70%'), 0.3); }
       });
@@ -869,6 +875,7 @@
   function overlay(o, sc, svgLayer) {
     const x = o.x != null ? o.x : TXT_X, y = o.y != null ? o.y : Math.round(H * (SPLIT ? 0.72 : 0.78)), rot = o.rot || 0;
     const place = (el, defEnter, defDur) => {
+      o._el = el;                              // for the overlap rule below (a later chip on top of this one ends it)
       el.style.left = x + 'px'; el.style.top = y + 'px';
       S._layout.push(() => {                 // keep it on the canvas: long captions near an edge used to lose letters
         const w = el.offsetWidth, left = o.anchor === 'left';
@@ -1137,6 +1144,21 @@
       const before = new Set(s._layout); CARRY = true; try { overlay(o, shaker, svgLayer); } finally { CARRY = false; }
       s._layout = s._layout.map(f => (before.has(f) ? f : () => { CARRY = true; try { f(); } finally { CARRY = false; } }));   // its layout steps too
     });
+    // a chip, tag or caption ends when a later one lands on top of it (measured, so stacks and lists stay);
+    // "until" decides it yourself, "keep": true opts out
+    {
+      const fam = ['chip', 'tag', 'caption'], ovs = (s.overlays || []).filter(o => fam.includes(o.type) && o._el);
+      ovs.forEach(o => { o._t = T(o.at, 0); });         // times now: layout steps may run while another scene is current
+      if (ovs.length > 1) s._layout.push(() => {
+        const box = e => { const r = e.getBoundingClientRect(); return { l: r.left + 4, r: r.right - 4, t: r.top + 4, b: r.bottom - 4 }; };
+        ovs.forEach((o, i) => {
+          if (o.until != null || o.keep || o.carry || o._carried) return;
+          const a = box(o._el);
+          const nx = ovs.slice(i + 1).find(b => { const q = box(b._el); return b._t > o._t && q.l < a.r && q.r > a.l && q.t < a.b && q.b > a.t; });
+          if (nx) s._anims.push({ el: o._el, type: 'out', t0: nx._t, dur: 0.2, p: {} });
+        });
+      });
+    }
     s._grain = h('div', 'grain', sc);
   });
   S = null;
@@ -1343,13 +1365,18 @@
       const near = L => (Math.max(L, bgL) + 0.05) / (Math.min(L, bgL) + 0.05) < 1.6;
       s._el.querySelectorAll('.obj .clean svg').forEach(svgEl => {
         let tot = 0, closeA = 0, n = 0, sn = 0, sc = 0;
+        const hex = c => { const m = String(c).match(/[\d.]+/g); return m && !/url/.test(c) ? '#' + m.slice(0, 3).map(x => (+x | 0).toString(16).padStart(2, '0')).join('').toUpperCase() : String(c).replace(/^url\(["']?#(?:a\d+_)?([^"')]+).*$/, '$1'); };
+        const nearFill = new Map(), nearStroke = new Map();        // colour → area / count, to say what to change
         [...svgEl.querySelectorAll('path,circle,ellipse,rect,polygon,polyline,line')].slice(0, 4000).forEach(el => {
           if (el.closest(NOPAINT)) return;
           const cs = getComputedStyle(el), L = paintLum(cs.fill), Ls = lumOf(cs.stroke);
-          if (Ls != null && parseFloat(cs.strokeWidth) > 0) { sn++; if (near(Ls)) sc++; }
+          if (Ls != null && parseFloat(cs.strokeWidth) > 0) {
+            sn++;
+            if (near(Ls)) { sc++; const k = hex(cs.stroke) + (el.classList.contains('draw') ? ' (class "draw")' : ''); nearStroke.set(k, (nearStroke.get(k) || 0) + 1); }
+          }
           if (L == null) return;
           const r = el.getBoundingClientRect(), a = r.width * r.height; if (!a) return;
-          n++; tot += a; if (near(L)) closeA += a;
+          n++; tot += a; if (near(L)) { closeA += a; const k = hex(cs.fill); nearFill.set(k, (nearFill.get(k) || 0) + a); }
         });
         // text labels drawn straight on the page (not on a shape of the drawing) disappear even when the big fills read fine
         const lost = [...svgEl.querySelectorAll('text')].filter(el => {     // compared with what's under it: a shape of the drawing, or the page
@@ -1359,13 +1386,35 @@
         });
         if (lost.length) out.push({ scene: s.id, zone: `${lost.length} label(s) in the drawing blend into the page ("${lost.slice(0, 3).map(e => e.textContent.trim().slice(0, 16)).join('", "')}"): add "ink": "auto", or recolour them`, what: 'illustration' });
         if (n + sn < 4 || !tot) return;
-        if (closeA / tot > 0.6 && (!sn || sc / sn > 0.6)) out.push({ scene: s.id, zone: 'low contrast with the page (art may vanish): add "ink": "auto" to the art, use the paper theme, or lighter art', what: 'illustration' });
+        if (closeA / tot > 0.6 && (!sn || sc / sn > 0.6)) {
+          const fills = [...nearFill].sort((a, b) => b[1] - a[1]).slice(0, 2).map(([c, a]) => `${c} fills (${Math.round(100 * a / tot)}% of the area)`);
+          const strokes = [...nearStroke].sort((a, b) => b[1] - a[1]).slice(0, 2).map(([c, k]) => `${k} ${c} stroke${k > 1 ? 's' : ''}`);
+          const fix = s.theme === 'dark' ? 'add "ink": "auto", use the paper theme, or lighter colours' : 'make the outline (or these strokes) darker, or the fills deeper';
+          out.push({ scene: s.id, zone: `low contrast with the page (art may vanish): ${[...fills, ...strokes].join(', ')} are close to the page colour: ${fix}`, what: 'illustration' });
+        }
       });
       // text overlays on top of each other (two chips on one line, a label over a stamp…)
       const txt = [...s._el.querySelectorAll('.ov')].filter(el => !el.closest('.obj') && el.innerText && el.innerText.trim() && getComputedStyle(el).opacity !== '0').map(el => ({ el, r: el.getBoundingClientRect() })).filter(o => o.r.width);
       for (let i = 0; i < txt.length; i++) for (let j = i + 1; j < txt.length; j++) {
         const a = txt[i].r, b = txt[j].r, ov = Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left) + 10) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) + 10);   // touching (< 10 px apart) counts
         if (ov > 0) out.push({ scene: s.id, zone: `overlaps or touches "${txt[j].el.innerText.replace(/\s+/g, ' ').trim().slice(0, 30)}" (move one: x/y)`, what: txt[i].el.innerText.replace(/\s+/g, ' ').trim().slice(0, 30) });
+      }
+      {   // a chip, tag or caption sitting on the drawing hides part of it (stamps, callouts and lenses are meant to)
+        const vis = e => +getComputedStyle(e).opacity > 0.3;
+        const arts = [...s._el.querySelectorAll('.obj')].filter(w => !w.closest('.ov') && vis(w))
+          .map(w => w.querySelector('.clean > svg, .clean > img')).filter(Boolean).map(e => e.getBoundingClientRect()).filter(r => r.width > 60);   // a clip is a background
+        s._el.querySelectorAll('.ov.chip, .ov.tag, .ov.cap, .cmp-lab').forEach(el => {
+          if (!vis(el)) return;
+          const r = el.getBoundingClientRect(), a = r.width * r.height; if (!a) return;
+          for (const q of arts) {
+            const ov = hit(r, { x0: q.left, y0: q.top, x1: q.right, y1: q.bottom });
+            if (ov / a > 0.12) {
+              const up = Math.ceil((r.bottom - q.top + 16) / 10) * 10, down = Math.ceil((q.bottom - r.top + 16) / 10) * 10;
+              out.push({ scene: s.id, zone: `covers part of the drawing (fine if it labels it on purpose): move it up ${up} px (y − ${up}) or down ${down} px, or shrink the art (w)`, what: (el.innerText || el.className).replace(/\s+/g, ' ').trim().slice(0, 40) });
+              break;
+            }
+          }
+        });
       }
       if (subsEl && D.subs.some(c => c.t0 + 0.06 >= s.start && c.t0 + 0.06 < s.end)) {      // overlays fighting with subtitles (scenes without narration show none)
         const sy = s._subY || SUBY, band = { x0: 60, x1: W - 60, y0: sy - 4, y1: sy + (SUB.size || 60) * 2.4 };

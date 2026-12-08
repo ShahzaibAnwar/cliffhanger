@@ -196,7 +196,10 @@ export async function findSound(query, { proj = null, allowNetwork = true, varia
       }
       have = matches(query, dirs);
       if (failed && !have.length) findSound.lastWhy = `${failed} download(s) failed (${findSound.lastWhy || ''})`;
-    } catch (e) { findSound.lastWhy = `search failed: ${e.message.slice(0, 80)}`; }
+    } catch (e) {
+      const net = /ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNRESET|ECONNREFUSED|timed? ?out|fetch failed|network|socket/i.test(String(e.message || e) + ' ' + String(e.cause?.code || ''));
+      findSound.lastWhy = net ? 'sound search unreachable (DNS/timeout): try again later; the local library and the project\'s sfx/ still work' : `search failed: ${String(e.message).slice(0, 80)}`;
+    }
   } else if (!have.length && !allowNetwork) findSound.lastWhy = 'not in the library and offline';
   if (!have.length) return null;
   const file = have[Math.abs(variant) % have.length], meta = readIndex()[path.basename(file)];
@@ -209,13 +212,13 @@ export async function findSound(query, { proj = null, allowNetwork = true, varia
 // suspense, mystery and other quiet beds skip rock-tagged tracks unless music_avoid_default is false (tags are often
 // vague: "metal" is left out because ambient stems get tagged "deathmetal")
 export const QUIET_MOODS = ['suspense', 'mystery', 'calm', 'ambient', 'scifi', 'cinematic'];
-export const LOUD_TAGS = ['rock', 'punk', 'grunge', 'guitar'];
+export const LOUD_TAGS = ['rock', 'punk', 'grunge', 'guitar', 'techno', 'house', 'edm', 'dubstep', 'trance'];   // band or dance music
 export async function findMusic(mood, { key = '', allowNetwork = true, avoid = [], prefer = '', avoidTags = [], defaultAvoid = true } = {}) {
   const dir = path.join(LIB_DIR, 'music'), idxFile = path.join(dir, 'index.json');
   let idx = {}; try { idx = JSON.parse(fs.readFileSync(idxFile, 'utf8')); } catch { /* new */ }
   const tags = avoidTags.map(t => String(t).toLowerCase()).filter(Boolean);       // "music_avoid": ["rock", "guitar"]
   const loud = defaultAvoid && QUIET_MOODS.includes(mood) ? LOUD_TAGS : [];
-  const ok = (m, f = '') => !tags.some(t => `${m.genres || ''} ${m.title || ''} ${f}`.toLowerCase().includes(t))   // genre, title word or file name
+  const ok = (m, f = '') => !tags.some(t => `${m.genres || ''} ${m.title || ''} ${m.creator || ''} ${f}`.toLowerCase().includes(t))   // genre, title word, artist or file name
     && !loud.some(t => String(m.genres || '').toLowerCase().includes(t));
   let have = Object.entries(idx).filter(([f, m]) => m.mood === mood && ok(m, f) && fs.existsSync(path.join(dir, f)));
   const want = Math.min(8, 4 + have.filter(([f]) => avoid.includes(f)).length);      // keep 4 fresh choices beside the recently used ones
@@ -257,7 +260,9 @@ if (process.argv[1] && isMainModule(import.meta.url)) {
   if (cmd === 'find') {          // node sfx.mjs find "door creak" [--takes 3] [--licence cc0|safe]
     const q = rest.filter(x => !x.startsWith('--') && x !== opt('takes') && x !== opt('licence')).join(' ');
     const r = await findSound(q, { takes: +opt('takes', 3), licence: opt('licence', 'cc0') });
-    console.log(r ? `ready: use { "find": "${q}" } in a sfx cue  (${path.relative(SKILL_DIR, r.file)})` : 'nothing found; try simpler words, or drop your own file into sfx-library/');
+    console.log(r ? `ready: use { "find": "${q}" } in a sfx cue  (${path.relative(SKILL_DIR, r.file)})`
+      : /unreachable|search failed/.test(findSound.lastWhy || '') ? findSound.lastWhy
+      : `nothing found (${findSound.lastWhy || 'no match'}); try simpler words, or drop your own file into sfx-library/`);
   } else if (cmd === 'music') {   // node sfx.mjs music suspense  → downloads a few tracks for that mood
     const { MOODS } = await import('./library.mjs');
     if (!rest[0]) { console.log('moods: ' + Object.keys(MOODS).join(', ')); }

@@ -78,7 +78,7 @@ html,body{width:1080px;height:1920px;overflow:hidden;background:#000}
 .theme-dark .gshadow{background:radial-gradient(ellipse at center,rgba(0,0,0,.6),transparent 70%)}
 .pix{position:absolute;inset:0}
 /* generated images: soft oval edge so the picture's own background melts into the page */
-.obj.feather img{-webkit-mask-image:radial-gradient(closest-side,#000 70%,transparent 100%);mask-image:radial-gradient(closest-side,#000 70%,transparent 100%)}
+.obj.feather img,.obj.feather video{-webkit-mask-image:radial-gradient(closest-side,#000 70%,transparent 100%);mask-image:radial-gradient(closest-side,#000 70%,transparent 100%)}
 .obj.feather .gshadow{display:none}
 /* one shared image used on both themes: a soft rim keeps it readable on the opposite background */
 .obj.adapt-dark img{filter:drop-shadow(0 0 1.5px rgba(239,234,224,.55)) drop-shadow(0 0 14px rgba(239,234,224,.12)) brightness(1.06)}
