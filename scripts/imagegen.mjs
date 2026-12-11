@@ -29,6 +29,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { readEnv, loadSettings } from './settings-lib.mjs';
+import { gpuClaim, gpuOthers } from './gpu-share.mjs';
 
 // network blips ("fetch failed", resets, timeouts) are retried twice before a provider counts as failed
 async function netFetch(url, opts) {
@@ -212,6 +213,18 @@ export function resolveGenerated(scenes, proj, cfg = {}, characters = null, form
 }
 
 // ---------- providers ----------
+// Cloudflare's free tier is 10,000 neurons a day. When it runs out (HTTP 429) say so plainly, remember it until the
+// quota resets at 00:00 UTC, and let later images go straight to the next provider instead of failing one by one.
+function cfQuotaUntil() { const st = providerStatus().cloudflare; return st && st.quota_until && Date.parse(st.quota_until) > Date.now() ? st.quota_until : null; }
+async function cfError(r, model) {
+  const t = await r.text();
+  if (r.status === 429 || /neurons|daily free allocation/i.test(t)) {
+    const d = new Date(); d.setUTCHours(24, 0, 0, 0);
+    noteStatus('cloudflare', { quota_until: d.toISOString() });
+    const e = new Error(`Cloudflare: the daily free quota (10,000 neurons) is used up; it resets at 00:00 UTC (${d.toISOString().slice(11, 16)} UTC). Skipping Cloudflare until then.`); e.quota = true; return e;
+  }
+  return new Error(`Cloudflare${model ? ' ' + model : ''} ${r.status}: ${t.slice(0, 300)}`);
+}
 // FLUX.2 [klein]/[dev] on Workers AI: multipart form, up to 4 reference images (each under 512x512).
 async function cloudflareFlux2(prompt, cfg, refPath, aspect) {
   const acct = readEnv('CLOUDFLARE_ACCOUNT_ID'), tok = readEnv('CLOUDFLARE_API_TOKEN');
@@ -232,7 +245,7 @@ async function cloudflareFlux2(prompt, cfg, refPath, aspect) {
     if (r.ok || !/NSFW|flagged/i.test(await r.clone().text())) break;
   }
   const ct = r.headers.get('content-type') || '';
-  if (!r.ok) throw new Error(`Cloudflare ${model} ${r.status}: ${(await r.text()).slice(0, 300)}`);
+  if (!r.ok) throw await cfError(r, model);
   if (ct.startsWith('image/')) return { buf: Buffer.from(await r.arrayBuffer()), ext: ct.includes('png') ? '.png' : '.jpg' };
   const j = await r.json(); const img = j.result?.image || j.result?.images?.[0];
   if (!img) throw new Error('Cloudflare: ' + JSON.stringify(j.errors || j).slice(0, 300));
@@ -253,7 +266,7 @@ async function cloudflare(prompt, cfg, seed, refPath, aspect) {
     r = /NSFW/i.test(t) ? await call({ prompt, steps: Math.min(8, cfg.cloudflare_steps || 6) }) : await call({ prompt });
   }
   const ct = r.headers.get('content-type') || '';
-  if (!r.ok) throw new Error(`Cloudflare ${r.status}: ${(await r.text()).slice(0, 300)}`);
+  if (!r.ok) throw await cfError(r);
   if (ct.startsWith('image/')) return { buf: Buffer.from(await r.arrayBuffer()), ext: ct.includes('png') ? '.png' : '.jpg' };
   const j = await r.json();
   if (!j.success || !j.result?.image) throw new Error('Cloudflare: ' + JSON.stringify(j.errors || j).slice(0, 300));
@@ -307,6 +320,8 @@ export function sdxlPrompt(spec, style) {
 }
 let SDXL = null;
 function sdxlWorker(cfg) {
+  if (!sdxlWorker._claimed) { sdxlWorker._claimed = gpuClaim('sdxl', 'SDXL images');
+    const r = gpuOthers('render'); if (r.length) console.warn(`  ! a video render is using the GPU right now (${r.map(x => x.what || 'pid ' + x.pid).join(', ')}): SDXL images will take minutes each instead of seconds, and the render slows down too. Make the images first, then render.`); }
   if (SDXL) return SDXL;
   const { model, python } = sdxlPaths(cfg);
   const child = spawn(python, ['-u', path.join(path.dirname(fileURLToPath(import.meta.url)), 'sdxl.py'), '--model', model],
@@ -550,6 +565,8 @@ export async function generate(spec, theme, cfg, proj, { provider } = {}) {
   // ink frames: local SDXL first: true 9:16 / 16:9 pictures (FLUX schnell here returns squares, which a tall video crops by half) and the closer ink look
   if (want === 'auto' && st.prefer && !k.ref) order = st.prefer;
   order = order.filter(p => av[p]);
+  const cfOut = order.includes('cloudflare') && order.length > 1 && cfQuotaUntil();
+  if (cfOut) { order = order.filter(p => p !== 'cloudflare'); if (!generate._cfWarned) { generate._cfWarned = true; console.warn(`  ! Cloudflare's daily free quota is used up until ${cfOut.slice(11, 16)} UTC: images use ${order[0] === 'sdxl' ? 'local SDXL on the GPU' : order[0]} instead`); } }
   if (!order.length) throw new Error('No image provider configured. Add a Cloudflare or Gemini key in the settings page (node scripts/settings.mjs → Images), or install SDXL locally (references/visual-style.md → Local SDXL).');
   const prompt = fullPrompt(spec, k.style);
   const seed = spec.image_seed ?? (parseInt(k.hash.slice(0, 6), 16) % 100000);
@@ -574,7 +591,11 @@ export async function generate(spec, theme, cfg, proj, { provider } = {}) {
       }
       fs.writeFileSync(k.base + '.json', JSON.stringify({ prompt: spec.image_prompt, style: k.style, bg, ...(bg !== st.bg ? { scene: true } : {}), provider: p, seed, ref: spec.image_ref || null, attempts: Math.min(attempt + 1, tries), qa: q.ok ? 'pass' : 'fail: ' + q.reason, full_prompt: p === 'sdxl' ? sdxlPrompt(spec, k.style) : prompt, ...(p === 'sdxl' ? { negative: SDXL_NEGATIVE + (st.neg ? ', ' + st.neg : '') } : {}) }, null, 1));
       return { file, provider: p, style: k.style, qa: q };
-    } catch (e) { lastErr = e; if (order.length > 1) console.warn(`  ! ${p} failed (${e.message.slice(0, 160)}), trying next provider`); }
+    } catch (e) {
+      lastErr = e; const i = order.indexOf(p), next = order[i + 1];
+      if (next) console.warn(e.quota ? `  ! ${e.message} Images now use ${next === 'sdxl' ? 'local SDXL on the GPU' : next}.` : `  ! ${p} failed (${e.message.slice(0, 240)}), trying ${next}`);
+      if (e.quota) generate._cfWarned = true;
+    }
   }
   throw lastErr;
 }

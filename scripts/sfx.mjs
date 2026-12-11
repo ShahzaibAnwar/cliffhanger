@@ -243,8 +243,12 @@ export async function findMusic(mood, { key = '', allowNetwork = true, avoid = [
   let idx = {}; try { idx = JSON.parse(fs.readFileSync(idxFile, 'utf8')); } catch { /* new */ }
   const tags = avoidTags.map(t => String(t).toLowerCase()).filter(Boolean);       // "music_avoid": ["rock", "guitar"]
   const loud = defaultAvoid && QUIET_MOODS.includes(mood) ? LOUD_TAGS : [];
+  // tags that contradict each other ("classical, metal") mean nobody can tell what the track sounds like: skipped for
+  // every mood except a loud one, as are plain metal tags under a quiet or playful mood ("deathmetal" stems stay: ambient)
+  const CALM_G = /classical|piano|ambient|calm|lullaby|acoustic|orchestral/i, HEAVY = /(^|,)\s*(heavy ?)?metal\b|metalcore|rock\b/i;
+  const clash = m => { const g = String(m.genres || ''); return !/rock|metal|epic|action/i.test(mood) && HEAVY.test(g) && (CALM_G.test(g) || QUIET_MOODS.includes(mood) || mood === 'playful' || mood === 'uplifting'); };
   const ok = (m, f = '') => !tags.some(t => `${m.genres || ''} ${m.title || ''} ${m.creator || ''} ${f}`.toLowerCase().includes(t))   // genre, title word, artist or file name
-    && !loud.some(t => String(m.genres || '').toLowerCase().includes(t));
+    && !loud.some(t => String(m.genres || '').toLowerCase().includes(t)) && !(defaultAvoid && clash(m));
   let have = Object.entries(idx).filter(([f, m]) => m.mood === mood && ok(m, f) && fs.existsSync(path.join(dir, f)));
   const want = Math.min(8, 4 + have.filter(([f]) => avoid.includes(f)).length);      // keep 4 fresh choices beside the recently used ones
   if (have.length < want && allowNetwork) {

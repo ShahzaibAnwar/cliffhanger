@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300">
+  <defs>
+    <clipPath id="uranus-c"><circle cx="150" cy="150" r="130"/></clipPath>
+    <radialGradient id="uranus-b" cx="34%" cy="30%" r="80%"><stop offset="0" stop-color="#E6FBFB"/><stop offset=".55" stop-color="#93D9DF"/><stop offset="1" stop-color="#3E8A95"/></radialGradient>
+    <radialGradient id="uranus-n" cx="30%" cy="28%" r="95%"><stop offset=".55" stop-color="#000" stop-opacity="0"/><stop offset=".85" stop-color="#000" stop-opacity=".38"/><stop offset="1" stop-color="#000" stop-opacity=".62"/></radialGradient>
+    <radialGradient id="uranus-h" cx="32%" cy="26%" r="30%"><stop offset="0" stop-color="#fff" stop-opacity=".45"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
+    
+  </defs>
+  
+  <g clip-path="url(#uranus-c)">
+    <rect width="300" height="300" fill="url(#uranus-b)"/>
+    <path d="M0 90 C 75 88 150 92 225 88 S 300 90 300 90 L300 110 C 225 112 150 108 75 112 S 0 110 0 110 Z" fill="#B9ECEE" opacity="0.35"/><path d="M0 170 C 75 168 150 172 225 168 S 300 170 300 170 L300 190 C 225 192 150 188 75 192 S 0 190 0 190 Z" fill="#8FD3D8" opacity="0.35"/><ellipse cx="150" cy="150" rx="16" ry="128" fill="none" stroke="#E8FBFC" stroke-width="3" opacity=".5"/>
+    <rect width="300" height="300" fill="url(#kit-hatch)" opacity=".18"/>
+    <rect width="300" height="300" fill="url(#uranus-n)"/>
+    <rect width="300" height="300" fill="url(#uranus-h)"/>
+  </g>
+  <circle cx="150" cy="150" r="130" fill="none" stroke="#1d1a17" stroke-width="3" opacity=".55"/>
+  
+</svg>

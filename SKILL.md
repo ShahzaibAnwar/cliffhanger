@@ -110,6 +110,8 @@ safety line (e.g. "Bitten? Get the vaccine at once.") and never give treatment a
 
 Follow `references/story-engine.md` → "Beat map" and "Script rules". Write `<project>/script.md` as a
 table: `# · VO line · on-screen headline (line1 / PUNCH) · visual idea · curiosity device`.
+**Open and close loops, over and over** (story-engine.md): answer a question and let the answer raise the next
+"wait, what?". Long runs of plain facts are where viewers leave; `node scripts/hooks.mjs loops <project>` points at them.
 Then run the **scorecard** in that file and rewrite until it passes (hook ≤ 2 s, an open loop
 every ~10 s, one visual idea per line, a cliffhanger that is bigger than the opening question).
 **Hook:** write five off different formulas, score them with `node "$SKILL_DIR/scripts/hooks.mjs" score "…" "…"`,

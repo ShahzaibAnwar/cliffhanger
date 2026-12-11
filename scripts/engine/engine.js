@@ -76,7 +76,7 @@
       const mo = spec.match(/^(.+?)([+-]\d*\.?\d+)$/);
       if (mo && !/^[+-]?\d*\.?\d+$/.test(spec)) { spec = mo[1]; off = parseFloat(mo[2]); }
       if (/^\d*\.?\d+$/.test(spec)) r = parseFloat(spec);
-      else if (spec.endsWith('%')) r = parseFloat(spec) / 100 * s.dur;
+      else if (spec.endsWith('%') && !spec.startsWith('word:') && !spec.startsWith('vo:')) r = parseFloat(spec) / 100 * s.dur;   // "word:40%" is a word, not 40% of the scene
       else if (spec === 'end') r = s.dur;
       else if (spec === 'start') r = 0;
       else if (spec.startsWith('vo:')) r = ((s.vo_at || s.start) - s.start) + parseFloat(spec.slice(3)) * (s.vo_dur || s.dur);   // relative spot in the spoken line
@@ -84,6 +84,7 @@
       else r = 0;
       r += off;
     }
+    if (!isFinite(r)) r = 0.4 * s.dur;           // never a NaN time (it would print NaN in counters and hide things)
     return s.start + clamp(r, 0, Math.max(0, s.dur - 0.04));
   }
 
@@ -158,7 +159,8 @@
         break;
       }
       case 'count': {
-        const v = P.from + (P.to - P.from) * E.out(t < a.t0 ? 0 : p);
+        // a start time that didn't resolve (cue word missing, e.g. after translation) gives NaN: show the final number, never "NaN"
+        let v = P.from + (P.to - P.from) * E.out(t < a.t0 ? 0 : p); if (!isFinite(v)) v = P.to;
         el.textContent = P.prefix + P.fmt.format(P.dec ? v : Math.round(v)) + P.suffix;
         break;
       }
@@ -598,7 +600,8 @@
       if (v.art) obj(Object.assign({ y: 1300, w: 640, mystery: true }, v.art), sc);
     },
     bars(v, sc) {
-      const box = h('div', 'bars', sc); box.style.top = (v.y || 640) + 'px';
+      // 16:9 split layout: a compact chart in the art column, centred on it, clear of the captions at the bottom
+      const box = h('div', 'bars', sc); box.style.top = (v.y || (SPLIT ? ART_Y : 640)) + 'px'; if (SPLIT && !v.y) box.style.transform = 'translateY(-50%)';
       const max = v.max || Math.max(...v.rows.map(r => r.value));
       v.rows.forEach((r, i) => {
         const row = h('div', 'bar-row' + (r.mystery ? ' mystery' : ''), box);
@@ -1387,7 +1390,7 @@
   scenes.forEach((s, i) => {
     S = s; s._anims = []; s._conts = []; s._layout = []; s._pencils = []; s._shk = { x: 0, y: 0 }; s._boil = []; s._videos = []; s._ticks = []; s._actors = {};
     const look = s.look || D.look;
-    const sc = h('div', 'scene theme-' + s.theme + (look && look !== 'case-file' ? ' look-' + look : ''), stage);
+    const sc = h('div', 'scene theme-' + s.theme + (look && look !== 'case-file' ? ' look-' + look : '') + (s.id === 'cover' ? ' is-cover' : ''), stage);
     s._el = sc;
     const shaker = h('div', 'shaker', sc); s._shaker = shaker;
     const bg = h('div', 'bg', shaker); s._bg = bg;

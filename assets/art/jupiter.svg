@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300">
+  <defs>
+    <clipPath id="jupiter-c"><circle cx="150" cy="150" r="130"/></clipPath>
+    <radialGradient id="jupiter-b" cx="34%" cy="30%" r="80%"><stop offset="0" stop-color="#F7E7CD"/><stop offset=".55" stop-color="#D6AD82"/><stop offset="1" stop-color="#7C5434"/></radialGradient>
+    <radialGradient id="jupiter-n" cx="30%" cy="28%" r="95%"><stop offset=".55" stop-color="#000" stop-opacity="0"/><stop offset=".85" stop-color="#000" stop-opacity=".38"/><stop offset="1" stop-color="#000" stop-opacity=".62"/></radialGradient>
+    <radialGradient id="jupiter-h" cx="32%" cy="26%" r="30%"><stop offset="0" stop-color="#fff" stop-opacity=".45"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
+    
+  </defs>
+  
+  <g clip-path="url(#jupiter-c)">
+    <rect width="300" height="300" fill="url(#jupiter-b)"/>
+    <path d="M0 30 C 75 27 150 33 225 27 S 300 30 300 30 L300 52 C 225 55 150 49 75 55 S 0 52 0 52 Z" fill="#C99A6B" opacity="0.8"/><path d="M0 62 C 75 59 150 65 225 59 S 300 62 300 62 L300 80 C 225 83 150 77 75 83 S 0 80 0 80 Z" fill="#F3E3C8" opacity="0.8"/><path d="M0 88 C 75 84 150 92 225 84 S 300 88 300 88 L300 114 C 225 118 150 110 75 118 S 0 114 0 114 Z" fill="#B4774C" opacity="0.85"/><path d="M0 124 C 75 121 150 127 225 121 S 300 124 300 124 L300 144 C 225 147 150 141 75 147 S 0 144 0 144 Z" fill="#F6E9D2" opacity="0.85"/><path d="M0 150 C 75 145 150 155 225 145 S 300 150 300 150 L300 180 C 225 185 150 175 75 185 S 0 180 0 180 Z" fill="#C98A57" opacity="0.85"/><path d="M0 190 C 75 187 150 193 225 187 S 300 190 300 190 L300 208 C 225 211 150 205 75 211 S 0 208 0 208 Z" fill="#EFDDBE" opacity="0.8"/><path d="M0 214 C 75 210 150 218 225 210 S 300 214 300 214 L300 238 C 225 242 150 234 75 242 S 0 238 0 238 Z" fill="#B97E52" opacity="0.8"/><path d="M0 248 C 75 245 150 251 225 245 S 300 248 300 248 L300 270 C 225 273 150 267 75 273 S 0 270 0 270 Z" fill="#D8B48C" opacity="0.8"/><ellipse cx="190" cy="168" rx="26" ry="14" fill="#B8452A"/><ellipse cx="190" cy="168" rx="16" ry="8" fill="#D9663F" opacity=".8"/>
+    <rect width="300" height="300" fill="url(#kit-hatch)" opacity=".18"/>
+    <rect width="300" height="300" fill="url(#jupiter-n)"/>
+    <rect width="300" height="300" fill="url(#jupiter-h)"/>
+  </g>
+  <circle cx="150" cy="150" r="130" fill="none" stroke="#1d1a17" stroke-width="3" opacity=".55"/>
+  
+</svg>

@@ -7,6 +7,8 @@
    subtitles…), and each scene can replace its own text: "headline", "section", "chapter", "visual" (merged: end card
    kicker/title/next…), "overlays" (by position: [{ "text": "…" }, {}, { "kicker": "…", "text": "…" }] or { "2": {…} }; false leaves one out),
    and "beats": [{ "headline": …, "overlays": […], "visual": {…} }, …] (by position) for the text inside beats.
+   "pad" / "min" set a scene's tail and minimum length for this language. Scenes with no narration (play-along
+   holds) take the same text keys without a "vo".
    --brand brand.json: the same as a "reel" block, kept in one file per channel (lines' own "reel" block wins).
    --tts tts.ur.json: { "<scene id>": "<the line with aerab>" } → each scene's vo_tts (what the voice reads; captions
    keep vo). Each is checked to strip back to the same words as vo. Urdu / Arabic / Persian lines without aerab are
@@ -95,14 +97,16 @@ for (const s of reel.scenes) {
   for (const k of ['headline_at', 'punch_at', 'visual', 'overlays', 'sfx', 'ambience', 'beats', 'subtitles']) if (s[k] !== undefined) s[k] = remap(s[k]);
   // cues inside the lines file's own visual / overlays / beats: a word that is in the translated line stays as it is
   // ("word:چار+0.25", "word:قریب#2"); a source-language word ("word:four", copied from reel.json) is mapped like above
-  const inTarget = w => { const n = norm2(String(w).replace(/#\d+\s*$/, '')); return !!n && String(L.vo).split(/\s+/).some(t => { const m = norm2(t); return m && (m === n || (m.startsWith(n) && n.length >= 3)); }); };
+  const inTarget = w => { const n = norm2(String(w).replace(/#\d+\s*$/, '')); return !!n && String(L.vo || '').split(/\s+/).some(t => { const m = norm2(t); return m && (m === n || (m.startsWith(n) && n.length >= 3)); }); };
   const remapL = o => {
     if (Array.isArray(o)) return o.map(remapL);
     if (isObj(o)) return Object.fromEntries(Object.entries(o).map(([k, v]) => [k, remapL(v)]));
     if (typeof o === 'string' && o.startsWith('word:')) { const m = o.match(/^word:(.+?)([+-]\d*\.?\d+)?$/); return m && inTarget(m[1]) ? o : remap(o); }
     return o;
   };
-  s.vo = L.vo; if (L.roman) s.vo_roman = L.roman; else delete s.vo_roman;
+  // a hold scene with no narration (a play-along word list, a think pause): only its text changes
+  const silent = !s.vo && L.vo == null;
+  if (!silent) { s.vo = L.vo; if (L.roman) s.vo_roman = L.roman; else delete s.vo_roman; }
   const tts = TTS[s.id] ?? L.vo_tts;
   if (tts) {
     s.vo_tts = tts;
@@ -115,7 +119,8 @@ for (const s of reel.scenes) {
   if (['ur', 'ar', 'fa'].includes(lang) && /[\u0600-\u06FF]/.test(s.vo_tts || L.vo) && !/[\u064B-\u0652\u0670]/.test(s.vo_tts || L.vo)) noAerab.push(s.id);
   // text the viewer reads, for this language / channel: the scene, and each of its beats ("beats": [{…}, {…}] by position)
   const applyText = (tgt, Lx, where) => {
-    for (const k of ['headline', 'section', 'chapter', 'punch_at', 'headline_static']) if (Lx[k] !== undefined) { tgt[k] = remapL(Lx[k]); overridden++; }
+    // pad / min: a translated line often says its cue word later, so the scene may need a longer tail in this language
+    for (const k of ['headline', 'section', 'chapter', 'punch_at', 'headline_static', 'pad', 'min']) if (Lx[k] !== undefined) { tgt[k] = remapL(Lx[k]); overridden++; }
     if (isObj(Lx.visual)) { tgt.visual = mergeVis(tgt.visual || {}, remapL(Lx.visual)); overridden++; }
     if (Lx.overlays) {
       const ov = Array.isArray(tgt.overlays) ? tgt.overlays : [];
@@ -139,6 +144,7 @@ for (const s of reel.scenes) {
     }
     applyText(s.beats[i], Lb, `${s.id} beat ${i}`);
   });
+  if (silent) continue;
   // verb-final languages (Urdu, Hindi…) often say the punch word at the end of the line: without punch_at, line 1
   // of the headline would sit alone until then. Show the punch line early unless the lines file decides.
   const HL = Array.isArray(s.headline) ? s.headline : null, ai = s.accent_line != null ? s.accent_line : 1;

@@ -16,6 +16,7 @@ import { gpuPref, browserGpuArgs, pickEncoder as pickEncoderFor } from './gpu.mj
 import { alignWords } from './align.mjs';
 import { lintSvg, overflowProbe, overflowMessage } from './artlint.mjs';
 // the hook panel is advice only: if hooks.mjs fails to load (e.g. mid-edit), skip the panel, never the render
+import { gpuClaim, gpuOthers } from './gpu-share.mjs';
 const HOOKS = await import('./hooks.mjs').catch(e => { console.warn(`  (hook panel skipped: hooks.mjs did not load: ${String(e.message || e).split('\n')[0]})`); return null; });
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -150,7 +151,7 @@ function atTime(s, spec, def = 0) {
   if (mo && !/^[+-]?\d*\.?\d+$/.test(str)) { str = mo[1]; off = parseFloat(mo[2]); }
   let r = 0.4 * s.dur;
   if (/^\d*\.?\d+$/.test(str)) r = parseFloat(str);
-  else if (str.endsWith('%')) r = parseFloat(str) / 100 * s.dur;
+  else if (str.endsWith('%') && !str.startsWith('word:') && !str.startsWith('vo:')) r = parseFloat(str) / 100 * s.dur;
   else if (str === 'end') r = s.dur;
   else if (str.startsWith('vo:')) r = (s.vo_at - s.start) + parseFloat(str.slice(3)) * (s.vo_dur || s.dur);
   else if (str.startsWith('word:')) {      // "word:قریب#2": the 2nd time the word is said
@@ -158,6 +159,7 @@ function atTime(s, spec, def = 0) {
     const all = s.words.filter(x => { const m = nzw(x.w); return m === n || (n.length >= 3 && m.startsWith(n)); });
     const w = all[Math.min(nth, all.length) - 1]; if (w) r = w.s;
   }
+  if (!isFinite(r)) r = 0.4 * s.dur;
   return s.start + Math.max(0.2, Math.min(r + off, s.dur - 0.3));
 }
 
@@ -330,8 +332,9 @@ for (const s of scenes) for (const v of [s.visual, ...(s.beats || []).map(b => b
     const near = GEO.countries.filter(c => String(c.n).toLowerCase().includes(q.slice(0, 4))).slice(0, 3).map(c => `"${c.n}" (${c.iso})`);
     console.warn(`! scene "${s.id}": map highlight "${hn}" isn't in the bundled map${q.startsWith('antarc') ? ' (Antarctica is left out: Mercator stretches it to fill the frame; use a photo or drawing)' : near.length ? `; did you mean ${near.join(', ')}?` : '; use a country name or ISO code (e.g. "CHL")'}`.replace(/\?$/, '?').replace(/([^?])$/, '$1.'));
   }
-  if (v.type === 'map' && v.bounds && Math.min(v.bounds[2] - v.bounds[0], v.bounds[3] - v.bounds[1]) < 6)
-    console.warn(`! scene "${s.id}": map zoomed to city level; the bundled outlines are coarse (1:110m) there. Zoom out, or use a photo/illustrated map for this scene.`);
+  // a region (a mountain range, a province: a few degrees across) draws fine; only city-sized views show how coarse the outlines are
+  if (v.type === 'map' && v.bounds && Math.min(v.bounds[2] - v.bounds[0], v.bounds[3] - v.bounds[1]) < 2.5)
+    console.warn(`! scene "${s.id}": map zoomed in to under ~250 km; the bundled outlines are coarse (1:110m) at that size. Zoom out a little, or use a photo/illustrated map for this scene.`);
   if (v.type === 'chart' && v.csv && !v.data) {
     const rows = fs.readFileSync(path.resolve(proj, v.csv), 'utf8').trim().split(/\r?\n/).map(l => l.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).map(c => c.replace(/^"|"$/g, '').trim()));
     const head = rows.shift(), xi = v.x_col ? head.indexOf(v.x_col) : 0, yi = v.y_col ? head.indexOf(v.y_col) : 1;
@@ -459,6 +462,17 @@ for (const s of scenes) for (const v of [s.visual, ...(s.beats || []).map(b => b
   for (const k of Object.keys(o)) if (k !== 'svg') mediaFirst(o[k]);
 })(scenes);
 for (const s of scenes) for (const a of [].concat(s.actors || [])) if (a && a.svg_file) FLAT_OK.add(String(a.svg_file));
+// AI pictures of planets often come out as the wrong planet (a red Earth reads as Mars, Venus gets Saturn's rings,
+// Mars comes out grey like the Moon). The art library has drawn ones that can't be mistaken.
+{
+  const PLANET = /\b(sun|mercury|venus|earth|moon|mars|jupiter|saturn|uranus|neptune)\b/i, seen = new Set();
+  const walk = (o, sid) => { if (!o || typeof o !== 'object') return; if (Array.isArray(o)) { o.forEach(x => walk(x, sid)); return; }
+    const txt = `${o.image_key || ''} ${o.image_prompt || ''}`, m = (o.image_prompt || o.image_key) && !/\b(planet earth's surface|on earth|earth's surface|landscape|city|ocean|sea|forest)\b/i.test(txt) && txt.match(PLANET);
+    if (m && /\b(planet|globe|from space|in space|sphere|disc|disk|orbit|solar system)\b|^\s*(the )?(sun|mercury|venus|earth|moon|mars|jupiter|saturn|uranus|neptune)\s*$/i.test(String(o.image_prompt || o.image_key).trim())) {
+      const p = m[1].toLowerCase(); if (!seen.has(p)) { seen.add(p); console.warn(`! ${sid}: AI art of ${p} often comes out as the wrong planet (a red Earth, a ringed Venus, a grey Mars): use the drawn one, "svg_file": "@lib/${p}.svg"`); } }
+    for (const v of Object.values(o)) if (v && typeof v === 'object') walk(v, sid); };
+  for (const s of scenes) walk(s, s.id);
+}
 resolveAssets(scenes);
 if (reel.mascot) resolveAssets(reel.mascot);
 
@@ -639,16 +653,29 @@ function engagementCheck() {
   const last = [...main].reverse().find(x => x.vo) || {};
   const opens = /[?\u061F\uFF1F]/.test(String(last.vo || '')) || !!reel.series?.next || /part\s*2|next|tomorrow|follow|فالو|फॉलो|اگلی قسط|अगला भाग/i.test(String(last.vo || ''));
   if (!WIDE) add(opens, 'Ending opens the next question', opens ? 'ends on a question / Part 2 tease' : 'ending closes everything', 'end on the new, related question Part 2 will answer (last 5 s)');
+  // question chain (advice, not scored): keep closing one question and opening the next, so there's rarely a long
+  // stretch with nothing left to wonder about. Uses the scenes' "opens" labels, else a rough English guess.
+  let loops = null;
+  if (HOOKS && HOOKS.questionChain) {
+    const qc = HOOKS.questionChain(main.map(x => ({ id: x.id, vo: x.vo, opens: x.opens, visual: x.visual, start: x.start, dur: x.vo_dur || x.dur })));
+    const capQ = WIDE ? 30 : 12, labelled = main.filter(x => x.vo && x.opens !== undefined).length >= main.filter(x => x.vo).length * 0.6;
+    if (qc.judged) {
+      const ok = qc.flat.secs <= capQ + 0.5, detail = `${Math.round(qc.share * 100)}% of lines leave a question · longest stretch with nothing to wonder about ${qc.flat.secs.toFixed(0)} s${qc.flat.ids.length ? ` (${qc.flat.ids.slice(0, 6).join(', ')})` : ''}`;
+      const fix = `long stretch with no open question: give one of those lines a detail that makes viewers ask "wait, why?" (node scripts/hooks.mjs loops ${path.basename(proj)})`;
+      loops = { ok, detail: detail + (labelled ? '' : ' (a rough guess from cue words)'), fix };
+    }
+  }
   // 9. 16:9: end card long enough for YouTube end screens (5–20 s)
   if (WIDE) { const endDur = (main[main.length - 1] || {}).dur || 0; add(endDur >= 8, 'End card covers the end screen', `last scene ${endDur.toFixed(1)} s`, 'give the end card "min": 18 so YouTube end-screen elements fit'); }
   const score = out.filter(x => x.ok).length;
   // hook panel (hooks.mjs): advice only, not part of the score; English hooks only
   const hookLine = String(first.vo || '').trim(), hp = HOOKS && HOOKS.isEnglish(hookLine) ? (() => { try { return HOOKS.scoreHook(hookLine, { long: WIDE }); } catch { return null; } })() : null;
-  return { score: `${score}/${out.length}`, checks: out, ...(hp ? { hook: { line: hookLine, verdict: hp.verdict, band: hp.band, formula: hp.formula, weakest: hp.weakest, fix: hp.fix } } : {}) };
+  return { score: `${score}/${out.length}`, checks: out, ...(loops ? { loops } : {}), ...(hp ? { hook: { line: hookLine, verdict: hp.verdict, band: hp.band, formula: hp.formula, weakest: hp.weakest, fix: hp.fix } } : {}) };
 }
 function printEngagement(e) {
   console.log(`\nEngagement check: ${e.score}  (rules and sources: references/engagement.md)`);
   for (const c of e.checks) console.log(`  ${c.ok ? '✔' : '✘'} ${c.rule}: ${c.detail}${c.ok ? '' : '\n      → ' + c.fix}`);
+  if (e.loops) console.log(`  · question chain: ${e.loops.detail}${e.loops.ok ? '' : '\n      → ' + e.loops.fix}`);
   if (e.hook) console.log(`  · hook panel: ${e.hook.verdict} ${e.hook.band} · ${e.hook.formula}${e.hook.band === 'STRONG' ? '' : ` · weakest ${e.hook.weakest}: ${e.hook.fix}`}  (node scripts/hooks.mjs score "…" tries rewrites)`);
 }
 
@@ -679,6 +706,8 @@ async function makeCover() {
   Object.assign(sc, { id: 'cover', start: 0, end: 3, dur: 3, vo_at: 0, vo_dur: 0, words: [], transition: 'cut', camera: 'none',
     headline_static: true, headline_fx: null, sfx: [], ambience: null, film_fx: false, beats: undefined, chrome: true });
   sc.theme = cv.theme || cs.theme;
+  { const own = cs.theme || reel.theme || 'paper';     // art drawn for paper blends by multiply: on a dark cover it washes out
+    if (cv.theme && cv.theme !== own && (own === 'paper' || own === 'light')) console.warn(`! cover: scene "${cs.id}" is a ${own} scene but the cover uses theme "${cv.theme}": its pictures are made for ${own} and come out faded. Pick a ${cv.theme} scene for the cover ("cover": {"scene": …}), or drop "theme".`); }
   sc.headline = cv.text || cs.headline || [reel.title.toUpperCase()];
   sc.headline_size = cv.size || 150; sc.headline_y = cv.y || 250; sc.headline_style = cv.headline_style || (sc.theme === 'photo' ? 'label' : (sc.world || reel.world) && sc.world !== false ? 'poster' : '');
   if (reel.series?.name) { sc.section = reel.series.name; sc.fig = reel.series.part; }
@@ -861,6 +890,9 @@ if (flag('remux') && fs.existsSync(silent)) { console.log('--remux: reusing ' + 
 else {
 const encoder = pickEncoder(preview);
 console.log(`gpu: draw = ${gpuName} · encode = ${encoder.name}`);
+{ gpuClaim('render', path.basename(proj)); const sd = gpuOthers('sdxl'), rr = gpuOthers('render');
+  if (sd.length) console.warn('! local SDXL is making images on the GPU right now: this render will run at about a third of its speed, and the images slow down too. For full speed, let the images finish first.');
+  if (rr.length) console.warn(`! ${rr.length} other render${rr.length > 1 ? 's are' : ' is'} using the GPU (${rr.map(x => x.what).join(', ')}): each will be slower.`); }
 for (const w of encoder.why) console.warn(`! GPU encoder skipped → ${w}`);
 const enc = spawn('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', String(fps), '-i', '-',
   ...encoder.args, '-movflags', '+faststart', silent], { stdio: ['pipe', 'inherit', 'inherit'] });
@@ -1027,11 +1059,20 @@ if (flag('no-audio') || !voScenes.length) {
   const mix = path.join(build, 'mix.wav');
   // ffmpeg >= 7.1 reads the graph with "-/filter_complex"; older builds only know "-filter_complex_script" (newer ones
   // dropped it). Retry with the old option only when the new one is what failed, so a real error isn't hidden behind it.
-  const mixArgs = opt => ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', ...inputs, ...opt, script, '-map', '[out]', '-ac', '2', mix];
-  let mr = spawnSync('ffmpeg', mixArgs(['-/filter_complex']), { encoding: 'utf8', maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'pipe'] });
-  if (mr.status !== 0 && /Unrecognized option '\/filter_complex'|Unrecognized option '-\/filter_complex'|Option \/filter_complex not found/i.test(mr.stderr))
-    mr = spawnSync('ffmpeg', mixArgs(['-filter_complex_script']), { encoding: 'utf8', maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'pipe'] });
-  if (mr.status !== 0) { console.error('ffmpeg audio mix failed:\n' + mr.stderr.slice(-1500)); throw new Error('ffmpeg failed'); }
+  // '-t' ends the output at the reel's length: a looped input (ambience, -stream_loop -1) never reaches its end, and
+  // without a hard stop ffmpeg sometimes kept running after mix.wav was complete. A time limit backs it up: if ffmpeg
+  // is still alive long after, the finished file is used.
+  const mixArgs = opt => ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', ...inputs, ...opt, script, '-map', '[out]', '-ac', '2', '-t', TOTAL.toFixed(3), mix];
+  const mixOpts = { encoding: 'utf8', maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'pipe'], timeout: Math.max(180, TOTAL * 3) * 1000, killSignal: 'SIGKILL' };
+  let mr = spawnSync('ffmpeg', mixArgs(['-/filter_complex']), mixOpts);
+  if (mr.status !== 0 && /Unrecognized option '\/filter_complex'|Unrecognized option '-\/filter_complex'|Option \/filter_complex not found/i.test(mr.stderr || ''))
+    mr = spawnSync('ffmpeg', mixArgs(['-filter_complex_script']), mixOpts);
+  if (mr.error && mr.error.code === 'ETIMEDOUT') {
+    const got = +spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', mix], { encoding: 'utf8' }).stdout || 0;
+    if (got >= TOTAL - 0.25) { console.warn(`! audio mix: ffmpeg did not exit after writing the full mix (${got.toFixed(1)} s); stopped it and kept the file`); mr = { status: 0, stderr: '' }; }
+    else { console.error(`ffmpeg audio mix timed out with ${got.toFixed(1)} of ${TOTAL.toFixed(1)} s written`); throw new Error('ffmpeg failed'); }
+  }
+  if (mr.status !== 0) { console.error('ffmpeg audio mix failed:\n' + (mr.stderr || String(mr.error || '')).slice(-1500)); throw new Error('ffmpeg failed'); }
   ff(['-i', silent, '-i', mix, '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-shortest', '-movflags', '+faststart', finalPath]);
 }
 

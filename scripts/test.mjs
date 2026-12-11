@@ -755,6 +755,36 @@ t('world look: drawn backdrop, actors glide in at true scale, labels, pacing cou
   if (/drawing warning/.test(out) && /bar\.svg: flat clip-art/.test(out)) throw new Error('flat world actor flagged as flat clip-art');
   return 'backdrop, glide-in on cue, 4 m = 240 px, void preset, labels render, pacing counts changes, flat actors not flagged, keepMain';
 });
+t('loops, callbacks, localize holds + pad, cue "word:40%", planets, GPU notes, mix length cap', () => {
+  const r = spawnSync(process.execPath, ['-e', `Promise.all([import('./scripts/hooks.mjs'), import('./scripts/gpu-share.mjs')]).then(([h, g]) => {
+    const qc = h.questionChain([{ id: 'a', vo: 'Why is this river brown?', dur: 3 }, { id: 'b', vo: 'It carries silt from the mountains.', dur: 3 }, { id: 'c', vo: 'The silt settles in the delta.', dur: 3 },
+      { id: 'd', vo: 'The delta grows every year.', dur: 3 }, { id: 'e', vo: 'But one dam changed that.', dur: 3 }, { id: 'f', vo: 'The end.', dur: 2 }]);
+    const lab = h.questionChain([{ id: 'a', vo: 'x y z', opens: 'what is x?', dur: 2 }, { id: 'b', vo: 'q r s', opens: false, dur: 2 }, { id: 'c', vo: 'end', dur: 1 }]);
+    const cb = h.classify("Last time, a blind dolphin was trapped in a drying canal. Here's who got it out."), cbs = h.scoreHook("Last time, a blind dolphin was trapped in a drying canal. Here's who got it out.", { long: true });
+    const rel = g.gpuClaim('render', 'test'); const self = g.gpuOthers('render').length; rel();
+    console.log(JSON.stringify({ flat: qc.flat.secs, ids: qc.flat.ids, judged: qc.judged, lab: lab.rows.map(x => x.open), cb: cb.id, cbBand: cbs.band, self }));
+  })`], { encoding: 'utf8', cwd: ROOT });
+  const o = JSON.parse(r.stdout || '{}');
+  if (o.flat !== 9 || o.ids.join() !== 'b,c,d' || !o.judged) throw new Error('question chain: ' + JSON.stringify(o) + r.stderr);
+  if (JSON.stringify(o.lab) !== '[true,false,null]' && JSON.stringify(o.lab) !== '[true,false,false]') throw new Error('opens labels not used: ' + JSON.stringify(o.lab));
+  if (o.cb !== 'callback' || o.cbBand === 'WEAK') throw new Error('callback hook not recognised: ' + JSON.stringify(o));
+  if (o.self !== 0) throw new Error('gpuOthers counted this process');
+  // localize: a silent hold takes translated text, and "pad" can be set per language
+  const L = path.join(tmpProj, 'loc'); fs.mkdirSync(path.join(L, 'src'), { recursive: true });
+  fs.writeFileSync(path.join(L, 'src', 'reel.json'), JSON.stringify({ title: 't', scenes: [{ id: 'a', vo: 'Four words are coming.' }, { id: 'h', hold: true, duration: 5, headline: ['REMEMBER'], visual: { type: 'notepad', lines: [{ text: 'bed' }] } }] }));
+  fs.writeFileSync(path.join(L, 'lines.json'), JSON.stringify({ a: { vo: 'Cuatro palabras vienen.', pad: 1.2 }, h: { headline: ['RECUERDA'], visual: { lines: [{ text: 'cama' }] } } }));
+  const lr = spawnSync(process.execPath, [path.join(HERE, 'localize.mjs'), path.join(L, 'src'), '--lang', 'es', '--lines', path.join(L, 'lines.json'), '--out', path.join(L, 'es'), '--voice', 'x'], { encoding: 'utf8', cwd: ROOT });
+  const out = JSON.parse(fs.readFileSync(path.join(L, 'es', 'reel.json'), 'utf8'));
+  if (out.scenes[0].pad !== 1.2 || out.scenes[1].headline[0] !== 'RECUERDA' || out.scenes[1].visual.lines[0].text !== 'cama' || out.scenes[1].vo) throw new Error('localize: ' + JSON.stringify(out.scenes) + lr.stderr);
+  // "word:40%" is a word cue, not 40% of the scene (it used to give NaN → "NaN%" in counters)
+  const eng = fs.readFileSync(path.join(HERE, 'engine', 'engine.js'), 'utf8'), rnd = fs.readFileSync(path.join(HERE, 'render.mjs'), 'utf8');
+  if (!/endsWith\('%'\) && !spec\.startsWith\('word:'\)/.test(eng) || !/endsWith\('%'\) && !str\.startsWith\('word:'\)/.test(rnd)) throw new Error('"word:40%" still read as a percentage');
+  if (!/'-t', TOTAL\.toFixed\(3\)/.test(rnd)) throw new Error('audio mix has no output length cap');
+  for (const p of ['sun', 'mercury', 'venus', 'earth', 'moon', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune'])
+    if (!fs.existsSync(path.join(ROOT, 'assets', 'art', p + '.svg'))) throw new Error('library planet missing: ' + p);
+  if (/ring|ellipse cx="210"/.test(fs.readFileSync(path.join(ROOT, 'assets', 'art', 'venus.svg'), 'utf8'))) throw new Error('Venus has rings');
+  return 'flat stretch b–d found, opens labels used, callback hook, localize holds + pad, word:40% cue, mix capped, 10 planets';
+});
 const IG = await import('./imagegen.mjs');
 t('local SDXL: GPU only, never the CPU; short prompt + negative', () => {
   const pr = IG.sdxlPrompt({ image_prompt: 'a human heart' }, 'engraving');

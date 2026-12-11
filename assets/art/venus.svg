@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300">
+  <defs>
+    <clipPath id="venus-c"><circle cx="150" cy="150" r="130"/></clipPath>
+    <radialGradient id="venus-b" cx="34%" cy="30%" r="80%"><stop offset="0" stop-color="#FFF3CF"/><stop offset=".55" stop-color="#E8C27A"/><stop offset="1" stop-color="#9C6F2E"/></radialGradient>
+    <radialGradient id="venus-n" cx="30%" cy="28%" r="95%"><stop offset=".55" stop-color="#000" stop-opacity="0"/><stop offset=".85" stop-color="#000" stop-opacity=".38"/><stop offset="1" stop-color="#000" stop-opacity=".62"/></radialGradient>
+    <radialGradient id="venus-h" cx="32%" cy="26%" r="30%"><stop offset="0" stop-color="#fff" stop-opacity=".45"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
+    
+  </defs>
+  
+  <g clip-path="url(#venus-c)">
+    <rect width="300" height="300" fill="url(#venus-b)"/>
+    <path d="M0 40 C 75 30 150 50 225 30 S 300 40 300 40 L300 70 C 225 80 150 60 75 80 S 0 70 0 70 Z" fill="#F2D9A0" opacity="0.55"/><path d="M0 92 C 75 80 150 104 225 80 S 300 92 300 92 L300 118 C 225 130 150 106 75 130 S 0 118 0 118 Z" fill="#D9B46C" opacity="0.45"/><path d="M0 140 C 75 131 150 149 225 131 S 300 140 300 140 L300 174 C 225 183 150 165 75 183 S 0 174 0 174 Z" fill="#F7E6BC" opacity="0.5"/><path d="M0 196 C 75 185 150 207 225 185 S 300 196 300 196 L300 224 C 225 235 150 213 75 235 S 0 224 0 224 Z" fill="#CFA45C" opacity="0.45"/><path d="M0 240 C 75 232 150 248 225 232 S 300 240 300 240 L300 270 C 225 278 150 262 75 278 S 0 270 0 270 Z" fill="#EBCB8B" opacity="0.5"/><path d="M40 120 C 90 95 150 140 210 110 C 240 95 270 105 290 100" fill="none" stroke="#FFF4D6" stroke-width="10" opacity=".35" stroke-linecap="round"/><path d="M20 180 C 80 160 140 200 220 175" fill="none" stroke="#FFF4D6" stroke-width="8" opacity=".3" stroke-linecap="round"/>
+    <rect width="300" height="300" fill="url(#kit-hatch)" opacity=".18"/>
+    <rect width="300" height="300" fill="url(#venus-n)"/>
+    <rect width="300" height="300" fill="url(#venus-h)"/>
+  </g>
+  <circle cx="150" cy="150" r="130" fill="none" stroke="#1d1a17" stroke-width="3" opacity=".55"/>
+  
+</svg>

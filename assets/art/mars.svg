@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300">
+  <defs>
+    <clipPath id="mars-c"><circle cx="150" cy="150" r="130"/></clipPath>
+    <radialGradient id="mars-b" cx="34%" cy="30%" r="80%"><stop offset="0" stop-color="#F4A77A"/><stop offset=".55" stop-color="#D0582A"/><stop offset="1" stop-color="#7A2810"/></radialGradient>
+    <radialGradient id="mars-n" cx="30%" cy="28%" r="95%"><stop offset=".55" stop-color="#000" stop-opacity="0"/><stop offset=".85" stop-color="#000" stop-opacity=".38"/><stop offset="1" stop-color="#000" stop-opacity=".62"/></radialGradient>
+    <radialGradient id="mars-h" cx="32%" cy="26%" r="30%"><stop offset="0" stop-color="#fff" stop-opacity=".45"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
+    
+  </defs>
+  
+  <g clip-path="url(#mars-c)">
+    <rect width="300" height="300" fill="url(#mars-b)"/>
+    <path d="M40 128 C 80 104 130 126 170 112 C 210 98 250 110 300 102 L300 136 C 250 150 200 132 160 150 C 120 166 80 154 40 146 C 30 140 30 132 40 128 Z" fill="#7A3014" opacity=".55"/><path d="M90 190 C 120 180 150 200 175 190" fill="none" stroke="#7A3014" stroke-width="10" opacity=".45" stroke-linecap="round"/><path d="M120 150 C 150 146 180 152 210 148" fill="none" stroke="#5C220C" stroke-width="4" opacity=".55" stroke-linecap="round"/><circle cx="79.5" cy="129.7" r="6.0" fill="#8E3B18" opacity=".55"/><circle cx="78.4" cy="128.7" r="4.7" fill="none" stroke="#fff" stroke-width="1.4" opacity=".3"/><circle cx="171.9" cy="171.1" r="3.5" fill="#8E3B18" opacity=".55"/><circle cx="171.3" cy="170.4" r="2.7" fill="none" stroke="#fff" stroke-width="1.4" opacity=".3"/><circle cx="107.9" cy="205.0" r="4.2" fill="#8E3B18" opacity=".55"/><circle cx="107.1" cy="204.2" r="3.3" fill="none" stroke="#fff" stroke-width="1.4" opacity=".3"/><circle cx="123.3" cy="117.9" r="3.3" fill="#8E3B18" opacity=".55"/><circle cx="122.7" cy="117.3" r="2.6" fill="none" stroke="#fff" stroke-width="1.4" opacity=".3"/><circle cx="257.9" cy="151.1" r="8.2" fill="#8E3B18" opacity=".55"/><circle cx="256.4" cy="149.6" r="6.4" fill="none" stroke="#fff" stroke-width="1.4" opacity=".3"/><circle cx="249.4" cy="178.5" r="4.9" fill="#8E3B18" opacity=".55"/><circle cx="248.5" cy="177.6" r="3.8" fill="none" stroke="#fff" stroke-width="1.4" opacity=".3"/><circle cx="58.2" cy="214.9" r="7.8" fill="#8E3B18" opacity=".55"/><circle cx="56.8" cy="213.5" r="6.1" fill="none" stroke="#fff" stroke-width="1.4" opacity=".3"/><circle cx="267.3" cy="158.6" r="4.2" fill="#8E3B18" opacity=".55"/><circle cx="266.5" cy="157.8" r="3.3" fill="none" stroke="#fff" stroke-width="1.4" opacity=".3"/><circle cx="101.8" cy="89.8" r="3.2" fill="#8E3B18" opacity=".55"/><circle cx="101.2" cy="89.2" r="2.5" fill="none" stroke="#fff" stroke-width="1.4" opacity=".3"/><circle cx="197.9" cy="240.7" r="7.5" fill="#8E3B18" opacity=".55"/><circle cx="196.6" cy="239.3" r="5.9" fill="none" stroke="#fff" stroke-width="1.4" opacity=".3"/><path d="M95 26 C 130 34 170 34 205 26 L205 0 L95 0 Z" fill="#FBF3EA"/>
+    <rect width="300" height="300" fill="url(#kit-hatch)" opacity=".18"/>
+    <rect width="300" height="300" fill="url(#mars-n)"/>
+    <rect width="300" height="300" fill="url(#mars-h)"/>
+  </g>
+  <circle cx="150" cy="150" r="130" fill="none" stroke="#1d1a17" stroke-width="3" opacity=".55"/>
+  
+</svg>

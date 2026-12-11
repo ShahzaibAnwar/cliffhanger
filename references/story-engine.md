@@ -69,6 +69,49 @@ opens with "Remember part 1?" and pays it off, then opens the next. A public pro
 
 Shorter reels (35–45 s) compress steps 3–5; never drop the hook, the twist, or the cliffhanger.
 
+## Open and close loops, over and over
+
+Creators of viral short videos describe the same habit: say something that makes people think "wait, what?", so
+they stay to find out; answer it, and let that answer raise the next "wait, what?"; repeat. A viewer stays while
+there is something they want to know and leaves when there isn't. So don't hold one big question for a minute and
+fill the middle with facts: **close a question and open the next one, again and again**, so there's rarely a moment
+where leaving costs nothing. It's a writing habit, not a stopwatch: many lines will open something, some lines just
+explain, and that's fine.
+
+How to write it:
+
+1. **Write the questions first.** Under the hook, list the questions a viewer would ask, in order, each caused by
+   the answer before it. Then write one line per question that answers it.
+2. **Make every answer carry a strange detail**: a place that doesn't fit, a number that is too big, a person, a
+   date, a "but". The detail is what opens the next question. A plain answer ("they were different species")
+   closes the loop and opens nothing.
+3. **Read the script back and ask, line by line, what the viewer wonders now.** Where the answer is "nothing" for
+   several lines in a row, add a detail, merge lines, or cut. (Optional: note the question in the scene as
+   `"opens": "…"`; the loops check then uses your notes instead of guessing.)
+4. **Nest three sizes of loop.** Small loops every few lines. A chapter loop: each chapter starts with a
+   promise ("What happened next surprised scientists") and pays it off at its end, where it opens the next
+   chapter's question. The video loop: the hook's question, answered last. Then the series loop (Part 2).
+5. **Lists are where viewers leave.** Six facts in a row ("since 1870… by 2001… in 2011…") close six times and
+   open nothing. Turn a list into a chain: each fact the reason for, or the surprise after, the one before.
+
+Before (a real chapter: four lines that close and open nothing, about 20 s flat):
+
+> The Indus waters one of the largest irrigation systems on Earth. To feed it, a chain of barrages holds back the
+> river. · Each barrage is a wall the dolphins can't cross. They cut its old range into 17 sections. · Dolphins have
+> vanished from ten of them. · Since 1870, the space it can live in has shrunk by about 80%.
+
+After (the same facts as a chain; the question each line leaves is in brackets):
+
+> To water Pakistan's farms, engineers built a chain of walls across the river. *(what did that do to the
+> dolphins?)* · The dolphins can't cross them. One river became 17 separate pools. *(so what happens in a pool?)* ·
+> In ten of them, there are no dolphins left. *(why ten, and not all of them?)* · Because every dry season, so much
+> water is taken out that there's nowhere left to swim. *(then how did any survive?)*
+
+`node scripts/hooks.mjs loops <project>` prints the script line by line (? opens a question, – doesn't) and the
+longest stretch with nothing to wonder about; the render shows the same as advice under the engagement check (worth
+a look past ~12 s in a reel, ~30 s in a long video). It guesses from cue words unless scenes carry `opens`, so
+treat it as a pointer to read those lines again, not a score.
+
 ## Story shapes from long explainers that hold viewers
 
 Patterns shared by animal / science explainers that keep millions of viewers for 10 minutes. They work at 60 s too.
@@ -92,7 +135,8 @@ Patterns shared by animal / science explainers that keep millions of viewers for
 
 ## Curiosity and suspense devices (use 4+ per reel)
 
-- **Open loop** — ask, then delay the answer by 2+ lines. Keep one loop open at all times.
+- **Open loop** — ask, then delay the answer by 2+ lines. Keep one loop open at all times (see the question chain above:
+  close one question and open the next, again and again).
 - **Escalators** — "But wait…", "And that's not all.", "Now the strangest part.", "It gets worse."
 - **Withheld subject** — show it pixelated or as "???" (stat/bars with `mystery`), name it later.
 - **Personification** — the threat has intent: "She *chose* you." "The virus is driving the body." "Puppet."
@@ -127,7 +171,8 @@ Patterns shared by animal / science explainers that keep millions of viewers for
 - [ ] "You" appears in the first 8 s
 - [ ] A wrong/obvious answer is set up and knocked down
 - [ ] ≥ 3 escalation beats; ≥ 1 hard number; ≥ 1 named source/study/year
-- [ ] An open loop exists at every point until the end
+- [ ] An open loop exists at every point until the end: questions keep closing and reopening, no long run of plain
+  facts (`node scripts/hooks.mjs loops <project>` shows the longest)
 - [ ] Every line maps to one drawable visual
 - [ ] Ending question is bigger than the opening question
 - [ ] Every claim is in facts.md with a source; estimates are labelled

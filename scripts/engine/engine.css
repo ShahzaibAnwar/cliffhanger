@@ -105,6 +105,14 @@ html,body{width:1080px;height:1920px;overflow:hidden;background:#000}
 .theme-dark .bar-fill{background:var(--dark-ink)}
 .bar-row.mystery .bar-lab{color:var(--accent)}
 .bar-row.mystery .bar-fill{background:var(--accent)}
+/* 16:9 split layout: bars sit in the right (art) column, smaller, so they never run into the burned-in captions */
+.wide-split .bars{left:1010px;right:110px}
+.wide-split .bar-row{margin:0 0 30px;gap:24px}
+.wide-split .bar-ico{width:96px;height:84px}
+.wide-split .bar-ico:empty{display:none}
+.wide-split .bar-lab{font-size:46px}
+.wide-split .bar-val{font-size:22px;margin:6px 0 10px}
+.wide-split .bar-track{height:34px}
 
 /* notepad */
 .notepad{position:absolute;left:84px;width:912px;background:#FBFAF6;padding:110px 60px 70px 130px;
@@ -300,6 +308,8 @@ html,body{width:1080px;height:1920px;overflow:hidden;background:#000}
 .scene.look-comic .bg::after{box-shadow:inset 0 0 0 14px #111}
 .scene.look-comic .hl{background:#FFF7DA;border:6px solid #111;padding:22px 30px 12px;box-shadow:12px 12px 0 #111;transform:rotate(-1.2deg);color:#111;letter-spacing:.03em;right:120px}
 .scene.look-comic .hl .l2{color:var(--accent);-webkit-text-stroke:2px #111}
+/* cover: the caption panel is only as wide as its words, so the picture beside it stays visible */
+.scene.look-comic.is-cover .hl{right:auto;width:max-content;max-width:calc(100% - 200px)}
 .scene.look-comic .holes,.scene.look-comic .sprocket{display:none}
 .scene.look-comic .grain{opacity:.12}
 .scene.look-comic .obj .clean img,.scene.look-comic .obj .clean svg{filter:drop-shadow(5px 0 0 #111) drop-shadow(-5px 0 0 #111) drop-shadow(0 5px 0 #111) drop-shadow(0 -5px 0 #111)}

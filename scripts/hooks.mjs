@@ -4,6 +4,8 @@
      node hooks.mjs score "line one" "line two" ...     score and rank hook lines (add --long for 16:9 videos)
      node hooks.mjs score --file ideas.md               every hook in a file (one per line, or the hook column of a table)
      node hooks.mjs list                                the formulas, with an example and the way each one fails
+     node hooks.mjs loops <project|reel.json>          the question chain: which lines leave a question open, and the
+                                                        flat stretches where nothing is left to wonder about (viewers leave)
      node hooks.mjs ... --json                          machine-readable
 
    Five properties, 0–100 each: SPECIFICITY (a number, name or date, not adjectives), ADDRESS ("you" early),
@@ -101,6 +103,11 @@ export const FORMULAS = [
     example: 'In the next 30 seconds, your body will blink about 10 times. Here is why.',
     fails: 'The clock has to be true.',
     match: [/\bin (the next )?\d+ (seconds|minutes|hours)\b/i, /\bby the end of this (video|reel)\b/i, /\bevery (second|minute)\b/i] },
+  { id: 'callback', name: 'The Callback', shape: 'Pick up the last episode\'s cliffhanger in the first line, then turn it.',
+    example: 'Last time, a blind dolphin was trapped in a drying canal. Here\'s who got it out.',
+    fails: 'Only works for viewers who saw the last part unless the line still makes sense alone: name the thing, not just "last time".',
+    match: [/\b(last time|last episode|in (the )?(last|previous) (part|episode|video)|in part \d+|part \d+|previously|yesterday|i promised|you asked|remember (the|when|that|how))\b/i,
+      /\b(here's|this is) (who|what|how|why|where)\b|\b(got it out|survived|came back|happened next|the answer)\b/i] },
   { id: 'direct', name: 'The Direct Address', shape: 'Name the exact viewer in the first few words.',
     example: 'If you crack your knuckles, watch this before you do it again.',
     fails: "Narrow beats broad: 'if you have a body' addresses nobody.",
@@ -115,7 +122,7 @@ const VAGUE = new Set('amazing incredible insane crazy huge massive game changer
 const CONCRETE = /\b(\d[\d,.]*\s?(%|k|m|x|lakh|crore|million|billion)?|\d+\s?(second|minute|hour|day|week|month|year)s?)\b/gi;
 const YOU = /\b(you|your|you're|youre|yourself|aap|tum|tumhara|aapka)\b/gi;
 const STAKE = /\b(lose|lost|waste|fail|cost|risk|before|stop|never|die|dies|dying|dead|deadly|kill|kills|danger|dangerous|poison|wrong|hurt|damage)\b/gi;
-const CURIOUS = /\b(why|how|what|which|until|but|nobody|almost|except|reason|actually|secret|still|kyun|kaise|kya|lekin)\b/gi;
+const CURIOUS = /\b(why|how|what|which|who|until|but|nobody|almost|except|reason|actually|secret|still|left|kyun|kaise|kya|lekin)\b/gi;
 const count = (re, t) => (t.match(re) || []).length;
 const wordsOf = t => (t.toLowerCase().match(/[a-z0-9'%$.]+/g) || []);
 const clamp = n => Math.max(0, Math.min(100, Math.round(n)));
@@ -152,7 +159,7 @@ export function classify(line) {
   }
   return { formula: best ? best.name : 'Unclassified', id: best ? best.id : null, hits };
 }
-const SURPRISE = new Set(['scale', 'mystery', 'impossible', 'myth', 'insider', 'superlative', 'origin', 'statistic']);
+const SURPRISE = new Set(['scale', 'mystery', 'impossible', 'myth', 'insider', 'superlative', 'origin', 'statistic', 'callback']);   // a callback pulls on the open question the last part left
 export const band = v => v >= 72 ? 'STRONG' : v >= 55 ? 'WORKABLE' : 'WEAK';
 export function scoreHook(line, { long = false } = {}) {
   const t = String(line || '').trim();
@@ -189,6 +196,41 @@ function print(r) {
   console.log(`    weakest      ${r.weakest}: ${r.fix}`);
 }
 
+// ---------- question chain ----------
+// Every line should answer the last question and leave a new one ("wait, what?"). A line opens a question when it
+// asks one, turns ("but", "until", "instead"), withholds ("nobody knows why", "this is how"), or names something
+// that begs a why ("a one-way ticket"). The writer can say so outright with "opens": "<the question>" on the
+// scene (or "opens": false); otherwise these cues are a rough English guess.
+const OPEN_CUES = /[?\u061F]|\b(but|until|unless|except|yet|instead|why|how|who|whose|which one|what happened|what if|turns? out|nobody|no one|strange|strangest|weird|odd|mystery|secret|wait|the catch|one problem|that's when|worse|surprised?|the real|the reason|somehow|impossible|only one|not the|wasn't|isn't what|never|still|first|last|missing|vanish|disappear|gone|trapped|wrong|almost|other way|this is how|here's)\b/i;
+export function lineOpens(sc) {
+  if (typeof sc.opens === 'string' && sc.opens.trim()) return { open: true, why: sc.opens.trim(), source: 'opens' };
+  if (sc.opens === false) return { open: false, source: 'opens' };
+  const v = String(sc.vo || ''); if (!isEnglish(v)) return { open: null, source: 'language' };
+  const m = v.match(OPEN_CUES); return m ? { open: true, why: m[0], source: 'cue' } : { open: false, source: 'cue' };
+}
+// scenes: [{ id, vo, opens, start, dur }] in order (start/dur in seconds; estimated from words when missing).
+// Returns each line's verdict and the longest flat stretch (from a closed line to the next opening line).
+export function questionChain(scenes, { wps = 2.8 } = {}) {
+  let t = 0; const rows = [];
+  for (const sc of scenes) {
+    if (!sc || !String(sc.vo || '').trim() || sc.visual?.type === 'endcard') continue;
+    const dur = sc.dur ?? String(sc.vo).trim().split(/\s+/).length / wps, start = sc.start ?? t; t = start + dur;
+    rows.push({ id: sc.id, vo: String(sc.vo).trim(), start, dur, ...lineOpens(sc) });
+  }
+  const known = rows.filter(r => r.open !== null);
+  if (!rows.length || known.length < rows.length * 0.6) return { rows, judged: false };
+  const body = rows.slice(0, -1);          // the last line may close everything: the ending check covers it
+  let worst = { secs: 0, from: null, to: null, ids: [] }, run = null;
+  body.forEach((r, i) => {
+    if (r.open === false) { if (!run) run = { from: r.start, ids: [] }; run.ids.push(r.id); }
+    const nextOpen = r.open !== false || i === body.length - 1;
+    if (run && (r.open !== false || i === body.length - 1)) { const end = r.open !== false ? r.start : r.start + r.dur; const secs = end - run.from; if (secs > worst.secs) worst = { secs, from: run.from, ids: run.ids }; if (r.open !== false) run = null; }
+    void nextOpen;
+  });
+  const opened = known.filter(r => r.open).length;
+  return { rows, judged: true, share: opened / Math.max(1, known.length), flat: worst };
+}
+
 function isMain() { try { return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url)); } catch { return false; } }
 if (process.argv[1] && isMain()) {
   const a = process.argv.slice(2), json = a.includes('--json'), long = a.includes('--long');
@@ -208,5 +250,13 @@ if (process.argv[1] && isMain()) {
     if (rows.length > 1) console.log(`\n  best: ${rows[0].hook}  (${rows[0].verdict}, ${rows[0].band})  · runner-up: ${rows[1].verdict} → good pair for hook_variants`);
     if (skipped.length) console.log(`\n  skipped ${skipped.length} line(s) that aren't in English: score the English draft instead`);
     console.log('');
+  } else if (cmd === 'loops') {
+    const p = path.resolve(a[1] || '.'), f = fs.existsSync(p) && fs.statSync(p).isDirectory() ? path.join(p, 'reel.json') : p;
+    const reel = JSON.parse(fs.readFileSync(f, 'utf8')), wide = long || (+reel.format?.width || 1080) > (+reel.format?.height || 1920);
+    const qc = questionChain(reel.scenes || []), cap = wide ? 30 : 12;
+    if (json) { console.log(JSON.stringify({ ...qc, cap }, null, 1)); process.exit(0); }
+    for (const r of qc.rows) console.log(`  ${r.open === null ? '·' : r.open ? '?' : '–'} ${String(r.id).padEnd(10)} ${r.vo.slice(0, 90)}${r.open && r.source === 'opens' ? `\n      opens: ${r.why}` : ''}`);
+    if (!qc.judged) console.log('\n  not judged: most lines are not in English and have no "opens". Add "opens": "<the question this line leaves>" to each scene.');
+    else console.log(`\n  ${Math.round(qc.share * 100)}% of lines leave a question open · longest flat stretch ${qc.flat.secs.toFixed(0)} s${qc.flat.ids.length ? ` (${qc.flat.ids.join(', ')})` : ''} · worth a look if over ${cap} s\n  ? opens a question   – closes without opening one (rewrite: add the detail that makes them ask "wait, why?")`);
   } else console.log(fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('*/')[0].replace('/*', '').trim());
 }
