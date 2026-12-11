@@ -1,0 +1,138 @@
+<!doctype html>
+<!-- ink: an illustrated story scene filmed by a moving 3D camera (adapted from inkcast, MIT, github.com/rkstory1/inkcast).
+     Each picture was split by scripts/layers.py into a set (plate.jpg on its depth map) and a cast (the cut-out
+     character, a card standing at its own depth). At the start of a move the camera sees exactly the picture; as it
+     moves the cast slides against the set, the set turns in 3D, and the character sways and breathes.
+     Query: w, h, plan=<file URL of the plan JSON>, t (still). The plan (written by render.mjs):
+       { "grade": {...}, "shots": [ { "dir": "file:///…/art/ink/<hash>/", "s": 0, "e": 1.4, "from": {...}, "to": {...},
+         "ease": "inOut", "shake": [[0.5, 1.6]], "flash": [0.5], "tint": "#ff8a3c", "tintAmt": 0.2, "grade": {...},
+         "nochar": false, "depth": 1, "castDepth": 0, "drift": 1, "sway": 1, "breath": 1, "bob": [[t, h]], "at": [x, y], "who": 0 } ] }
+     Camera (from/to): z dolly, x truck, y crane, yaw/pitch orbit (degrees), roll, zoom, px/py lens pan, aim 0..1. -->
+<html><head><meta charset="utf-8"><style>html,body{margin:0;background:#000;overflow:hidden}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"__THREE__","three/addons/":"__THREE_ADDONS__"}}</script></head>
+<body><script type="module">
+import * as THREE from 'three';
+const q = new URLSearchParams(location.search);
+const W = +(q.get('w') || 1080), H = +(q.get('h') || 1920);
+// fetch() refuses file:// URLs; XHR reads them (the renderer starts Chrome with --allow-file-access-from-files)
+const getJSON = url => new Promise((res, rej) => { const x = new XMLHttpRequest(); x.open('GET', url); x.onload = () => { try { res(JSON.parse(x.responseText)); } catch (e) { rej(new Error('bad JSON in ' + url)); } }; x.onerror = () => rej(new Error('cannot read ' + url)); x.send(); });
+try {
+  const plan = await getJSON(q.get('plan'));
+  const NEAR = 3.2, FAR = 70, FOV = 40, tanH = Math.tan(FOV / 2 * Math.PI / 180), BASE = 0.9;
+  const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), lerp = (a, b, k) => a + (b - a) * k;
+  const EASES = { inOut: x => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2, out: x => 1 - Math.pow(1 - x, 3), in: x => x * x * x,
+    quint: x => x < .5 ? 16 * x ** 5 : 1 - Math.pow(-2 * x + 2, 5) / 2, expo: x => x >= 1 ? 1 : 1 - Math.pow(2, -10 * x), linear: x => x };
+  const noise = (t, s = 0) => Math.sin(t * 1.37 + s * 12.9) * .5 + Math.sin(t * 2.71 + s * 4.1) * .3 + Math.sin(t * 5.13 + s * 7.7) * .2;
+  // the finish: rich comic colour with a touch of lifted indigo shadow and fine grain. The soft pastel look of the big
+  // illustrated-story channels is "ink_grade": { "sat": 0.9, "contrast": 0.88, "lift": 0.14, "pink": 1 } (peach-pink light, indigo shadows)
+  const GRADE = Object.assign({ sat: 1, contrast: .96, bright: 1.02, warm: .3, vignette: .18, grain: .02, lift: .06, pink: .2 }, plan.grade || {});
+
+  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(1); renderer.setSize(W, H); renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+  document.body.appendChild(renderer.domElement);
+  const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(FOV, W / H, .5, 400);
+  const loader = new THREE.TextureLoader();
+  const tex = url => new Promise((res, rej) => loader.load(url, t => { t.colorSpace = THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+    t.anisotropy = 8; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; renderer.initTexture(t); res(t); }, undefined, () => rej(new Error('cannot load ' + url))));
+
+  const vert = `uniform sampler2D dmap; uniform float tanH, aspect, invNear, invFar, flatK, mid, depthK, sway, breath, foot, head, bobY;
+  varying vec2 vUv;
+  void main(){
+    vec2 c = 1. - abs(1. - abs(uv)); vUv = c;              // past the picture's edge: a mirror of the edge, not a streak
+    float d = texture2D(dmap, c).r; d = mid + (d - mid) * depthK; d = mix(d, mid, flatK);
+    float Z = 1. / (invFar + clamp(d, 0., 1.) * (invNear - invFar));
+    vec3 p = vec3((uv.x - .5) * 2. * tanH * aspect * Z, (uv.y - .5) * 2. * tanH * Z, -Z);
+    float k = clamp((uv.y - foot) / max(.001, head - foot), 0., 1.);
+    p.x += sway * k * k * Z * .012; p.y += breath * k * Z * .004 + bobY * Z;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.);
+  }`;
+  const fragSet = `uniform sampler2D map; varying vec2 vUv; void main(){ gl_FragColor = vec4(texture2D(map, vUv).rgb, 1.); }`;
+  const fragCast = `uniform sampler2D map; varying vec2 vUv; void main(){ vec4 c = texture2D(map, vUv); if (c.a < .02) discard; gl_FragColor = c; }`;
+  const grid = new THREE.PlaneGeometry(1, 1, 260, 440);   // reaches well past the picture, mirrored: cranes and shakes never show a border
+  { const uv = grid.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, -.35 + uv.getX(i) * 1.7, -.3 + uv.getY(i) * 1.6); }
+  const mkMat = (frag, map, dmap, aspect, transparent) => new THREE.ShaderMaterial({ vertexShader: vert, fragmentShader: frag, transparent,
+    depthWrite: !transparent, depthTest: !transparent, side: THREE.DoubleSide,     // the cast always draws over the set
+    uniforms: { map: { value: map }, dmap: { value: dmap }, tanH: { value: tanH }, aspect: { value: aspect }, invNear: { value: 1 / NEAR }, invFar: { value: 1 / FAR },
+      flatK: { value: 0 }, mid: { value: .5 }, depthK: { value: 1 }, sway: { value: 0 }, breath: { value: 0 }, foot: { value: 0 }, head: { value: 1 }, bobY: { value: 0 } } });
+
+  // load every picture this scene uses once (shots can share a picture: a wide, then its face)
+  const sets = new Map();
+  for (const sh of plan.shots) if (!sets.has(sh.dir)) sets.set(sh.dir, null);
+  for (const dir of sets.keys()) {
+    const info = await getJSON(dir + 'layers.json');
+    const asp = info.w / info.h, [plate, pdepth] = await Promise.all([tex(dir + 'plate.jpg'), tex(dir + 'pdepth8.png')]);
+    let char = null, depth = null;
+    if (info.char) [char, depth] = await Promise.all([tex(dir + 'char.webp'), tex(dir + 'depth8.png')]);
+    sets.set(dir, { info, set: mkMat(fragSet, plate, pdepth, asp, false), cast: char ? mkMat(fragCast, char, depth, asp, true) : null, asp });
+  }
+  const setMesh = new THREE.Mesh(grid, null), castMesh = new THREE.Mesh(grid, null);
+  setMesh.frustumCulled = castMesh.frustumCulled = false; castMesh.renderOrder = 2;
+  scene.add(setMesh, castMesh);
+
+  // the finishing pass: grade, flash, tint, vignette, grain
+  const rt = new THREE.WebGLRenderTarget(W, H, { samples: 4, type: THREE.UnsignedByteType });
+  const post = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false,
+    vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }`,
+    fragmentShader: `precision highp float; varying vec2 vUv; uniform sampler2D tex; uniform vec2 res; uniform float sat, contrast, bright, warm, vignette, grain, time, flash, tintAmt, lift, pink; uniform vec3 tint;
+      float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+      void main(){
+        vec3 c = texture2D(tex, vUv).rgb * bright; float l = dot(c, vec3(.299, .587, .114));
+        c = mix(vec3(l), c, sat); c = (c - .5) * contrast + .5;
+        float wm = smoothstep(.05, .45, c.r - c.b); c += pink * wm * vec3(-.02, -.075, .085); c *= vec3(1., 1. - .02 * pink, 1. + .03 * pink);
+        c = mix(c, vec3(.2, .21, .38), lift * (1. - smoothstep(0., .6, l)));
+        c += warm * (vec3(.06, .025, -.03) * smoothstep(.4, 1., l) + vec3(-.02, 0., .045) * (1. - smoothstep(0., .45, l)));
+        if (tintAmt > 0.) c = c * (1. - tintAmt) + tint * tintAmt * (.5 + l);
+        c += flash * vec3(1., .93, .78) * .85;
+        vec2 v = vUv - .5; v.x *= res.x / res.y; c *= 1. - vignette * smoothstep(.3, .95, length(v) * 1.1);
+        c += (h(vUv * res + fract(time * 24.) * 91.) - .5) * grain;
+        gl_FragColor = vec4(clamp(c, 0., 1.), 1.);
+      }`,
+    uniforms: { tex: { value: rt.texture }, res: { value: new THREE.Vector2(W, H) }, sat: { value: 1 }, contrast: { value: 1 }, bright: { value: 1 }, warm: { value: 0 },
+      vignette: { value: 0 }, grain: { value: 0 }, time: { value: 0 }, flash: { value: 0 }, tint: { value: new THREE.Color() }, tintAmt: { value: 0 }, lift: { value: 0 }, pink: { value: 0 } } });
+  const quadScene = new THREE.Scene(); quadScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), post));
+  const quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  const camAt = c => ({ z: 0, x: 0, y: 0, yaw: 0, pitch: 0, roll: 0, zoom: 1, px: 0, py: 0, aim: 0, ...(c || {}) });
+
+  window.renderAt = T => {
+    const shots = plan.shots;
+    let sh = shots[0]; for (const x of shots) if (T >= x.s) sh = x;
+    const L = sets.get(sh.dir), info = L.info, ch = sh.nochar ? null : info.char;
+    const t = T - sh.s, dur = Math.max(.01, sh.e - sh.s);
+    const e = (EASES[sh.ease] || EASES.inOut)(clamp(t / dur));
+    const a = camAt(sh.from), b = camAt(sh.to), c = {}; for (const k of Object.keys(a)) c[k] = lerp(a[k], b[k] ?? a[k], e);
+    const mid = ch ? ch.depth : .5, Zc = 1 / (1 / FAR + clamp(mid) * (1 / NEAR - 1 / FAR));
+    const pivot = new THREE.Vector3(ch ? (ch.cx - .5) * 2 * tanH * L.asp * Zc : 0, ch ? (.5 - ch.cy) * 2 * tanH * Zc : 0, -Zc);
+    const dr = (sh.drift ?? 1) * .6;                       // hand-held drift and hits
+    let sx = noise(t * .9, 1) * dr * .04, sy = noise(t * .8, 2) * dr * .03, sr = noise(t * .7, 3) * dr * .15, hit = 0;
+    for (const [ht, s] of sh.shake || []) { const u = t - ht; if (u >= 0 && u < .5) { const f = s * Math.exp(-u * 9); hit = Math.max(hit, f); sx += Math.sin(u * 90) * f * .09; sy += Math.cos(u * 77) * f * .07; sr += Math.sin(u * 60) * f; } }
+    const qt = new THREE.Quaternion().setFromEuler(new THREE.Euler(-c.pitch * Math.PI / 180, c.yaw * Math.PI / 180, 0, 'YXZ'));
+    cam.position.copy(new THREE.Vector3().sub(pivot).applyQuaternion(qt).add(pivot)); cam.quaternion.copy(qt);
+    cam.translateZ(-c.z); cam.translateX(c.x + sx); cam.translateY(c.y + sy); cam.rotateZ((c.roll + sr) * Math.PI / 180);
+    // an aimed close-up never zooms past the point where the face fills about 60% of the width
+    const fw = (sh.who != null && info.faces?.[sh.who]?.[2]) || info.faces?.[0]?.[2] || (ch && ch.y1 - ch.y0 > .75 * info.h ? .6 : .2);
+    const zoom = Math.min(c.zoom, c.aim > 0 && !sh.at ? Math.max(1.12, .54 / fw) : 99) * (1 + hit * .05);
+    const cover = Math.min(1, L.asp / (W / H));            // a picture narrower than the video fills the width and crops top and bottom
+    const fv = BASE * cover / zoom, fh = fv * (W / H) / L.asp;   // the share of the picture's height and width in view
+    cam.fov = 2 * Math.atan(tanH * fv) * 180 / Math.PI; cam.aspect = W / H; cam.updateProjectionMatrix();
+    const [au, av] = sh.at || (sh.who != null && info.faces?.[sh.who]) || ch?.face || (ch ? [ch.cx, (ch.y0 + (ch.y1 - ch.y0) * .13) / info.h] : [.5, .5]);
+    const uc = .5 + clamp(au - .5, -Math.max(0, .5 - fh / 2), Math.max(0, .5 - fh / 2)), vc = .5 + clamp(av - .5, -Math.max(0, .5 - fv / 2), Math.max(0, .5 - fv / 2));
+    cam.projectionMatrix.elements[8] = c.px * 2 + (uc - .5) / (fh / 2) * c.aim;   // lens shift after updateProjectionMatrix, or it is overwritten
+    cam.projectionMatrix.elements[9] = c.py * 2 + (.5 - vc) / (fv / 2) * c.aim;
+    cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
+    setMesh.material = L.set; castMesh.material = (ch && L.cast) || L.set; castMesh.visible = !!(ch && L.cast);
+    const foot = ch ? 1 - ch.y1 / info.h : 0, head = ch ? 1 - ch.y0 / info.h : 1;
+    let bob = 0; for (const [ht, hh] of sh.bob || []) { const u = (t - ht) / .35; if (u > 0 && u < 1) bob += Math.sin(u * Math.PI) * hh * .02; }
+    for (const m of [L.set, castMesh.visible ? L.cast : null]) { if (!m) continue; m.uniforms.mid.value = mid; m.uniforms.depthK.value = sh.depth ?? 1; }
+    if (castMesh.visible) { const u = L.cast.uniforms; u.flatK.value = 1 - (sh.castDepth || 0); u.foot.value = foot; u.head.value = head;
+      u.sway.value = (sh.sway ?? 1) * (Math.sin(t * 1.7) * .6 + Math.sin(t * 2.9 + 1) * .4); u.breath.value = (sh.breath ?? 1) * Math.sin(t * 2.4); u.bobY.value = bob; }
+    renderer.setRenderTarget(rt); renderer.setClearColor(0x000000, 1); renderer.clear(); renderer.render(scene, cam);
+    let fl = 0; for (const f of sh.flash || []) { const u = t - f; if (u >= 0 && u < .25) fl = Math.max(fl, Math.exp(-u * 14)); }
+    const g = Object.assign({}, GRADE, sh.grade || {}), u = post.uniforms;
+    for (const k of ['sat', 'contrast', 'bright', 'warm', 'vignette', 'grain', 'lift', 'pink']) u[k].value = g[k];
+    u.time.value = T; u.flash.value = fl; u.tint.value.set(sh.tint || '#000000'); u.tintAmt.value = sh.tint ? (sh.tintAmt ?? .25) : 0;
+    renderer.setRenderTarget(null); renderer.render(quadScene, quadCam);
+  };
+  window.renderAt(+(q.get('t') || 0));
+  window.sceneReady = true; document.title = 'done';
+} catch (err) { document.title = 'error: ' + (err && err.message || err); }
+</script></body></html>

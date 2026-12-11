@@ -57,8 +57,11 @@ reports anything that still runs off the edge.
 | `headline_at` | force line-1 time (default: each word appears as it is spoken) |
 | `headline_style` | `""` · `label` (white tape label, default on photo) · `center` · `slide` (giant words one at a time as they're spoken; the line slides so the newest word sits in the middle: a kinetic hook for scene 1; `headline_y`, `headline_size`) |
 | `headline_size`, `headline_y` | override auto-fit size / top position |
-| `bg_image`, `bg_motion` | photo theme background (`kenburns` / `kenout` / `drift`) |
+| `bg_image`, `bg_motion` | photo theme background (`kenburns` / `kenout` / `drift`); `photo_shade: false` drops the dark top/bottom shade |
+| `ink` | an ink story scene: shots of an ink-style picture filmed by a 3D camera, cut on spoken words (`[{ "image_prompt": "…", "move": "push", "at": "word:x" }, …]`), instead of `visual`. Full-frame (theme `photo`). `ink_style`, `ink_grade` per scene or reel. See ink-stories.md |
 | `visual` | the main component (below) |
+| `world` | world look: a backdrop drawn in code (`"deep"`, `"shallow"`, `"abyss"`, `"space"`, `"night"`, `"dusk"`, `"desert"`, `"void"`, or `{ "preset", "depth", "rays", "motes", "colors", "scale" }`); `false` turns a reel-level world off for this scene. See world-look.md |
+| `actors` | world look: cut-outs or drawings that move through the scene (`[{ "id", "image_prompt" / "svg_file", "m", "x", "y", "from", "path", "exit", "move", "silhouette", "far" }]`), sized by `m` (metres) to one scale. See world-look.md |
 | `overlays` | list of extra elements (below) |
 | `cut_sfx` | `false` = no transition sound on this cut |
 | `transition` | how this scene enters: `cut` · `whip` · `glitch` · `zoom` · `slide` · `page` · `flash` · `auto` (default from settings: glitch into dark, whip back to paper, cut otherwise) |
@@ -163,6 +166,18 @@ as the visual is the same (`"carry": 2` = through the next 2 scenes whatever the
 | `ecg` | `x`,`y`,`w`,`beats` | heartbeat line drawing itself |
 | `path` | `d` (SVG path in canvas coords), `dashed` | any drawn line (trails, zig-zags) |
 | `flash` | `max` (0–1), `dur` | white flash on an impact word |
+| `pill` | `text`, `mark` (`check`/`cross`/`?`), `style` (`red`/`light`), `on` | world look: small dark label, bottom-left or riding above an actor |
+| `line` | `text`, `style` (`red`), `size`, `color` | world look: one big keyword line with a red marker underline |
+| `facts` | `items` (`["…" or {text, at, red}]`), `gap`, `red_last` | world look: facts stacking one by one, the last one red |
+| `checklist` | `items` (`[{text, at, mark}]`) | ticks or red crosses drawn in |
+| `rings` | `on` or `x,y`, `r`, `n`, `period`, `dir`, `spread`, `color`, `until` | sonar / sound rings, or arcs with `dir` |
+| `reticle` | `on` or `x,y,w,h`, `text`, `color` | red target brackets closing in |
+| `spotlight` | `on` or `x,y`, `r`, `dark`, `until` | everything dark except a circle of light |
+| `radar` | `size`, `blips` (`[{x, y, label, at, red}]`, x/y −1..1), `speed`, `color` | sweeping radar screen |
+| `ruler` | `m` (actor scale) or `w`, `text` | scale bar |
+| `meter` | `value`, `max`, `unit`, `label`, `marks` (`[{v, label}]`), `color` | level that fills and counts up |
+
+World-look overlays take `on: "<actor id>"` to follow an actor (they fade with it), and `x`/`y` in px or "%".
 
 Any overlay can take `sfx` ("thud", "swish", "pop", "riser", "typing", "scratch") and `sfx_vol`.
 
@@ -242,7 +257,7 @@ for a marker-scribble wipe anywhere (`transition_color` sets its colour; default
 
 ## Reel-level extras
 
-- `"subtitles": { "burn": true, "style": "word"|"karaoke"|"pop"|"box"|"tape"|"line", "y": 1500, "size": 60, "max_words": 4, "lang": "auto"|"vo" }`
+- `"subtitles": { "burn": true, "style": "word"|"karaoke"|"pop"|"box"|"tape"|"line"|"ink"|"clean", "y": 1500, "size": 60, "max_words": 4, "lang": "auto"|"vo" }`
   (karaoke: a colour fill sweeps through each word · pop: words pop in, one key word per caption (two in long ones; headline words first) bigger and highlighted · box: the
   spoken word in an accent box; captions take the accent of the scene's look, kept readable on the tape and in the box). See them all in `gallery/index.html`. `y` defaults to 1500 on 9:16 and just above
   the player bar on 16:9; a `y` that doesn't fit the canvas is ignored. Stills are taken while a caption is showing, and the stills report lists each frame's caption text.
@@ -251,7 +266,9 @@ for a marker-scribble wipe anywhere (`transition_color` sets its colour; default
   caption style and music mood from the topic with the style map (`style.mjs`); values set in the reel are kept.
 - `"mascot": { "image": "art/me.png", "mouth": [0.5, 0.62], "chin": 0.7, "jaw_w": 0.22, "mouth_style": "stretch"|"gap", "scenes": "all", "x", "y", "w" }`:
   a talking paper puppet (jaw follows the voice).
-- `"cover": { "scene": "builds", "text": ["SOMEONE'S", "IN THE ROOM"], "size": 150, "theme": "dark", "keep_overlays": false }`
+- `"cover": { "scene": "builds", "text": ["SOMEONE'S", "IN THE ROOM"], "size": 150, "theme": "dark", "keep_overlays": false, "overlays": [ … ] }`
+  (`overlays` are added to the cover only, e.g. an arrow to the tiny diver; on world scenes actors hold where they end up and the text is a white/red poster line)
+- `"world": "deep"` or `{ "preset": "deep", "scale": 210 }`: the world look for every scene (references/world-look.md); `"actor_style"`: image style for actor `image_prompt`s (default `flat`)
 - `"hook_variants": [ { "id": "b", "vo": "...", "headline": [...], "visual": {...} } ]` → `variants.mjs`
 - `"audio": { "bed": "drone|tension|mystery|pulse|calm|none", "ai_music": false, "music_prompt": "..." }`
 

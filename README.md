@@ -51,6 +51,17 @@ illustration in by hand, sliding headlines, and a match-cut montage (pages cut f
 **3D close-ups:** surfaces, depth and glow that flat drawings do badly (skin, cells, a firing nerve, a throat cut-away) render as short
 three.js clips on the GPU at the scene's exact length, cached and reused, with the hand drawing as a fallback.
 
+**Ink stories:** a true story told as a hand-drawn film. Comic-style pictures (bold ink, flat colour, painted sets) drawn by
+local SDXL on your GPU are split into a cut-out character, a painted-in set and a depth map, then filmed by a moving 3D
+camera (push, orbit, crane, face close-ups, shakes and muzzle flashes) with a new shot on every few spoken words and golden
+yellow captions. It looks like animation, not a slideshow. Adapted from [inkcast](https://github.com/rkstory1/inkcast).
+
+**World look:** the picture is the frame, not a slide. A backdrop drawn in code (deep sea, abyss, space, night sky, dusk,
+a dark studio) carries on across cuts, and the characters of the story move through it at their real sizes: they glide
+in, swim, turn to face the way they go, and follow spoken words. Text stays small: labels with ticks, one underlined line,
+facts that stack, plus sonar rings, target brackets, a spotlight, radar, meters and scale bars. Actors are flat cut-outs
+drawn by local SDXL or simple SVG. Thumbnails use the same world with a two-colour poster line.
+
 **Sound:** 21 built-in effects placed automatically (whooshes, impacts, horror hits, heartbeat,
 clock, buzz, glitch, typing, pencil…), per-scene sound cues and ambience, and optional **AI sound effects**
 from ElevenLabs that are cached and reused (`node scripts/sfx.mjs preview` to hear them all).
@@ -194,6 +205,7 @@ A reel is just a `reel.json` plus an `art/` folder. See
 SKILL.md                    the workflow Claude follows
 references/
   story-engine.md           idea formulas, outliers, hook formulas, beat map, curiosity devices, scorecard
+  world-look.md             the world look: presets, actors at true scale, labels and graphics, story shape, thumbnails
   reel-json.md              scene schema and component catalog
   visual-style.md           art direction, SVG art rules, AI image prompts
   voiceover.md              ElevenLabs and Edge settings, voices per language
@@ -220,6 +232,8 @@ scripts/
   artlint.mjs               drawing checks: flat clip-art, text inside art, cut-off ink
   artkit.py                 helpers for drawing art in the kit's shaded, engraved style
   three-render.mjs          3D stills and clips from three.js pages, frame-exact on the GPU
+  layers.py                 ink stories: a picture → cut-out character, painted-in set, depth map (GPU)
+  ink-models.mjs            ink stories: lists / installs the free cut-out, depth, fill and face models
   align.mjs                 subtitle words kept as written, on the timing of what the voice said
   settings.mjs              local settings page and CLI
   imagegen.mjs              AI illustrations (Cloudflare / local SDXL / Gemini) with cut-out, cleanup, auto re-roll
@@ -235,7 +249,7 @@ scripts/
   engine/                   the deterministic animation engine (CSS + JS + art kit)
 assets/art/                 shared illustration library ("@lib/heart.svg")
 assets/geo/                 world outlines for maps (Natural Earth, public domain)
-assets/three/               3D templates (skin, cells, nerve, throat)
+assets/three/               3D templates (skin, cells, nerve, throat) and the ink story camera (ink)
 examples/
   hypnic-jerk/              full example: reel.json, AI art, facts, captions, 720p preview
   component-gallery/        every component on one page
@@ -276,6 +290,8 @@ Built with Node.js, Playwright, FFmpeg, three.js, ElevenLabs, Microsoft Edge neu
 (FLUX), Openverse, yt-dlp, Google Fonts (Anton, JetBrains Mono, Caveat, Playfair Display) and Claude.
 The hook scoring, title + cover rules and outlier ranking adapt ideas from
 [youtube-agent-skill](https://github.com/Jakeschincariol/youtube-agent-skill) by Jake Schincariol (MIT).
+Ink stories adapt the layer splitter, 3D shot, camera moves and lessons of [inkcast](https://github.com/rkstory1/inkcast)
+(MIT); their models: isnet-anime, Depth Anything V2, LaMa and YuNet.
 Style inspired by the "case file" explainer genre on Instagram and YouTube Shorts; the collage look by
 the paper-collage explainer genre.
 

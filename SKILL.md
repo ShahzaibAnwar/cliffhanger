@@ -1,6 +1,6 @@
 ---
 name: cliffhanger
-description: End-to-end faceless explainer video studio for reels AND long YouTube videos. Finds "why/how" ideas (including what beats its own channel in a niche), researches facts, writes suspense scripts with scored hooks and Part-2 cliffhangers, voices them (ElevenLabs or free Edge voices), and renders animated videos on the GPU (9:16 reels/Shorts/TikToks, or 16:9 YouTube videos with chapters and thumbnails) in a "case file" style (notebook paper, two-tone headlines, stamps, pencil strikes, x-rays, counters) or a paper-collage style, with free AI illustrations and 3D close-ups. Writes captions for Instagram, TikTok, YouTube, Facebook, X, LinkedIn and Threads, checks title + cover as one pair, and reads retention exports to name the one fix. Use for reel/short ideas, a script, hook, voiceover, animated explainer reel or long YouTube explainer, a faceless series, chapters, titles or thumbnail text, captions, or why a posted video lost viewers. Any language (English, Hindi/Hinglish, Urdu, ...).
+description: End-to-end faceless explainer video studio for reels AND long YouTube videos. Finds "why/how" ideas (including what beats its own channel in a niche), researches facts, writes suspense scripts with scored hooks and Part-2 cliffhangers, voices them (ElevenLabs or free Edge voices), and renders animated videos on the GPU (9:16 reels/Shorts/TikToks, or 16:9 YouTube videos with chapters and thumbnails) in a "case file" style (notebook paper, stamps, pencil strikes, x-rays, counters), a living "world" look (animals moving through a drawn ocean or space), a paper-collage style, or ink-comic stories filmed by a 3D camera, with free AI art. Writes captions for every platform, checks title + cover as one pair, and reads retention exports to name the one fix. Use for reel/short ideas, a script, hook, voiceover, animated explainer reel or long YouTube explainer, a faceless series, chapters, titles or thumbnail text, captions, or why a posted video lost viewers. Any language (English, Hindi/Hinglish, Urdu, ...).
 ---
 
 # Cliffhanger — curiosity reel studio
@@ -72,7 +72,10 @@ updated), build it once: `node "$SKILL_DIR/scripts/gallery.mjs"` (~4 min, offlin
    description, best uses, the exact setting, and caption clips that play).
 2. In writing, recommend 2–3 looks that suit the topic (the gallery's "best for": chalkboard for teaching,
    blueprint for tech, VHS for mysteries, newsprint for history, comic for light topics, collage for real photos,
-   case file as the default), plus a caption style and a music mood.
+   case file as the default; **ink stories** for a true story told as a hand-drawn film: history, the West, crime,
+   sport, survival; **world** for animals, oceans, space, size and "what if" topics: a living picture with actors
+   at true scale and small labels instead of headline boxes, see references/world-look.md), plus a caption style
+   and a music mood.
 3. Ask with AskUserQuestion: look, captions, music mood (recommended option first). Save the choice in reel.json
    (`look`, `subtitles.style`, `audio.music_mood`); offer to make it the series default (settings `animation.look`,
    `subtitles`, `audio.music_mood`).
@@ -369,6 +372,28 @@ the split layout puts headlines left and art right automatically (see reel-json.
 - **Real music** (`audio.music_mood`): suspense · mystery · cinematic · epic · calm · uplifting · playful · scifi ·
   ambient. A free track (CC0 / CC BY, mostly Jamendo) is downloaded once, ducked under the voice, and credited in
   `out/credits.txt` (CC BY credits must go in the description/captions).
+
+## 7.575 Ink stories: a true story as a hand-drawn film
+
+When the user wants illustrated story videos (comic or manga panels, "hand-drawn animated story shorts", a true story
+told in pictures), read `references/ink-stories.md`. Each scene gets `"ink": [...]`: shots of an ink-style picture
+(`image_prompt`, drawn by local SDXL on the GPU first) and a camera move (`push`, `face`, `orbitR`, …) cut on a
+spoken word (`"at": "word:x"`), about one shot per 1.3 s. `imagegen.mjs` draws the pictures; `render.mjs` splits
+each into a cut-out, a painted-in set and a depth map (`layers.py`, GPU) and films the scene in 3D. Captions:
+`"subtitles": {"burn": true, "style": "ink", "max_words": 3}`. The models (about 480 MB) come from
+`node "$SKILL_DIR/scripts/ink-models.mjs" --install`, only after the user says yes; without them scenes move flatter.
+Show a contact sheet (`--stills`) before the full render.
+
+## 7.576 World look: the picture is the frame
+
+For animals, oceans, space, scale and "what would happen if" topics, and whenever stills look like slides (a headline
+box on every scene, a small picture beside it). Read references/world-look.md first. In short: `"world": "deep"`
+(or space, night, abyss, void…) draws a living backdrop in code; `actors` are flat cut-outs (`image_prompt` →
+the `flat` style on local SDXL, or SVG you draw) that glide, swim and turn on spoken words, sized by `m` (metres) so
+comparisons are true to scale; text is small and rare (`pill`, `line`, `facts`, `checklist`), with graphics that
+move (`rings`, `reticle`, `spotlight`, `radar`, `meter`, `ruler`). No headline boxes; captions `"style": "clean"`.
+Write the script in pictures: put the viewer in the scene, state a rule and break it, concede what people believe
+then turn it, escalate in threes, compare every number to something human-sized, end on the opening image.
 
 ## 7.58 Learn from the numbers (after posting)
 

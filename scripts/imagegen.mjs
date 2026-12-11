@@ -57,6 +57,16 @@ export const STYLES = {
     p: s => `Photorealistic photograph of ${s}, dramatic rim light, isolated and centred on a pure solid black background, generous empty margin. ${NO_TEXT}` },
   'editorial-photo': { bg: 'full', d: 'photorealistic editorial photo with calm space for text (covers, photo scenes)',
     p: s => `Photorealistic editorial photograph: ${s}. Natural, believable lighting, realistic detail, subtle film grain. The main subject in the upper two thirds; darker, calm, uncluttered space in the lower third for text. Absolutely no text, letters, numbers, captions, logos, signatures or watermark. No border or frame.` },
+  // ink story scenes ("ink": [...] in reel.json): a hand-drawn comic / animated-film frame, filmed later by the 3D camera.
+  // SDXL reads ~77 tokens, so the subject comes first and the look is short; 'neg' is added to SDXL's negative prompt.
+  ink: { bg: 'full', aspect: '9:16', prefer: ['sdxl', 'cloudflare', 'gemini'], d: 'hand-drawn ink comic frame, tall (ink story scenes)', neg: 'anime, manga screentone, 3d render, cgi, photograph, photorealistic, glossy, plastic skin, speech bubble, panel borders, comic page',
+    p: s => `Graphic novel ink illustration, adult animated film still: ${s}. Bold uneven black ink outlines, scratchy hatching, flat cel colours, painted cinematic background, warm orange light, deep blue shadows. Full bleed. ${NO_TEXT}` },
+  'ink-wide': { bg: 'full', aspect: '16:9', prefer: ['sdxl', 'cloudflare', 'gemini'], d: 'the ink comic frame, wide (16:9 videos)', neg: 'anime, manga screentone, 3d render, cgi, photograph, photorealistic, glossy, plastic skin, speech bubble, panel borders, comic page',
+    p: s => `Graphic novel ink illustration, adult animated film still: ${s}. Bold uneven black ink outlines, scratchy hatching, flat cel colours, painted cinematic background, warm orange light, deep blue shadows. Full bleed. ${NO_TEXT}` },
+  // world actors: flat side-view cut-outs (animals, people, machines) that move across a code-drawn world
+  flat: { bg: 'light', cut: 'flood', single: true, prefer: ['sdxl', 'cloudflare', 'gemini'], d: 'flat vector side-view cut-out (world actors)',
+    neg: 'grey background, gradient background, coloured background, scenery, landscape, ground, floor, water, multiple, duplicate, group, two, three, photograph, photorealistic, 3d render, sketch, hatching, text',
+    p: s => `${s}, flat vector clipart, side view profile, simple clean shapes, smooth soft shading, muted natural colours. One isolated subject, centred, on a solid pure white background with an empty white margin. ${NO_TEXT}` },
   cinematic: { bg: 'full', aspect: '9:16', d: 'full-bleed moody photo (photo-theme backgrounds)',
     p: s => `Cinematic moody photograph: ${s}. Shallow depth of field, warm practical lamp light, subtle film grain, vertical 9:16 composition with empty space in the top third for a headline. ${NO_TEXT}` },
 };
@@ -122,6 +132,16 @@ export function collect(reel) {
       for (const k of Object.keys(o)) if (k !== 'svg') visit(o[k]);
     };
     visit(s.visual); visit(s.overlays); visit(s.beats);
+    if (Array.isArray(s.actors)) {       // world actors: flat cut-outs unless a style is given
+      for (const a of s.actors) if (a && typeof a === 'object' && a.image_prompt && !a.image_style) a.image_style = s.actor_style || reel.actor_style || 'flat';
+      visit(s.actors);
+    }
+    if (Array.isArray(s.ink)) {          // ink story shots: their pictures default to the ink style; no hand-drawn fallback
+      const n = out.length;
+      for (const sh of s.ink) if (sh && typeof sh === 'object' && sh.image_prompt && !sh.image_style) sh.image_style = s.ink_style || reel.ink_style || ((+reel.format?.width || 1080) > (+reel.format?.height || 1920) ? 'ink-wide' : 'ink');
+      visit(s.ink);
+      for (let i = n; i < out.length; i++) out[i].ink = true;
+    }
   }
   return out;
 }
@@ -167,12 +187,13 @@ export function makeCharacterResolver(characters, proj, cfg) {
 
 // Used by render.mjs: point objects at their generated files; returns the list still missing.
 // Fallback chain, always: generated image → the object's svg_file → a matching library drawing → nothing (warned).
-export function resolveGenerated(scenes, proj, cfg = {}, characters = null) {
+export function resolveGenerated(scenes, proj, cfg = {}, characters = null, format = null) {
   const missing = [], who = makeCharacterResolver(characters, proj, cfg);
-  for (const it of collect({ scenes })) {
+  for (const it of collect({ scenes, format })) {
     it.spec = who(it);
     const k = genKey(it.spec, it.theme, cfg, proj), f = findGenerated(k.base);
     const o = it.target;
+    if (it.ink) { if (f) o.image = path.relative(proj, f).replace(/\\/g, '/'); else missing.push(`${it.scene}: ${it.spec.image_prompt} → ink shot (left out until it is generated)`); continue; }
     if (it.key !== 'bg_image' && !o.svg_file && !o.svg) { const lib = libraryFallback(it.spec.image_prompt); if (lib) o.svg_file = lib; }
     if (!f) { missing.push(`${it.scene}: ${it.spec.image_prompt} → ${it.key === 'bg_image' ? 'dark background' : (o.svg_file ? 'hand-drawn ' + o.svg_file : 'NO FALLBACK (add svg_file)')}`); continue; }
     const rel = path.relative(proj, f).replace(/\\/g, '/');
@@ -192,12 +213,13 @@ export function resolveGenerated(scenes, proj, cfg = {}, characters = null) {
 
 // ---------- providers ----------
 // FLUX.2 [klein]/[dev] on Workers AI: multipart form, up to 4 reference images (each under 512x512).
-async function cloudflareFlux2(prompt, cfg, refPath) {
+async function cloudflareFlux2(prompt, cfg, refPath, aspect) {
   const acct = readEnv('CLOUDFLARE_ACCOUNT_ID'), tok = readEnv('CLOUDFLARE_API_TOKEN');
   const model = /flux-2/.test(cfg.cloudflare_model || '') ? cfg.cloudflare_model : (cfg.cloudflare_ref_model || '@cf/black-forest-labs/flux-2-klein-4b');
   const form = new FormData();
   form.append('prompt', refPath ? `Keep the exact same person as in image 0: same face, same hair, same clothing and body. ${prompt}` : prompt);
-  form.append('width', '1024'); form.append('height', '1024');
+  const [fw, fh] = aspect === '9:16' ? [768, 1344] : aspect === '16:9' ? [1344, 768] : [1024, 1024];
+  form.append('width', String(fw)); form.append('height', String(fh));
   if (refPath) {
     const tmp = path.join(os.tmpdir(), `cf-ref-${process.pid}-${Date.now()}.png`);
     const r0 = spawnSync('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-i', refPath, '-vf', 'scale=500:500:force_original_aspect_ratio=decrease', '-frames:v', '1', tmp]);
@@ -216,10 +238,11 @@ async function cloudflareFlux2(prompt, cfg, refPath) {
   if (!img) throw new Error('Cloudflare: ' + JSON.stringify(j.errors || j).slice(0, 300));
   return { buf: Buffer.from(img, 'base64'), ext: '.png' };
 }
-async function cloudflare(prompt, cfg, seed, refPath) {
+async function cloudflare(prompt, cfg, seed, refPath, aspect) {
   const acct = readEnv('CLOUDFLARE_ACCOUNT_ID'), tok = readEnv('CLOUDFLARE_API_TOKEN');
   if (!acct || !tok) throw new Error('Cloudflare account ID / API token not set');
-  if (refPath || /flux-2/.test(cfg.cloudflare_model || '')) return cloudflareFlux2(prompt, cfg, refPath);
+  // FLUX.2 takes a size; schnell only makes squares, so a style that needs a tall or wide frame (ink) goes to FLUX.2
+  if (refPath || aspect || /flux-2/.test(cfg.cloudflare_model || '')) return cloudflareFlux2(prompt, cfg, refPath, aspect);
   const model = cfg.cloudflare_model || '@cf/black-forest-labs/flux-1-schnell';
   // seed isn't accepted by every model; a new image_seed still re-rolls because it changes the cache key
   const call = body => netFetch(`https://api.cloudflare.com/client/v4/accounts/${acct}/ai/run/${model}`, {
@@ -419,6 +442,40 @@ export function cleanSpecks(file, minFrac = 0.004) {
   if (w.status !== 0) return 0;
   fs.renameSync(tmp, file); return removed;
 }
+// One subject only (world actors): generators often draw 2–3 copies side by side. Keep the biggest piece and
+// anything inside its own box (a detached fin or antler); copies elsewhere in the picture are removed.
+export function keepMain(file) {
+  const [W, H] = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', file], { encoding: 'utf8' }).stdout.trim().split(',').map(Number);
+  if (!W || !H) return 0;
+  const raw = spawnSync('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-i', file, '-f', 'rawvideo', '-pix_fmt', 'rgba', '-'], { maxBuffer: W * H * 4 + 1024 });
+  if (raw.status !== 0 || raw.stdout.length < W * H * 4) return 0;
+  const px = Buffer.from(raw.stdout), N = W * H, lab = new Int32Array(N), info = [null];
+  let n = 0;
+  for (let i = 0; i < N; i++) {
+    if (lab[i] || px[i * 4 + 3] <= 40) continue;
+    n++; const st = [i]; lab[i] = n; const c = { size: 0, x0: W, y0: H, x1: 0, y1: 0, sx: 0, sy: 0 };
+    while (st.length) {
+      const p = st.pop(), x = p % W, y = (p / W) | 0; c.size++; c.sx += x; c.sy += y;
+      if (x < c.x0) c.x0 = x; if (x > c.x1) c.x1 = x; if (y < c.y0) c.y0 = y; if (y > c.y1) c.y1 = y;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue;
+        const q = yy * W + xx; if (!lab[q] && px[q * 4 + 3] > 40) { lab[q] = n; st.push(q); }
+      }
+    }
+    info.push(c);
+  }
+  if (n < 2) return 0;
+  let big = 1; for (let k = 2; k <= n; k++) if (info[k].size > info[big].size) big = k;
+  const B = info[big], mx = (B.x1 - B.x0) * 0.06, my = (B.y1 - B.y0) * 0.06;
+  const keep = info.map((c, k) => k && (k === big || ((c.sx / c.size) >= B.x0 - mx && (c.sx / c.size) <= B.x1 + mx && (c.sy / c.size) >= B.y0 - my && (c.sy / c.size) <= B.y1 + my)));
+  let removed = 0;
+  for (let i = 0; i < N; i++) { const l = lab[i]; if (l && !keep[l]) { px[i * 4 + 3] = 0; removed++; } }
+  if (!removed) return 0;
+  const tmp = file.replace(/\.png$/, '.main.png');
+  const w = spawnSync('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${W}x${H}`, '-i', '-', '-frames:v', '1', tmp], { input: px, maxBuffer: 1 << 24 });
+  if (w.status !== 0) return 0;
+  fs.renameSync(tmp, file); return removed;
+}
 // orig → transparent, cleaned, trimmed PNG used by reels (light and dark styles alike; full-bleed backgrounds untouched)
 // Judge a cut-out PNG before trimming: catches frames/boxes the AI drew, backgrounds that didn't key out,
 // and missing subjects. Returns {ok, reason}.
@@ -447,11 +504,12 @@ export function assessCutout(file) {
   if (lines >= 3) return { ok: false, reason: 'box or frame around the subject' };
   return { ok: true };
 }
-export function postProcess(orig, out, bg, cut) {
+export function postProcess(orig, out, bg, cut, single = false) {
   if (bg === 'full') { fs.copyFileSync(orig, out); return { ok: true }; }
   const keyed = cut === 'flood' ? floodKnockout(orig, out) : knockOutBackground(orig, out, bg === 'dark' ? 0.1 : 0.14);
   if (!keyed) { fs.copyFileSync(orig, out); return { ok: true }; }
   cleanSpecks(out);
+  if (single) keepMain(out);
   const q = assessCutout(out);
   autoTrim(out);
   return q;
@@ -489,6 +547,8 @@ export async function generate(spec, theme, cfg, proj, { provider } = {}) {
   // free cloud FLUX first (best prompt-following), then the local GPU (no limit, no key), then paid Gemini.
   // SDXL can't follow a reference image, so a character's later images try it last.
   else order = k.ref ? ['cloudflare', 'gemini', 'sdxl'] : ['cloudflare', 'sdxl', 'gemini'];
+  // ink frames: local SDXL first: true 9:16 / 16:9 pictures (FLUX schnell here returns squares, which a tall video crops by half) and the closer ink look
+  if (want === 'auto' && st.prefer && !k.ref) order = st.prefer;
   order = order.filter(p => av[p]);
   if (!order.length) throw new Error('No image provider configured. Add a Cloudflare or Gemini key in the settings page (node scripts/settings.mjs → Images), or install SDXL locally (references/visual-style.md → Local SDXL).');
   const prompt = fullPrompt(spec, k.style);
@@ -500,19 +560,19 @@ export async function generate(spec, theme, cfg, proj, { provider } = {}) {
       let file, q, attempt = 0;
       for (; attempt < tries; attempt++) {      // automatic re-roll when the quality check fails
         if (p === 'sdxl' && k.ref && attempt === 0) console.warn(`  ! sdxl can't follow the character reference: ${spec.image_prompt.slice(0, 50)} may not match the first image`);
-        const res = p === 'cloudflare' ? await cloudflare(prompt, cfg, seed + attempt * 7919, k.ref)
-          : p === 'sdxl' ? await sdxl(sdxlPrompt(spec, k.style), cfg, seed + attempt * 7919, st.aspect, SDXL_NEGATIVE)
+        const res = p === 'cloudflare' ? await cloudflare(prompt, cfg, seed + attempt * 7919, k.ref, st.prefer ? st.aspect : undefined)
+          : p === 'sdxl' ? await sdxl(sdxlPrompt(spec, k.style), cfg, seed + attempt * 7919, st.aspect, SDXL_NEGATIVE + (st.neg ? ', ' + st.neg : ''))
           : await gemini(prompt, cfg, st.aspect, k.ref);
         fs.mkdirSync(path.dirname(k.base), { recursive: true });
         // keep the original; reels use a cut-out, trimmed PNG (backgrounds stay full-frame)
         const orig = k.base + '.orig' + res.ext;
         fs.writeFileSync(orig, res.buf);
         file = k.base + (bg === 'full' ? res.ext : '.png');
-        q = postProcess(orig, file, bg, st.cut);
+        q = postProcess(orig, file, bg, st.cut, !!st.single);
         if (q.ok) break;
         console.warn(`  ↻ ${spec.image_prompt.slice(0, 50)}: ${q.reason}${attempt + 1 < tries ? ', re-rolling' : ', keeping the last try (review it)'}`);
       }
-      fs.writeFileSync(k.base + '.json', JSON.stringify({ prompt: spec.image_prompt, style: k.style, bg, ...(bg !== st.bg ? { scene: true } : {}), provider: p, seed, ref: spec.image_ref || null, attempts: Math.min(attempt + 1, tries), qa: q.ok ? 'pass' : 'fail: ' + q.reason, full_prompt: p === 'sdxl' ? sdxlPrompt(spec, k.style) : prompt, ...(p === 'sdxl' ? { negative: SDXL_NEGATIVE } : {}) }, null, 1));
+      fs.writeFileSync(k.base + '.json', JSON.stringify({ prompt: spec.image_prompt, style: k.style, bg, ...(bg !== st.bg ? { scene: true } : {}), provider: p, seed, ref: spec.image_ref || null, attempts: Math.min(attempt + 1, tries), qa: q.ok ? 'pass' : 'fail: ' + q.reason, full_prompt: p === 'sdxl' ? sdxlPrompt(spec, k.style) : prompt, ...(p === 'sdxl' ? { negative: SDXL_NEGATIVE + (st.neg ? ', ' + st.neg : '') } : {}) }, null, 1));
       return { file, provider: p, style: k.style, qa: q };
     } catch (e) { lastErr = e; if (order.length > 1) console.warn(`  ! ${p} failed (${e.message.slice(0, 160)}), trying next provider`); }
   }
@@ -561,7 +621,7 @@ if (process.argv[1] && isMainModule(import.meta.url)) {
       if (!orig) continue;
       let src = orig;
       if (!/\.orig\./.test(orig)) { src = k.base + '.orig' + path.extname(orig); fs.renameSync(orig, src); }
-      const bg = bgOf(it.spec, st); postProcess(src, k.base + (bg === 'full' ? path.extname(src) : '.png'), bg, st.cut);
+      const bg = bgOf(it.spec, st); postProcess(src, k.base + (bg === 'full' ? path.extname(src) : '.png'), bg, st.cut, !!st.single);
       console.log(`  ~ ${it.scene}: reprocessed`);
     }
     process.exit(0);

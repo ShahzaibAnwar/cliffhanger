@@ -405,7 +405,7 @@
     const lines = Array.isArray(s.headline) ? s.headline : (s.headline ? [s.headline] : []);
     if (!lines.length) return;
     if (s.headline_style === 'slide') return slideHeadline(s, sc, lines);
-    const hl = h('div', 'hl ' + (s.headline_style || (s.theme === 'photo' ? 'label' : '')), sc);
+    const hl = h('div', 'hl ' + (s.headline_style || (s.theme === 'photo' ? 'label' : s._world ? 'poster' : '')), sc);
     if (s.headline_y != null) hl.style.top = s.headline_y + 'px';
     const maxChars = Math.max(...lines.map(l => String(l).length));
     let size = s.headline_size || Math.min(s.theme === 'photo' ? 96 : 128, Math.floor(910 / (maxChars * 0.47)));
@@ -892,6 +892,13 @@
 
   // ---------- overlays ----------
   function overlay(o, sc, svgLayer) {
+    const DEFPOS = { pill: [WIDE ? 80 : 64, WIDE ? Math.round(H * 0.7) : Math.round(H * 0.74), 'left'], facts: [WIDE ? Math.round(W * 0.6) : 70, WIDE ? Math.round(H * 0.3) : Math.round(H * 0.6), 'left'],
+      checklist: [WIDE ? Math.round(W * 0.56) : 90, WIDE ? Math.round(H * 0.42) : Math.round(H * 0.62), 'left'], line: [W / 2, WIDE ? Math.round(H * 0.68) : Math.round(H * 0.68)],
+      radar: [W / 2, WIDE ? H / 2 : Math.round(H * 0.47)], meter: [W / 2, WIDE ? Math.round(H * 0.6) : Math.round(H * 0.62)], ruler: [W / 2, WIDE ? Math.round(H * 0.78) : Math.round(H * 0.62)],
+      rings: [W / 2, H / 2], reticle: [W / 2, H / 2], spotlight: [W / 2, H / 2] };
+    const dp = DEFPOS[o.type]; if (dp) { if (o.x == null) o.x = dp[0]; if (o.y == null) o.y = dp[1]; if (dp[2] && !o.anchor) o.anchor = dp[2]; }
+    if (DEFPOS[o.type] && typeof o.x === 'string') o.x = PX(o.x, W, W / 2);
+    if (DEFPOS[o.type] && typeof o.y === 'string') o.y = PX(o.y, H, H / 2);
     const x = o.x != null ? o.x : TXT_X, y = o.y != null ? o.y : Math.round(H * (SPLIT ? 0.72 : 0.78)), rot = o.rot || 0;
     const place = (el, defEnter, defDur) => {
       o._el = el;                              // for the overlap rule below (a later chip on top of this one ends it)
@@ -910,6 +917,152 @@
     };
     switch (o.type) {
       case 'art': obj(o, sc, { w: 400, motion: 'none', shadow: false }); break;
+      // ----- world-look labels and graphics (light, small, on top of the picture) -----
+      case 'pill': {          // "ICE: SAFE ✓": a small dark label, bottom-left unless placed or pinned to an actor ("on")
+        const e = h('div', 'ov pill' + (o.style ? ' ' + o.style : ''), sc);
+        h('span', '', e, esc(o.text));
+        const mk = String(o.mark || '').toLowerCase();
+        if (mk && mk !== 'none') h('b', 'mk ' + (/^(x|cross|no)$/.test(mk) ? 'no' : /^(\?|q)$/.test(mk) ? 'q' : 'ok'), e, /^(x|cross|no)$/.test(mk) ? '✕' : /^(\?|q)$/.test(mk) ? '?' : '✓');
+        if (follow(o, e, 0, 0, { above: true, keep: true })) { e.style.transform = 'translate(-50%,-50%)'; enter(e, o, 'pop', 0.2, 0.35, 'translate(-50%,-50%)', rot); }
+        else place(e, 'fadeUp', 0.35);
+        sfx('pop', T(o.at, 0.2), 0.14);
+        break;
+      }
+      case 'line': {          // a keyword line with a hand-drawn underline ("IT NEVER STOPPED GROWING")
+        const e = h('div', 'ov kline' + (o.style ? ' ' + o.style : ''), sc);
+        h('span', '', e, esc(o.text));
+        if (o.size) e.style.fontSize = o.size + 'px';
+        const u = h('i', 'kl-u', e);                              // a marker stroke wiped in left to right
+        if (o.color) u.style.background = o.color;
+        const a = place(e, 'fade', 0.3);
+        A(u, 'in', a.t0 + 0.2, 0.45, { style: 'wipe', pre: '', rot: -0.8 });
+        sfx('scribble', a.t0 + 0.2, 0.18);
+        break;
+      }
+      case 'facts': {         // a stack of short facts that land one by one; the last one is red (the punch)
+        const box = h('div', 'ov facts', sc);
+        const items = [].concat(o.items || []).map(it => (typeof it === 'string' ? { text: it } : it || {}));
+        const a = place(box, 'show', 0.01);
+        items.forEach((it, i) => {
+          const red = it.red != null ? it.red : (o.red_last !== false && i === items.length - 1 && items.length > 1);
+          const r = h('div', 'fact' + (red ? ' red' : ''), box, esc(it.text));
+          const t = it.at != null ? T(it.at) : a.t0 + i * (+o.gap || 1.1);
+          A(r, 'in', t, 0.4, { style: 'wipe', pre: '', rot: 0 });
+          sfx(red ? 'impact' : 'swish', t, red ? 0.3 : 0.12);
+        });
+        break;
+      }
+      case 'checklist': {     // ticks (or red crosses) drawn in one by one
+        const box = h('div', 'ov checklist', sc);
+        const items = [].concat(o.items || []).map(it => (typeof it === 'string' ? { text: it } : it || {}));
+        const a = place(box, 'show', 0.01);
+        items.forEach((it, i) => {
+          const no = /^(x|cross|no)$/i.test(String(it.mark || o.mark || ''));
+          const r = h('div', 'ck' + (no ? ' no' : ''), box);
+          const cb = sv('svg', { class: 'cb', viewBox: '0 0 24 24' }, r);
+          sv('rect', { x: 1.5, y: 1.5, width: 21, height: 21, rx: 3 }, cb);
+          const m = sv('path', { d: no ? 'M6 6 L18 18 M18 6 L6 18' : 'M5 12.5 L10 17.5 L19.5 6', pathLength: 1, class: 'mk' }, cb);
+          m.style.strokeDasharray = 1;
+          h('span', '', r, esc(it.text));
+          const t = it.at != null ? T(it.at) : a.t0 + i * (+o.gap || 1.0);
+          A(r, 'in', t, 0.35, { style: 'fadeUp', pre: '', rot: 0 });
+          A(m, 'draw', t + 0.25, 0.3, { len: 1 });
+          sfx('scribble', t + 0.25, 0.16);
+        });
+        break;
+      }
+      case 'rings': {         // sonar / sound rings spreading from a point or an actor; "dir" turns them into arcs (")))")
+        const R = PX(o.r, W, o.on ? Math.max(180, onSize(o) * 0.6) : 260), n = +o.n || 3, per = +o.period || 1.6, col = o.color || 'rgba(190,240,255,.85)';
+        const g = h('div', 'ov-free rings', sc); g.style.width = g.style.height = (2 * R) + 'px';
+        if (!follow(o, g, 0, 0)) { g.style.left = x + 'px'; g.style.top = y + 'px'; }
+        const svg = sv('svg', { viewBox: `0 0 ${2 * R} ${2 * R}` }, g);
+        const DIR = { right: 0, down: 90, left: 180, up: 270 }, dir = o.dir == null ? null : (DIR[o.dir] != null ? DIR[o.dir] : +o.dir), spread = (+o.spread || 70) * Math.PI / 180;
+        const els = Array.from({ length: n }, () => sv('path', { fill: 'none', stroke: col, 'stroke-width': o.width || 4, 'stroke-linecap': 'round' }, svg));
+        const ta = T(o.at, 0.2), tb = o.until != null ? T(o.until) : Infinity;
+        A(g, 'show', ta, 0.01);
+        for (let k = 0; k < Math.min(n, 3); k++) if (o.sfx !== false) cue(o.sfx || { find: 'sonar ping', fallback: 'ding', vol: 0.18 }, ta + k * per, 0.18);
+        S._ticks.push(t => {
+          els.forEach((el, k) => {
+            if (t < ta || t > tb + per) { el.style.opacity = 0; return; }
+            const ph = (((t - ta) / per + k / n) % 1 + 1) % 1, r = 10 + ph * (R - 14);
+            if (t - ta < (k ? per * (1 - k / n) : 0)) { el.style.opacity = 0; return; }       // each ring is born at the centre, not mid-way
+            let d;
+            if (dir == null) d = `M ${R - r} ${R} a ${r} ${r} 0 1 0 ${2 * r} 0 a ${r} ${r} 0 1 0 ${-2 * r} 0`;
+            else { const a0 = dir * Math.PI / 180 - spread / 2, a1 = a0 + spread; d = `M ${R + r * Math.cos(a0)} ${R + r * Math.sin(a0)} A ${r} ${r} 0 0 1 ${R + r * Math.cos(a1)} ${R + r * Math.sin(a1)}`; }
+            el.setAttribute('d', d); el.style.opacity = ((1 - ph) * (o.max || 0.9) * (t > tb ? 0 : 1)).toFixed(3);
+          });
+        });
+        break;
+      }
+      case 'reticle': {       // target brackets that close in on something (an actor with "on", or x/y), with a small label
+        const wv = PX(o.w, W, o.on ? Math.max(130, onSize(o) * 0.75) : 240), hv = PX(o.h, H, o.on ? Math.max(110, onSize(o) * 0.45) : wv), col = o.color || '#E0412F';
+        const g = h('div', 'ov-free reticle', sc); g.style.width = wv + 'px'; g.style.height = hv + 'px';
+        if (!follow(o, g, 0, 0)) { g.style.left = x + 'px'; g.style.top = y + 'px'; }
+        const svg = sv('svg', { viewBox: `0 0 ${wv} ${hv}`, overflow: 'visible' }, g), L = Math.min(wv, hv) * 0.22;
+        sv('path', { d: `M0 ${L} V0 H${L} M${wv - L} 0 H${wv} V${L} M${wv} ${hv - L} V${hv} H${wv - L} M${L} ${hv} H0 V${hv - L}`, fill: 'none', stroke: col, 'stroke-width': o.width || 5 }, svg);
+        if (o.text) { const lb = h('div', 'rt-label', g, esc(o.text)); lb.style.color = col; }
+        enter(g, o, 'zoom', 0.2, 0.35, 'translate(-50%,-50%)', 0);
+        if (o.blink !== false) { const t1 = T(o.at, 0.2) + 0.45; S._ticks.push(t => { if (t > t1 && t < t1 + 0.5 && Math.floor((t - t1) * 8) % 2 === 0) g.style.opacity = 0.25; }); }
+        sfx('tick_roll', T(o.at, 0.2), 0.14);
+        break;
+      }
+      case 'spotlight': {     // everything goes dark except a circle of light (on an actor, or at x/y)
+        const e = h('div', 'ov-free spot', sc), r = PX(o.r, W, o.on ? Math.max(200, onSize(o) * 0.42) : 300);
+        e.style.setProperty('--r', r + 'px'); e.style.setProperty('--a', o.dark != null ? o.dark : 0.9);
+        const ac = o.on && S._actors && S._actors[o.on];
+        if (ac) S._ticks.push(t => { const p = ac.pos(t); e.style.setProperty('--x', p[0].toFixed(0) + 'px'); e.style.setProperty('--y', p[1].toFixed(0) + 'px'); });
+        else { e.style.setProperty('--x', x + 'px'); e.style.setProperty('--y', y + 'px'); }
+        A(e, 'show', T(o.at, 0.2), +o.dur || 0.7);
+        if (o.until != null) A(e, 'out', T(o.until), 0.5);
+        break;
+      }
+      case 'radar': {         // a radar screen: rings, a turning sweep, blips that light up on cue
+        const size = PX(o.size, W, WIDE ? 560 : 760), col = o.color || '#3CFF8F';
+        const g = h('div', 'ov radar', sc); g.style.width = g.style.height = size + 'px'; g.style.setProperty('--c', col);
+        const svg = sv('svg', { viewBox: '-100 -100 200 200' }, g);
+        [96, 64, 32].forEach(r => sv('circle', { r, fill: 'none', stroke: col, 'stroke-opacity': 0.35, 'stroke-width': 0.8 }, svg));
+        sv('path', { d: 'M-96 0 H96 M0 -96 V96', stroke: col, 'stroke-opacity': 0.25, 'stroke-width': 0.6 }, svg);
+        const sweep = h('div', 'sweep', g);
+        const a = place(g, 'fade', 0.5);
+        (o.blips || []).forEach((b, i) => {
+          const bx = (+b.x || 0) * size / 2 * 0.96 + size / 2, by = (+b.y || 0) * size / 2 * 0.96 + size / 2;
+          const d = h('div', 'blip' + (b.red || b.color === 'red' ? ' red' : ''), g); d.style.left = bx + 'px'; d.style.top = by + 'px';
+          if (b.color && b.color !== 'red') d.style.setProperty('--c', b.color);
+          if (b.label) h('span', '', d, esc(b.label));
+          const t = b.at != null ? T(b.at) : a.t0 + 0.6 + i * 0.7;
+          A(d, 'in', t, 0.3, { style: 'pop', pre: 'translate(-50%,-50%)', rot: 0 });
+          sfx('tick_roll', t, 0.12);
+        });
+        const sp = +o.speed || 120;                              // degrees per second
+        S._ticks.push(t => { sweep.style.transform = `rotate(${((t - a.t0) * sp) % 360}deg)`; });
+        break;
+      }
+      case 'ruler': {         // a scale bar: "m" metres at the scene's scale (same scale as actors with "m"), or "w" px
+        const len = o.m != null && S._pxm ? +o.m * S._pxm : PX(o.w, W, 400), col = o.color || '#F2F0E6';
+        const e = h('div', 'ov ruler', sc); e.style.width = len + 'px'; e.style.setProperty('--c', col);
+        const n = Math.min(40, Math.max(1, Math.round(+o.m || 4)));
+        const svg = sv('svg', { viewBox: `0 0 ${len} 30`, preserveAspectRatio: 'none' }, e);
+        let d = `M1 4 V26 M1 15 H${len - 1} M${len - 1} 4 V26`;
+        if (n <= 30) for (let k = 1; k < n; k++) d += ` M${(len * k / n).toFixed(1)} 10 V20`;
+        sv('path', { d, stroke: col, 'stroke-width': 3, fill: 'none' }, svg);
+        h('span', '', e, esc(o.text || (o.m != null ? `${o.m} m` : '')));
+        place(e, 'wipe', 0.6);
+        break;
+      }
+      case 'meter': {         // a level bar that fills to a value, with reference marks ("oldest human 122")
+        const wv = PX(o.w, W, WIDE ? 900 : 860), max = +o.max || 100, val = +o.value || 0, col = o.color || '#E0412F';
+        const e = h('div', 'ov meter', sc); e.style.width = wv + 'px';
+        if (o.label) h('small', '', e, esc(o.label));
+        const track = h('div', 'track', e), fill = h('div', 'fill', track); fill.style.background = col;
+        (o.marks || []).forEach((mk, mi) => { const m = h('i', mi % 2 ? 'up' : '', track); m.style.left = clamp((+mk.v || 0) / max * 100, 0, 100) + '%'; if (mk.label) h('em', '', m, esc(mk.label)); });
+        const num = h('b', 'num', e);
+        const a = place(e, 'fade', 0.4);
+        A(fill, 'width', a.t0 + 0.3, +o.fill_dur || 1.4, { from: 0, to: clamp(val / max * 100, 0, 100), unit: '%' });
+        const dec = (String(o.value).split('.')[1] || '').length;
+        A(num, 'count', a.t0 + 0.3, +o.fill_dur || 1.4, { from: 0, to: val, prefix: o.prefix || '', suffix: o.unit ? ' ' + o.unit : '', dec, fmt: new Intl.NumberFormat('en-US', { maximumFractionDigits: dec, minimumFractionDigits: dec }) });
+        sfx('riser', a.t0 + 0.3, 0.16);
+        break;
+      }
       case 'chip': { const e = h('div', 'ov chip ' + (o.style || ''), sc, esc(o.text)); if (o.color) { e.style.background = o.color; e.style.outlineColor = o.color; } inkChip(e); place(e, 'pop', 0.35); sfx('pop', T(o.at, 0.2), 0.18); break; }
       case 'stamp': {
         const e = h('div', 'ov stamp ' + (o.size || ''), sc, esc(o.text));
@@ -1079,13 +1232,167 @@
   const TSFX = { whip: 'whoosh', slide: 'paper', zoom: 'whoosh_low', glitch: 'glitch', flash: 'boom', page: 'paper', scribble: 'scribble' };
   const rnd = n => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
 
+  // ---------- world look: one living backdrop, actors that move through it, light labels on top ----------
+  // "world": "deep" (reel or scene) draws the whole frame in code: gradient, light rays, drifting motes, vignette.
+  // The same seeds are used in every scene, so the world carries on across hard cuts.
+  const PX = (v, tot, def) => v == null || v === '' ? def : (typeof v === 'string' && v.trim().endsWith('%') ? parseFloat(v) / 100 * tot : +v);
+  const WORLDS = {
+    deep: { c: ['#2a7f99', '#0e3a4e', '#05141c'], rays: 7, motes: 46, fall: 1, vig: 0.55 },
+    shallow: { c: ['#63bccb', '#1f6f88', '#0b3346'], rays: 9, motes: 30, fall: 1, vig: 0.4, surface: true },
+    abyss: { c: ['#0b2532', '#06151d', '#010507'], rays: 0, motes: 34, fall: 1, vig: 0.75 },
+    space: { c: ['#0d1230', '#070a1c', '#020208'], stars: 140, vig: 0.5 },
+    night: { c: ['#16264d', '#0f1a36', '#04060d'], stars: 80, vig: 0.5, glow: [0.78, 0.16, '#cfd8ff'] },
+    dusk: { c: ['#f3a45c', '#9a4f6c', '#241b3d'], motes: 18, fall: -0.4, vig: 0.45, glow: [0.5, 0.74, '#ffd38a'] },
+    desert: { c: ['#f0c27a', '#d0894a', '#6d3b22'], motes: 24, fall: 0.3, vig: 0.4 },
+    void: { c: ['#20242a', '#15181c', '#0a0b0d'], vig: 0.6 },
+  };
+  const hex = c => { const m = String(c).replace('#', ''); const f = m.length === 3 ? m.split('').map(x => x + x).join('') : m; return [0, 2, 4].map(i => parseInt(f.slice(i, i + 2), 16) || 0); };
+  const mixHex = (a, b, k) => { const A_ = hex(a), B = hex(b); return 'rgb(' + A_.map((v, i) => Math.round(v + (B[i] - v) * k)).join(',') + ')'; };
+  function worldOf(s) {
+    if (s.world === false || s.world === 'none') return null;
+    if (!s.world && !D.world) return null;
+    const o = w => (typeof w === 'string' ? { preset: w } : (w && typeof w === 'object' ? w : {}));
+    const r = Object.assign({}, o(D.world), o(s.world));
+    r.preset = WORLDS[r.preset] ? r.preset : 'deep';
+    return r;
+  }
+  function buildWorld(o, bg, s) {
+    const P = Object.assign({}, WORLDS[o.preset], o);
+    const k = clamp(+o.depth || 0, 0, 1) * 0.78;                    // "depth": 0..1, darker the deeper the story goes
+    const cols = (Array.isArray(o.colors) && o.colors.length === 3 ? o.colors : WORLDS[o.preset].c).map(c => mixHex(c, '#000000', k));
+    const w = h('div', 'world', bg);
+    w.style.background = `linear-gradient(180deg,${cols[0]} 0%,${cols[1]} 48%,${cols[2]} 100%)`;
+    if (P.glow) { const g = h('div', 'w-glow', w); g.style.background = `radial-gradient(circle at ${P.glow[0] * 100}% ${P.glow[1] * 100}%,${P.glow[2]}66 0,transparent 36%)`; }
+    if (P.surface) h('div', 'w-surface', w);
+    const beams = [], motes = [], stars = [];
+    const nR = o.rays === false ? 0 : o.rays === true ? 7 : +(P.rays || 0);
+    if (nR) {
+      const R = h('div', 'w-rays', w); R.style.opacity = Math.max(0, 1 - k * 1.25).toFixed(2);
+      for (let j = 0; j < nR; j++) {
+        const b = h('i', '', R), x = 0.06 + 0.88 * rnd(j * 7.3 + 1), bw = W * (0.035 + 0.07 * rnd(j * 3.1 + 2));
+        b.style.left = (x * W - bw / 2).toFixed(0) + 'px'; b.style.width = bw.toFixed(0) + 'px';
+        beams.push({ el: b, base: (0.5 - x) * 34 + (rnd(j * 2.7) - 0.5) * 6, ph: rnd(j * 5.1) * 6, a: 0.07 + 0.11 * rnd(j * 9 + 4) });
+      }
+    }
+    const nM = o.motes === false ? 0 : o.motes != null && o.motes !== true ? +o.motes : +(P.motes || 0);
+    for (let j = 0; j < nM; j++) {
+      const m = h('i', 'w-mote', w), sz = 2 + rnd(j * 4.7 + 3) * 4.5;
+      m.style.width = m.style.height = sz.toFixed(1) + 'px'; m.style.opacity = (0.18 + 0.5 * rnd(j * 6.1)).toFixed(2);
+      if (sz > 5) m.style.filter = 'blur(1.5px)';
+      motes.push({ el: m, x0: rnd(j * 1.9 + 7), y0: rnd(j * 8.3 + 1), sp: (8 + 26 * rnd(j * 2.2 + 5)) * (P.fall || 1), wa: 6 + 22 * rnd(j * 3.9), wf: 0.2 + 0.5 * rnd(j * 5.5), ph: rnd(j) * 6 });
+    }
+    for (let j = 0; j < (+P.stars || 0); j++) {
+      const st = h('i', 'w-star', w), sz = 1.2 + rnd(j * 3.3 + 9) * 2.8;
+      st.style.width = st.style.height = sz.toFixed(1) + 'px';
+      st.style.transform = `translate(${(rnd(j * 1.7 + 2) * W).toFixed(0)}px,${(rnd(j * 5.9 + 4) * H * 0.9).toFixed(0)}px)`;
+      stars.push({ el: st, a: 0.35 + 0.6 * rnd(j * 2.1), f: 0.8 + 2.5 * rnd(j * 7.7), ph: rnd(j * 4.4) * 6 });
+    }
+    const vig = h('div', 'w-vig', w);
+    vig.style.background = `radial-gradient(ellipse 75% 70% at 50% 45%,transparent 40%,rgba(0,0,0,${(+P.vig || 0.5).toFixed(2)}) 100%)`;
+    s._ticks.push(t => {
+      for (const b of beams) { b.el.style.transform = `rotate(${(b.base + Math.sin(t * 0.33 + b.ph) * 2.4).toFixed(2)}deg)`; b.el.style.opacity = (b.a * (0.7 + 0.3 * Math.sin(t * 0.55 + b.ph * 2))).toFixed(3); }
+      for (const m of motes) {
+        const span = H + 40, y = (((m.y0 * span + t * m.sp) % span) + span) % span - 20;
+        m.el.style.transform = `translate(${(m.x0 * W + Math.sin(t * m.wf + m.ph) * m.wa).toFixed(1)}px,${y.toFixed(1)}px)`;
+      }
+      for (const st of stars) st.el.style.opacity = (st.a * (0.65 + 0.35 * Math.sin(t * st.f + st.ph))).toFixed(2);
+    });
+  }
+
+  // actors: cut-out pictures or drawings that live in the world. They glide, swim, cross the frame and face the way they move.
+  // "m": real length in metres → true-to-scale sizes in the scene (the largest one fills ~60–80 % of the width).
+  function actorPx(a) { return a.m != null && S._pxm ? +a.m * S._pxm : PX(a.w, W, WIDE ? 520 : 600); }
+  function actor(a, sc, idx) {
+    const id = a.id || 'actor' + idx;
+    const wpx = actorPx(a);
+    const el = h('div', 'actor', sc); el.style.width = wpx.toFixed(0) + 'px';
+    if (a.z != null) el.style.zIndex = a.z;
+    const inner = h('div', 'actor-in', el, a.svg || (a.video ? `<video src="${a.video}" muted playsinline preload="auto"></video>` : a.image ? `<img src="${a.image}" alt="">` : (a.html || '')));
+    if (a.video) S._videos.push({ el: inner.querySelector('video'), at: T(a.at, 0), rate: a.rate || 1, from: a.from_s || 0, loop: a.loop !== false });
+    const f = [];
+    if (a.silhouette) f.push('brightness(0)');
+    if (a.far) { const z = clamp(+a.far, 0, 1); f.push(`blur(${(z * 4).toFixed(1)}px)`, `brightness(${(1 - z * 0.45).toFixed(2)})`, `saturate(${(1 - z * 0.6).toFixed(2)})`); }
+    if (a.blur) f.push(`blur(${+a.blur}px)`);
+    if (a.glow) f.push(`drop-shadow(0 0 ${a.glow_r || 26}px ${a.glow === true ? 'rgba(160,230,255,.6)' : a.glow})`);
+    else if (!a.silhouette && a.shadow !== false) f.push('drop-shadow(0 22px 26px rgba(0,0,0,.35))');
+    inner.style.filter = f.join(' ');
+    inner.style.opacity = a.opacity != null ? a.opacity : a.silhouette ? (typeof a.silhouette === 'number' ? a.silhouette : 0.88) : 1;
+    // keyframes: start where it is (or off-screen with "from"), then each path step glides to its spot from its cue
+    const x0 = PX(a.x, W, W / 2), y0 = PX(a.y, H, H * 0.5), t0 = T(a.at, 0);
+    const off = side => ({ left: [-wpx * 0.75, null], right: [W + wpx * 0.75, null], top: [null, -wpx * 0.6], bottom: [null, H + wpx * 0.6] }[side]);
+    let start = [x0, y0]; const segs = [];
+    if (a.from && off(a.from)) { const o = off(a.from); start = [o[0] ?? x0, o[1] ?? y0]; segs.push({ t: t0, d: +a.dur || 2.6, to: [x0, y0], ease: E.out }); }
+    for (const p of [].concat(a.path || [])) {
+      if (!p || typeof p !== 'object') continue;
+      const prev = segs.length ? segs[segs.length - 1].to : start;
+      segs.push({ t: T(p.at, 0.5), d: p.dur != null ? +p.dur : 1.8, to: [PX(p.x, W, prev[0]), PX(p.y, H, prev[1])], ease: p.ease === 'linear' ? (q => q) : E.io });
+    }
+    if (a.exit && off(a.exit)) {
+      const prev = segs.length ? segs[segs.length - 1].to : start, o = off(a.exit);
+      segs.push({ t: T(a.exit_at, 'end-1.8'), d: +a.exit_dur || 1.8, to: [o[0] ?? prev[0], o[1] ?? prev[1]], ease: E.inq });
+    }
+    segs.sort((p, q) => p.t - q.t);
+    const cruise = a.drift != null ? +a.drift : (segs.length ? 0 : 9);       // px/s in the facing direction: nothing stands dead still
+    const base = t => {
+      let cur = start;
+      for (const g of segs) {
+        if (t <= g.t) break;
+        const q = clamp((t - g.t) / g.d, 0, 1), e = g.ease(q);
+        cur = [cur[0] + (g.to[0] - cur[0]) * e, cur[1] + (g.to[1] - cur[1]) * e];
+        if (q < 1) break;
+      }
+      return cur;
+    };
+    const artLeft = a.faces === 'left';
+    let face = a.flip != null ? (a.flip ? -1 : 1) * (artLeft ? -1 : 1) : (a.from === 'right' ? -1 : 1);
+    const dirOf = () => (a.flip != null ? (artLeft ? -1 : 1) * (a.flip ? -1 : 1) : face);
+    const pos = t => { const p = base(t), d = dirOf(); return [p[0] + cruise * d * Math.max(0, t - S0), p[1]]; };
+    const S0 = S.start, ph = rnd(idx * 3.7 + 1) * 6, move = a.move || 'swim';
+    if (!S._actors) S._actors = {};
+    S._actors[id] = { pos, w: wpx, el };
+    A(el, 'show', t0, a.from ? 0 : (a.fade != null ? +a.fade : (a.at == null ? 0 : 0.5)));
+    if (a.until != null) A(el, 'out', T(a.until), 0.4);
+    if (a.sfx) cue(a.sfx, t0, 0.35);
+    S._ticks.push(t => {
+      const p = pos(t), q = base(t + 0.06), r = base(t - 0.06), vx = q[0] - r[0], vy = q[1] - r[1];
+      if (a.flip == null && Math.abs(vx) > 0.6) face = vx > 0 ? 1 : -1;
+      const d = dirOf(), mirror = (artLeft ? -d : d) < 0;
+      const tilt = Math.abs(vx) + Math.abs(vy) > 0.6 ? clamp(Math.atan2(vy, Math.abs(vx)) * 180 / Math.PI * 0.55, -24, 24) * d : 0;
+      let bob = 0, rot = 0, sk = 0;
+      if (move === 'swim') { bob = Math.sin(t * 1.35 + ph) * 7; rot = Math.sin(t * 1.05 + ph) * 1.8; sk = Math.sin(t * 2.3 + ph) * 1.3; }
+      else if (move === 'hover') { bob = Math.sin(t * 1.5 + ph) * 9; }
+      else if (move === 'sway') { rot = Math.sin(t * 0.9 + ph) * 3; }
+      el.style.left = p[0].toFixed(1) + 'px'; el.style.top = p[1].toFixed(1) + 'px';
+      inner.style.transform = `translateY(${bob.toFixed(1)}px) rotate(${(rot + tilt).toFixed(2)}deg) scaleX(${mirror ? -1 : 1}) skewY(${sk.toFixed(2)}deg)`;
+    });
+  }
+  // an overlay with "on": "<actor id>" rides along with that actor ("dx"/"dy" offset it)
+  // "above": sit just over the actor's top edge; "keep": stay fully inside the frame (labels), even while the actor swims in
+  function follow(o, el, dx, dy, opt) {
+    const ac = o.on && S._actors && S._actors[o.on];
+    if (!ac) return false;
+    const P_ = opt || {}, ox = PX(o.dx, W, dx || 0);
+    S._ticks.push(t => {
+      const p = ac.pos(t);
+      let x_ = p[0] + ox, y_ = p[1] + (o.dy != null ? PX(o.dy, H, 0) : P_.above ? -(ac.el.offsetHeight / 2 + 34) : (dy || 0));
+      if (P_.keep) { const w = el.offsetWidth, hh = el.offsetHeight, m = 24; x_ = clamp(x_, w / 2 + m, W - w / 2 - m); y_ = clamp(y_, hh / 2 + m, H - hh / 2 - m); }
+      el.style.left = x_.toFixed(1) + 'px'; el.style.top = y_.toFixed(1) + 'px';
+      const ao = parseFloat(ac.el.style.opacity);                       // gone with its actor
+      if (!isNaN(ao) && ao < 1) el.style.opacity = Math.min(isNaN(parseFloat(el.style.opacity)) ? 1 : parseFloat(el.style.opacity), ao);
+    });
+    return true;
+  }
+  function onSize(o) { const ac = o.on && S._actors && S._actors[o.on]; return ac ? ac.w : 0; }
+
   scenes.forEach((s, i) => {
-    S = s; s._anims = []; s._conts = []; s._layout = []; s._pencils = []; s._shk = { x: 0, y: 0 }; s._boil = []; s._videos = [];
+    S = s; s._anims = []; s._conts = []; s._layout = []; s._pencils = []; s._shk = { x: 0, y: 0 }; s._boil = []; s._videos = []; s._ticks = []; s._actors = {};
     const look = s.look || D.look;
     const sc = h('div', 'scene theme-' + s.theme + (look && look !== 'case-file' ? ' look-' + look : ''), stage);
     s._el = sc;
     const shaker = h('div', 'shaker', sc); s._shaker = shaker;
     const bg = h('div', 'bg', shaker); s._bg = bg;
+    s._world = worldOf(s);
+    if (s._world) { sc.classList.add('has-world'); buildWorld(s._world, bg, s); }
     // transition into this scene
     const prev = scenes[i - 1];
     let tr = s.transition || D.transition || 'auto';
@@ -1135,7 +1442,7 @@
     }
     // film life on dark scenes: dust specks, a scratch, light flicker
     s._specks = [];
-    if (s.theme === 'dark' && D.film_fx !== false && s.film_fx !== false) {
+    if (s.theme === 'dark' && D.film_fx !== false && s.film_fx !== false && !s._world) {
       for (let k = 0; k < 22; k++) { const d = h('i', 'speck', sc); const sz = 2 + rnd(i * 50 + k) * 4; d.style.width = d.style.height = sz + 'px'; s._specks.push({ el: d, a: rnd(i * 91 + k), b: rnd(i * 37 + k * 3), c: rnd(i * 13 + k * 7) }); }
       s._scratch = h('i', 'scratch', sc);
     }
@@ -1143,22 +1450,29 @@
     (s.sfx || []).forEach(c => cue(c, T(c.at, 0), 0.5));
     if (s.ambience) cue(Object.assign({ loop: true, dur: s.dur, vol: 0.22 }, typeof s.ambience === 'string' ? { type: s.ambience } : s.ambience), s.start, 0.22);
     if (s.bg_ai && s.bg_image && (s.ai_label != null ? s.ai_label : D.ai_label)) { const al = s.ai_label != null ? s.ai_label : D.ai_label; if (!s._aiMark) s._aiMark = h('div', 'ai-label', shaker, esc(al === true ? 'AI illustration' : al)); }
-    if (s.theme === 'photo' && s.bg_image) {
+    if (s.theme === 'photo' && s.bg_video) {   // a full-frame clip (an ink story scene): seeked to the exact frame like moving art
+      const v = h('video', 'photo bgclip', bg); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = s.bg_video;
+      S._videos.push({ el: v, at: s.start, rate: 1, from: 0, loop: false });
+      if (s.photo_shade !== false) h('div', 'photo-shade', bg);
+    } else if (s.theme === 'photo' && s.bg_image) {
       const im = h('img', 'photo', bg); im.src = s.bg_image;
       C(im, s.bg_motion || 'kenburns', { amt: 0.09 });
-      h('div', 'photo-shade', bg);
+      if (s.photo_shade !== false) h('div', 'photo-shade', bg);
     }
-    if (s.theme !== 'photo') {
+    if (s.theme !== 'photo' && !s._world) {
       const holes = h('div', 'holes', bg);
       [0.17, 0.33, 0.49, 0.65, 0.81].forEach(f => { const d = h('i', '', holes); d.style.top = (f * H) + 'px'; });
       if (s.theme === 'dark') h('div', 'sprocket', bg);
     }
-    if (s.chrome !== false && s.theme !== 'photo') {
+    if (s.chrome !== false && s.theme !== 'photo' && !s._world) {
       const m = h('div', 'meta', shaker);
       h('span', '', m, esc(s.section || ''));
       h('span', '', m, s.fig ? 'FIG. ' + s.fig : '');
       h('div', 'brand', shaker, esc(D.brand.name || ''));
     }
+    { const ms = (s.actors || []).map(a => +(a && a.m)).filter(m => m > 0);   // true scale: px per metre for actors and rulers with "m"
+      s._pxm = +s.scale || +(s._world && s._world.scale) || (ms.length ? (WIDE ? W * 0.58 : W * 0.8) / Math.max(...ms) : 0); }
+    (s.actors || []).forEach((a, k) => { if (a && typeof a === 'object') actor(a, shaker, k); });
     headline(s, shaker);
     const v = s.visual || { type: 'none' };
     (V[v.type] || V.none)(v, shaker);
@@ -1171,7 +1485,7 @@
     // a chip, tag or caption ends when a later one lands on top of it (measured, so stacks and lists stay);
     // "until" decides it yourself, "keep": true opts out
     {
-      const fam = ['chip', 'tag', 'caption'], ovs = (s.overlays || []).filter(o => fam.includes(o.type) && o._el);
+      const fam = ['chip', 'tag', 'caption', 'pill', 'line'], ovs = (s.overlays || []).filter(o => fam.includes(o.type) && o._el);
       ovs.forEach(o => { o._t = T(o.at, 0); });         // times now: layout steps may run while another scene is current
       if (ovs.length > 1) s._layout.push(() => {
         const box = e => { const r = e.getBoundingClientRect(); return { l: r.left + 4, r: r.right - 4, t: r.top + 4, b: r.bottom - 4 }; };
@@ -1254,6 +1568,7 @@
     for (const a of s._anims) apply(a, ts, s);
     for (const c of s._conts) applyC(c, ts, s);
     for (const p of s._pencils) applyPencil(p, ts);
+    for (const f of s._ticks) f(ts);
     if (sm && s._boil.length) {               // boil: hand-placed pieces shift a hair every 0.2 s
       const st = Math.floor((t - s.start) * 5);
       s._boil.forEach((el, k) => { el.style.translate = `${((rnd(st * 31 + k * 7) - 0.5) * 3).toFixed(2)}px ${((rnd(st * 17 + k * 11) - 0.5) * 3).toFixed(2)}px`; el.style.rotate = `${((rnd(st * 13 + k * 5) - 0.5) * 0.6).toFixed(2)}deg`; });

@@ -694,6 +694,67 @@ t('3D clips: "three" art renders once on the GPU, moves, is cached, falls back t
   const gpu = (first.match(/3d: nerve .* · (.+)$/m) || ['', 'unknown'])[1];
   return `clip moves (Δ ${(d / a.length).toFixed(1)}), cached, fallback works · ${gpu.slice(0, 40)}`;
 });
+const IG0 = await import('./imagegen.mjs');
+t('ink stories: picture → layers → 3D shots on their cues, ink style picked, SDXL first', () => {
+  const IGs = JSON.parse(spawnSync(process.execPath, ['-e', `import('./scripts/imagegen.mjs').then(m => { const a = m.collect({ scenes: [{ id: 's', ink: [{ image_prompt: 'a cowboy' }, { image_key: 'k', image_prompt: 'a horse' }, { image_key: 'k' }] }] }); const b = m.collect({ format: { width: 1920, height: 1080 }, scenes: [{ id: 's', ink: [{ image_prompt: 'a cowboy' }] }] }); console.log(JSON.stringify({ a: a.map(x => [x.spec.image_style, !!x.ink]), b: b[0].spec.image_style, pref: m.STYLES.ink.prefer })); })`], { encoding: 'utf8', cwd: ROOT }).stdout);
+  if (JSON.stringify(IGs.a) !== '[["ink",true],["ink",true],["ink",true]]' || IGs.b !== 'ink-wide' || IGs.pref[0] !== 'sdxl') throw new Error('collect: ' + JSON.stringify(IGs));
+  const probe = spawnSync(process.execPath, [path.join(HERE, 'three-render.mjs'), '@three/nerve', path.join(tmpProj, 'probe-ink.png'), '--w', '64', '--h', '64'], { encoding: 'utf8', cwd: ROOT });
+  if (probe.status === 2) return 'collect ok; render skipped: three.js not installed';
+  const py = IG0.sdxlPaths({}).python;
+  if (spawnSync(py, ['-c', 'import cv2, numpy'], { encoding: 'utf8' }).status !== 0) return 'collect ok; render skipped: no Python with OpenCV (the GPU venv)';
+  const proj = path.join(tmpProj, 'ink'); fs.mkdirSync(path.join(proj, 'art'), { recursive: true });
+  sh('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=540x960', '-frames:v', '1', path.join(proj, 'art', 'f.png')]);
+  fs.writeFileSync(path.join(proj, 'reel.json'), JSON.stringify({ title: 'ink', format: { width: 360, height: 640 }, scenes: [{ id: 'story', duration: 3,
+    ink: [{ image: 'art/f.png', move: 'push', nochar: true }, { image: 'art/f.png', move: 'facein', at: 1.5, nochar: true, aim_at: [0.3, 0.3], flash: [0.1] }] }] }));
+  const run = () => { const r = spawnSync(process.execPath, [path.join(HERE, 'render.mjs'), proj, '--at', '0.5,1.45,2.6', '--offline'], { encoding: 'utf8', cwd: ROOT, maxBuffer: 64 << 20 }); const a = (r.stdout || '') + (r.stderr || ''); if (r.status !== 0 || /\[page error\]/.test(a)) throw new Error('render failed: ' + a.slice(-500)); return a; };
+  const first = run();
+  if (!/ink: story · 2 shots \(push facein\) · 3\.\d+s → art\/ink\/story-\w+\.mp4/.test(first)) throw new Error('scene not filmed:\n' + first.slice(-600));
+  if (!fs.existsSync(path.join(proj, 'art', 'ink', 'layers')) || /ink: story ·/.test(run())) throw new Error('layers missing, or the scene was filmed again instead of reused');
+  const px = f => spawnSync('ffmpeg', ['-v', 'error', '-i', path.join(proj, 'build', 'stills', f), '-vf', 'scale=36:64', '-f', 'rawvideo', '-pix_fmt', 'gray', '-'], { maxBuffer: 1 << 20 }).stdout;
+  const [a, b, c] = ['at-0.5s.png', 'at-1.45s.png', 'at-2.6s.png'].map(px), diff = (x, y) => { let d = 0; for (let i = 0; i < x.length; i++) d += Math.abs(x[i] - y[i]); return d / x.length; };
+  if (!(diff(b, c) > 3 * Math.max(0.5, diff(a, b)))) throw new Error(`no cut at 1.5 s (Δ before ${diff(a, b).toFixed(1)}, across ${diff(b, c).toFixed(1)})`);
+  return `2 shots, cut at 1.5 s (Δ ${diff(b, c).toFixed(0)}), layers + clip cached`;
+});
+t('world look: drawn backdrop, actors glide in at true scale, labels, pacing counts in-scene changes, one-subject cut-outs', () => {
+  const IGw = JSON.parse(spawnSync(process.execPath, ['-e', `import('./scripts/imagegen.mjs').then(m => { const a = m.collect({ scenes: [{ id: 's', actors: [{ image_prompt: 'a whale' }] }] }); console.log(JSON.stringify({ st: a.map(x => x.spec.image_style), single: !!m.STYLES.flat.single, pref: m.STYLES.flat.prefer })); })`], { encoding: 'utf8', cwd: ROOT }).stdout || '{}');
+  if (JSON.stringify(IGw.st) !== '["flat"]' || !IGw.single || IGw.pref[0] !== 'sdxl') throw new Error('actor art style: ' + JSON.stringify(IGw));
+  // keepMain: two copies of a subject → the bigger one stays
+  const two = path.join(tmpProj, 'two.png');
+  { const px = Buffer.alloc(200 * 100 * 4); const box = (x0, w) => { for (let y = 30; y < 70; y++) for (let x = x0; x < x0 + w; x++) px.set([208, 32, 32, 255], (y * 200 + x) * 4); }; box(10, 70); box(120, 50);
+    sh('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', '200x100', '-i', '-', '-frames:v', '1', two], { input: px }); }
+  const km = spawnSync(process.execPath, ['-e', `import('./scripts/imagegen.mjs').then(m => console.log(m.keepMain(process.argv[1])))`, two], { encoding: 'utf8', cwd: ROOT });
+  if (+km.stdout.trim() !== 2000) throw new Error('keepMain removed ' + km.stdout.trim() + ' px (expected the 50x40 copy = 2000) ' + km.stderr);
+  const proj = path.join(tmpProj, 'world'); fs.mkdirSync(path.join(proj, 'art'), { recursive: true });
+  fs.writeFileSync(path.join(proj, 'art', 'bar.svg'), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 100"><rect width="400" height="100" fill="#D02020"/></svg>');
+  fs.writeFileSync(path.join(proj, 'art', 'dot.svg'), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="#20D020"/></svg>');
+  fs.writeFileSync(path.join(proj, 'reel.json'), JSON.stringify({ title: 'world', format: { width: 640, height: 360 }, world: { preset: 'deep', scale: 60 },
+    scenes: [
+      { id: 'a', duration: 5, camera: 'none', actors: [{ id: 'big', svg_file: 'art/bar.svg', m: 4, from: 'left', x: '50%', y: '50%', at: 0.5, dur: 1.5, move: 'still', shadow: false },
+                                     { id: 'small', svg_file: 'art/dot.svg', m: 0.5, x: '85%', y: '25%', move: 'still', shadow: false, drift: 0 }],
+        overlays: [{ type: 'pill', text: 'Ice: safe', mark: 'check', at: 1.2 }, { type: 'rings', on: 'big', at: 2.5, sfx: false }, { type: 'line', text: 'Older than you think', at: 3.2 },
+                   { type: 'facts', items: [{ text: 'one', at: 3.8 }, { text: 'two', at: 4.3 }], x: 20, y: 80 }] },
+      { id: 'b', duration: 3, world: 'void', overlays: [{ type: 'meter', value: 392, max: 500, unit: 'yrs', at: 0.3 }, { type: 'reticle', x: 320, y: 120, at: 0.5 }] }] }));
+  const r = spawnSync(process.execPath, [path.join(HERE, 'render.mjs'), proj, '--at', '0.3,2.2,6.5', '--offline'], { encoding: 'utf8', cwd: ROOT, maxBuffer: 64 << 20 });
+  if (r.status !== 0 || /\[page error\]/.test(r.stdout + r.stderr)) throw new Error('render failed: ' + (r.stderr || r.stdout).slice(-600));
+  const st = f => path.join(proj, 'build', 'stills', f);
+  const rgb = (f, x, y) => [...spawnSync('ffmpeg', ['-v', 'error', '-i', st(f), '-vf', `crop=1:1:${x}:${y},format=rgb24`, '-f', 'rawvideo', '-'], { maxBuffer: 1 << 16 }).stdout];
+  const red = p => p[0] > 150 && p[1] < 90 && p[2] < 90;
+  const top = rgb('at-0.3s.png', 320, 4);
+  if (!(top[2] > top[0] + 20)) throw new Error('no ocean backdrop at the top: ' + top);
+  if (red(rgb('at-0.3s.png', 320, 180))) throw new Error('actor already in place before its cue');
+  if (!red(rgb('at-2.2s.png', 320, 180))) throw new Error('actor did not glide to the middle: ' + rgb('at-2.2s.png', 320, 180));
+  // true scale: 4 m at 60 px/m = 240 px wide → edges at x 200 and 440
+  if (!red(rgb('at-2.2s.png', 432, 180)) || red(rgb('at-2.2s.png', 452, 180))) throw new Error('actor not 240 px wide (4 m × 60 px/m)');
+  const sm = rgb('at-2.2s.png', 544, 90);
+  if (!(sm[1] > 150 && sm[0] < 90)) throw new Error('small actor (0.5 m = 30 px) missing at 85%/25%: ' + sm);
+  const vd = rgb('at-6.5s.png', 320, 4);
+  if (!(Math.abs(vd[0] - vd[2]) < 16 && vd[0] < 60)) throw new Error('void world not used in scene b: ' + vd);
+  const s2 = spawnSync(process.execPath, [path.join(HERE, 'render.mjs'), proj, '--stills', '--offline'], { encoding: 'utf8', cwd: ROOT, maxBuffer: 64 << 20 });
+  const out = s2.stdout + s2.stderr;
+  if (/longer than \d+s on one visual[\s\S]*- a:/.test(out)) throw new Error('world scene with 5 in-scene changes flagged as one long visual');
+  if (/drawing warning/.test(out) && /bar\.svg: flat clip-art/.test(out)) throw new Error('flat world actor flagged as flat clip-art');
+  return 'backdrop, glide-in on cue, 4 m = 240 px, void preset, labels render, pacing counts changes, flat actors not flagged, keepMain';
+});
 const IG = await import('./imagegen.mjs');
 t('local SDXL: GPU only, never the CPU; short prompt + negative', () => {
   const pr = IG.sdxlPrompt({ image_prompt: 'a human heart' }, 'engraving');

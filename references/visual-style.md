@@ -110,7 +110,9 @@ node scripts/art-preview.mjs <project>/art/gen
 
 - **Styles** (`image_style`, or default from settings): `engraving` (default on paper),
   `engraving-dark` (automatic on dark scenes), `diagram`, `photo`, `photo-dark`, `xray` (dark),
-  `cinematic` (photo-scene backgrounds). The style adds the look and background to your prompt, so
+  `cinematic` (photo-scene backgrounds), `ink` / `ink-wide` (full-frame hand-drawn comic frames for ink story
+  scenes; local SDXL first, see ink-stories.md), `flat` (flat vector side-view cut-outs for world-look actors; local
+  SDXL first; only the main subject is kept when the generator draws two or three copies). The style adds the look and background to your prompt, so
   `image_prompt` should only describe **the subject**: what it is, its view or pose, and a key detail.
 - **Backgrounds vanish automatically**: light styles get their background cut out to a transparent
   PNG (and blend with `multiply`), and dark styles sit on pure black (and blend with `screen`).

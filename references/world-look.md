@@ -1,0 +1,127 @@
+# World look: a living picture, not a slide
+
+The case-file look puts a headline box on every scene and a small picture beside it. Viewers read it as slides: text
+first, the picture as decoration, the same layout scene after scene. The explainers that hold millions of viewers on
+long YouTube videos work the other way round. **The picture is the frame**: one world (the deep sea, space, a night
+sky) that the whole video lives in, with the characters of the story moving through it at their real sizes. Text is
+small and rare: a label, a fact, one underlined line at the turn. Something on screen changes every 2–3 s without a
+cut: an animal arrives, a ring pulses, a label lands, the light closes in.
+
+The world look does that in code. No stock footage and nothing to download: the backdrop is drawn by the renderer, and
+the actors are flat cut-outs (local SDXL on the GPU, or SVG you draw).
+
+Use it for: animals and nature, space, oceans, "what would happen if", size and scale stories, any topic where the
+*things* are more interesting than the words. Keep case file for lists, myths, body explainers with diagrams.
+
+## Turn it on
+
+```json
+"world": { "preset": "deep", "scale": 210 },
+"subtitles": { "burn": true, "style": "clean", "max_words": 6 }
+```
+
+`world` at the top of reel.json applies to every scene; a scene can change it (`"world": "void"`,
+`"world": { "preset": "deep", "depth": 0.6 }`) or drop it (`"world": false`, e.g. for an end card). World scenes are
+dark-theme scenes with no notebook chrome, no film dust and no headline box. A headline, if you give one, is drawn as a
+white-and-red poster line with no box.
+
+| preset | what it draws |
+|---|---|
+| `deep` | open ocean: teal-to-black water, light rays from the surface, drifting particles |
+| `shallow` | near the surface: brighter water, a bright surface band, more rays |
+| `abyss` | almost black water, a few particles, heavy vignette |
+| `space` | deep navy, twinkling stars |
+| `night` | night sky with stars and a moon glow |
+| `dusk` | orange-to-violet sky, floating dust, low sun glow |
+| `desert` | hot sand-coloured sky with dust |
+| `void` | dark charcoal studio for comparisons, lists and line-ups |
+
+Keys: `depth` 0–1 (darker and fewer rays the deeper the story goes: raise it scene by scene for a descent),
+`rays` (number or false), `motes` (number or false), `colors` ([top, middle, bottom]), `scale` (px per metre, see
+below). The world uses the same seeds in every scene, so particles and rays carry on across hard cuts.
+
+## Actors
+
+```json
+"actors": [
+  { "id": "diver", "svg_file": "art/diver.svg", "m": 1.8, "x": "50%", "y": "34%" },
+  { "id": "shark", "image_key": "shark", "image_prompt": "one Greenland shark seen from the side, …", "faces": "left",
+    "m": 5, "from": "left", "x": "38%", "y": "70%", "at": "word:something", "dur": 4, "silhouette": 0.8, "far": 0.3 }
+]
+```
+
+| key | meaning |
+|---|---|
+| `svg_file` / `svg` / `image` / `image_prompt` | the picture. `image_prompt` uses the `flat` style (flat side-view cut-out, SDXL first, one subject kept); `image_key` reuses it in later scenes |
+| `m` | real length in metres. Every actor with `m` is drawn to one scale, so a 1.8 m diver next to a 16 m whale looks as small as it really is. The scale is the world's `scale` (px per metre; set it once at reel level so sizes match across scenes) or, without one, the largest actor fills ~60 % of a 16:9 frame (80 % of 9:16) |
+| `w` | width in px instead of `m` |
+| `x`, `y` | where it sits (px or "%") |
+| `from` | `left` / `right` / `top` / `bottom`: glides in from off-screen at `at`, over `dur` s (default 2.6) |
+| `path` | `[{ "at": "word:dives", "x": "50%", "y": "80%", "dur": 2 }, …]`: from each cue it glides to that spot |
+| `exit`, `exit_at` | leaves the frame (`"exit": "right"`) from that cue |
+| `drift` | px/s it cruises in the way it faces (default 9 when it has no path, so nothing stands dead still; 0 stops it) |
+| `move` | `swim` (default: bob, roll, a slight body flex), `hover`, `sway`, `still` |
+| `faces` | `left` if the picture faces left. Actors turn to face the way they move; `flip` forces a mirror |
+| `silhouette` | true or an opacity (0.8): a black shape, for "something is out there" |
+| `far` | 0–1: haze and blur for distance |
+| `glow`, `blur`, `opacity`, `shadow: false`, `z`, `until`, `fade`, `sfx` | extras |
+
+Prefer one or two actors per scene. Re-use the same actor across scenes (same `image_key`, same `m`) so the viewer
+follows a character, not a series of pictures.
+
+**Drawing actors in code.** Simple side-view shapes (a diver, a submarine, a boat, a rocket, a person for scale) are
+often better as SVG than as AI images: SDXL is weak at exact poses. Flat fills are fine here (the drawing check does not
+ask world actors for kit gradients or hatching). Draw it facing right, side view, about 3:1 wide.
+
+## Labels and graphics
+
+All take `at` (a time spec: `"word:…"`), and most take `on: "<actor id>"` to ride along with an actor.
+
+| type | keys | use |
+|---|---|---|
+| `pill` | `text`, `mark`: `check` · `cross` · `?`, `style`: `red` · `light`, `on` | small dark label (bottom-left, or above the actor it is `on`): "ICE: SAFE ✓" |
+| `line` | `text`, `style`: `red`, `size`, `color` | the one big line of a scene, underlined by a red marker stroke: "IT NEVER STOPPED GROWING" |
+| `facts` | `items` (strings or `{text, at, red}`), `gap`, `red_last` | facts stacking one by one; the last one lands red |
+| `checklist` | `items` (`{text, at, mark: "cross"}`) | ticks (or red crosses) drawn in |
+| `rings` | `on` or `x`,`y`, `r`, `n`, `period`, `dir` (`right`/`left`/`up`/`down` or degrees: arcs instead of circles), `spread`, `color`, `until` | sonar pings, sound, a heartbeat, a signal |
+| `reticle` | `on` or `x`,`y`,`w`,`h`, `text`, `color` | red target brackets closing in, with a small label |
+| `spotlight` | `on` or `x`,`y`, `r`, `dark` (0–1), `until` | everything goes dark except a circle of light |
+| `radar` | `size`, `blips` (`[{x: -1..1, y: -1..1, label, at, red}]`), `speed`, `color` | a sweeping radar screen |
+| `ruler` | `m` (same scale as the actors) or `w`, `text` | a scale bar: "16 m" |
+| `meter` | `value`, `max`, `unit`, `label`, `marks` (`[{v, label}]`), `color` | a level that fills and counts: "392 YRS" against a human lifetime |
+
+The old overlays (`stamp`, `arrow`, `counter`, `callout`, `flash`) work on world scenes too; keep them rare.
+
+## Pacing in this look
+
+A world scene does not need a cut to change: each label, list item, ring or actor move counts as a new visual in the
+pacing check. Aim for something new every 2–3 s: open on the picture, then let the narration call the changes with
+`"at": "word:…"`. Long lines are fine as one scene if 3–4 things happen inside them. Hard cuts between scenes (the
+default here) keep the energy; the world carrying on across the cut keeps it calm.
+
+## The story shape that goes with it
+
+The look only works with a script that thinks in pictures. The pattern of the strongest long explainers:
+
+1. **Put the viewer in the scene** (second person, present tense): where they are, what they can see. 5–8 s, with the
+   picture doing the work.
+2. **State the rule, then break it.** "Nothing down here is fast." Then something arrives that should not be there.
+   The broken rule is the hook; the rest of the video explains it.
+3. **What most people think**: name the usual answer, grant what is true in it, then "but". Viewers trust a narrator
+   who concedes a point.
+4. **An escalating triple**: three facts, each bigger than the last, the third one the shock. Show them as a `facts`
+   stack with the last one red.
+5. **One-word beats**: ask the obvious question, answer in one word on its own line ("Cold." "Slow."), then explain.
+6. **Human-scale comparisons** for every number: a bus, an elephant, your hand, a swimming pool, a walking pace. Draw
+   them (`ruler`, `meter`, actors at true scale).
+7. **One small joke per minute** from everyday life (a late bus, a parking ticket). It resets attention.
+8. **End where you started**: back to the opening picture, now understood, with one new unsettling line.
+
+Each beat gets one picture idea: who is on screen, where they move, which one label lands, and on which word.
+
+## Thumbnail
+
+The cover of a world video uses the same world: `"cover": { "scene": "s2", "text": ["OLDER THAN", "YOUR COUNTRY"],
+"overlays": [ { "type": "arrow", "x1": 1180, "y1": 420, "x2": 960, "y2": 640 } ] }`. Actors hold still where they end
+up in that scene; the headline is a white line over a red line with no box; extra overlays (an arrow to the tiny
+diver, a red ring) are added on top. Two to four words, the subject large, something small for scale.

@@ -120,7 +120,7 @@ const WPS = reel.voice?.words_per_sec || 2.7;
 const scenes = reel.scenes.map((s0, i) => {
   const s = JSON.parse(JSON.stringify(s0));
   s.id = s.id || 's' + (i + 1);
-  s.theme = s.theme || 'paper';
+  s.theme = s.theme || (Array.isArray(s.ink) && s.ink.length ? 'photo' : (s.world || reel.world) && s.world !== false && s.world !== 'none' ? 'dark' : 'paper');
   const vo = timings.scenes[s.id];
   const words = String(s.vo || '').trim().split(/\s+/).filter(Boolean).length;
   const voDur = vo ? vo.duration : (s.vo ? words / WPS : 0);
@@ -211,6 +211,7 @@ function subtitleChunks() {
 // ---------- resolve assets (svg_file -> inline svg with scoped ids, image paths -> file urls) ----------
 let svgN = 0;
 const ART_FILES = new Map();     // drawings used by the reel → checked by --stills (flat, text inside, cut off)
+const FLAT_OK = new Set();       // world actors are meant to be flat shapes: not flagged as flat clip-art
 function scopeSvg(svg) {
   const k = ++svgN;
   svg = svg.replace(/<\?xml[^>]*>/, '').replace(/<!DOCTYPE[^>]*>/i, '');
@@ -240,7 +241,7 @@ function resolveAssets(o) {
       if (!fs.existsSync(p)) { console.error('Missing svg_file: ' + p); process.exit(1); }
       const raw = fs.readFileSync(p, 'utf8'); ART_FILES.set(String(o[k]), raw);
       o.svg = scopeSvg(raw); o._src = String(o[k]); delete o.svg_file;
-    } else if ((k === 'image' || k === 'bg_image' || k === 'video') && typeof o[k] === 'string' && !/^(https?|data|file):/.test(o[k])) {
+    } else if ((k === 'image' || k === 'bg_image' || k === 'bg_video' || k === 'video') && typeof o[k] === 'string' && !/^(https?|data|file):/.test(o[k])) {
       const p = String(o[k]).startsWith('@lib/') ? path.join(LIB, o[k].slice(5)) : path.resolve(proj, o[k]);
       if (!fs.existsSync(p)) { console.error('Missing image: ' + p); process.exit(1); }
       o[k] = pathToFileURL(p).href;
@@ -252,7 +253,7 @@ function resolveAssets(o) {
 let AI_MISSING = [];
 { // AI illustrations (image_prompt / bg_prompt) → generated files; svg_file stays as fallback
   const { resolveGenerated } = await import('./imagegen.mjs');
-  AI_MISSING = resolveGenerated(scenes, proj, SETTINGS.images || {}, reel.characters || null);
+  AI_MISSING = resolveGenerated(scenes, proj, SETTINGS.images || {}, reel.characters || null, reel.format || null);
   const { resolvePhotos } = await import('./photos.mjs');
   const { resolveClips } = await import('./inbox.mjs');
   AI_MISSING.push(...resolvePhotos(scenes, proj), ...resolveClips(scenes, proj));
@@ -284,7 +285,7 @@ const SFX_ALIAS = { tick: 'clock', ticking: 'clock', clock_tick: 'clock', bell: 
     if (!warned.has(msg)) { warned.add(msg); console.warn(msg); }
   };
   check('reel', 'look', reel.look); check('animation', 'look', ANIM.look); check('animation', 'transition', ANIM.transition); check('animation', 'camera', ANIM.camera);
-  if (SUBS.burn && !['word', 'karaoke', 'pop', 'box', 'tape', 'line'].includes(SUBS.style)) console.warn(`! subtitles: unknown style "${SUBS.style}" (valid: word, karaoke, pop, box, tape, line)`);
+  if (SUBS.burn && !['word', 'karaoke', 'pop', 'box', 'tape', 'line', 'ink', 'clean'].includes(SUBS.style)) console.warn(`! subtitles: unknown style "${SUBS.style}" (valid: word, karaoke, pop, box, tape, line, ink, clean)`);
   if (reel.audio?.music_mood) import('./library.mjs').then(({ MOODS }) => { if (!MOODS[reel.audio.music_mood] && reel.audio.music_mood !== 'none') console.warn(`! audio: unknown music_mood "${reel.audio.music_mood}" (valid: ${Object.keys(MOODS).join(', ')})`); });
   const walk = (o, where) => {
     if (Array.isArray(o)) return o.forEach(x => walk(x, where));
@@ -366,6 +367,87 @@ for (const s of scenes) for (const v of [s.visual, ...(s.beats || []).map(b => b
     o.video = rel; if (o.loop == null) o.loop = false;
   }
 }
+// ink story scenes: "ink": [{ "image_prompt" | "image", "move": "push", "at": "word:Kansas", ...extras }] (adapted from
+// inkcast, MIT). Each picture is split once on the GPU by layers.py (cut-out character, painted-in set, depth), then
+// @three/ink films the shots on their spoken words at the scene's length → the scene's full-frame background clip.
+{
+  const inkScenes = scenes.filter(s => Array.isArray(s.ink) && s.ink.length);
+  if (inkScenes.length) {
+    const crypto = await import('node:crypto');
+    const { sdxlPaths } = await import('./imagegen.mjs');
+    const py = (SETTINGS.images || {}).layers_python || sdxlPaths(SETTINGS.images || {}).python;
+    // named camera moves: [from, to, ease]. Dolly z under ~1.5 (the nearest grass smears), orbits under 5 degrees (faces stretch)
+    const MOVES = {
+      push: [{}, { z: 1.2, zoom: 1.05 }, 'inOut'], pushfast: [{}, { z: 1.4, zoom: 1.2 }, 'expo'], pull: [{ z: 1.3, zoom: 1.06 }, {}, 'inOut'],
+      reveal: [{ z: 1.4, zoom: 1.35, aim: 1 }, {}, 'quint'], orbitL: [{ yaw: 3.5 }, { yaw: -3.5, z: .5 }, 'inOut'], orbitR: [{ yaw: -3.5 }, { yaw: 3.5, z: .5 }, 'inOut'],
+      rise: [{ y: -.35, pitch: -1.2, zoom: 1.06 }, { y: .35, pitch: 1.2, zoom: 1.06 }, 'inOut'], drop: [{ y: .35, pitch: 1.2, zoom: 1.06 }, { y: -.35, pitch: -1.2, zoom: 1.06 }, 'inOut'],
+      truckL: [{ x: .7 }, { x: -.7 }, 'linear'], truckR: [{ x: -.7 }, { x: .7 }, 'linear'],
+      face: [{ zoom: 1.45, aim: 1 }, { zoom: 1.75, aim: 1, z: .4 }, 'out'], facein: [{ zoom: 1, aim: 0 }, { zoom: 1.7, aim: 1 }, 'inOut'],
+      low: [{ zoom: 1.1, aim: .9, roll: -1.5 }, { zoom: 1.22, aim: .9, z: .8, roll: 1 }, 'inOut'], tilt: [{ roll: -3, zoom: 1.08 }, { roll: 2, zoom: 1.12, z: .8 }, 'inOut'],
+      hold: [{}, { z: .5 }, 'linear'],
+    };
+    const AUTO = ['push', 'orbitR', 'facein', 'pull', 'truckL', 'low', 'orbitL', 'rise', 'face', 'tilt'];   // no move given: never the same twice in a row
+    const EXTRA = ['shake', 'flash', 'tint', 'tintAmt', 'grade', 'nochar', 'depth', 'castDepth', 'drift', 'sway', 'breath', 'bob', 'who'];
+    const IW = parseInt(reel.format?.width || 1080, 10), IH = parseInt(reel.format?.height || 1920, 10), IFPS = reel.format?.fps || 30;
+    const layered = new Map(), noted = new Set();
+    const layersFor = (img, sh) => {                      // one folder per picture + cut-out options, reused by every shot
+      const abs = path.resolve(proj, img);
+      const lopts = [...(sh.nochar ? ['--no-char'] : []), ...(sh.cutout_model ? ['--model', sh.cutout_model] : [])];
+      const key = crypto.createHash('sha1').update(fs.readFileSync(abs)).update(JSON.stringify(lopts)).digest('hex').slice(0, 10);
+      const dir = path.join(proj, 'art', 'ink', 'layers', key);
+      if (layered.has(dir)) return layered.get(dir);
+      if (!fs.existsSync(path.join(dir, 'layers.json'))) {
+        const r = spawnSync(py, [path.join(HERE, 'layers.py'), abs, dir, ...lopts], { encoding: 'utf8', maxBuffer: 16 << 20 });
+        if (r.status !== 0) { console.warn(`! ink: could not split ${img}: ${String(r.stderr || r.error || '').trim().split(/\r?\n/).pop()}`); layered.set(dir, null); return null; }
+        const info = JSON.parse(fs.readFileSync(path.join(dir, 'layers.json'), 'utf8'));
+        console.log(`ink: ${img} → layers (${info.char ? 'character cut out' : 'no character'}, ${info.faces.length} face(s)${Object.keys(info.providers || {}).length ? ', ' + [...new Set(Object.values(info.providers))].join('/') : ''})`);
+        for (const w of info.warnings || []) console.warn(`! ink: ${img}: ${w}`);
+        if (info.missing?.length && !noted.has('m')) { noted.add('m'); console.warn(`! ink: models not installed (${info.missing.join(', ')}): the pictures move flatter. See references/ink-stories.md → Models.`); }
+      }
+      layered.set(dir, dir); return dir;
+    };
+    for (const s of inkScenes) {
+      const shots = s.ink.filter(sh => sh && (sh.image || sh.img));
+      if (shots.length < s.ink.length) console.warn(`! ${s.id}: ${s.ink.length - shots.length} ink shot(s) have no picture yet (run imagegen.mjs) and are left out`);
+      if (!shots.length) { delete s.ink; continue; }
+      const plan = { grade: s.ink_grade || reel.ink_grade || undefined, shots: [] };
+      let prevMove = null, prevT = -1;
+      shots.forEach((sh, i) => {
+        const dir = layersFor(sh.image || sh.img, sh); if (!dir) return;
+        let at = i === 0 ? 0 : sh.at != null ? atTime(s, sh.at) - s.start : prevT + s.dur / shots.length;
+        at = Math.max(at, prevT + 0.3); prevT = at;
+        let move = sh.move && MOVES[sh.move] ? sh.move : null;
+        if (sh.move && !MOVES[sh.move]) console.warn(`! ${s.id}: unknown ink move "${sh.move}" (${Object.keys(MOVES).join(' ')})`);
+        if (!move) move = AUTO.find((m, k) => m !== prevMove && k >= (i % AUTO.length)) || 'push';
+        prevMove = move;
+        const [a, b, ease] = MOVES[move];
+        const o = { dir: pathToFileURL(dir).href + '/', s: +at.toFixed(3), move, from: { ...a, ...(sh.from || {}) }, to: { ...b, ...(sh.to || {}) }, ease: sh.ease || ease };
+        for (const k of EXTRA) if (sh[k] != null) o[k] = sh[k];
+        if (sh.aim_at) o.at = sh.aim_at;
+        plan.shots.push(o);
+      });
+      if (!plan.shots.length) { delete s.ink; continue; }
+      const dur = +(s.dur + 0.3).toFixed(2);
+      plan.shots.forEach((o, i) => { o.e = i + 1 < plan.shots.length ? plan.shots[i + 1].s : dur; });
+      const tpl = path.join(path.dirname(HERE), 'assets', 'three', 'ink.html');
+      const key = crypto.createHash('sha1').update(fs.readFileSync(tpl, 'utf8') + JSON.stringify([plan, dur, IFPS, IW, IH])
+        + plan.shots.map(o => fs.statSync(new URL(o.dir + 'layers.json')).mtimeMs).join()).digest('hex').slice(0, 10);
+      const rel = `art/ink/${s.id}-${key}.mp4`, abs = path.resolve(proj, rel), planFile = abs.replace(/\.mp4$/, '.plan.json');
+      if (!fs.existsSync(abs)) {
+        fs.mkdirSync(path.dirname(abs), { recursive: true }); fs.writeFileSync(planFile, JSON.stringify(plan, null, 1));
+        const t0 = Date.now();
+        const r = spawnSync(process.execPath, [path.join(HERE, 'three-render.mjs'), tpl, abs, '--video', String(dur), '--fps', String(IFPS), '--w', String(IW), '--h', String(IH),
+          '--set', 'plan=' + pathToFileURL(planFile).href], { encoding: 'utf8', maxBuffer: 16 << 20 });
+        if (r.status !== 0) { console.warn(`! ${s.id}: ink scene not rendered (${String(r.stderr || '').trim().split(/\r?\n/)[0].slice(0, 160)})`); delete s.ink; continue; }
+        const gpuName = (String(r.stdout).match(/· ((?:NVIDIA|Intel|AMD)[^\r\n]*)/) || ['', ''])[1];
+        console.log(`ink: ${s.id} · ${plan.shots.length} shots (${plan.shots.map(o => o.move).join(' ')}) · ${dur}s → ${rel} in ${((Date.now() - t0) / 1000).toFixed(0)}s${gpuName ? ' · ' + gpuName : ''}`);
+      }
+      s.theme = 'photo'; s.bg_video = rel; s.chrome = false; if (s.photo_shade == null) s.photo_shade = false;
+      s._inkShots = plan.shots.map(o => +(s.start + o.s).toFixed(3));
+      delete s.ink;
+    }
+  }
+}
 // an explicit image/clip wins over svg_file; the drawing becomes its fallback (shown if the file is missing or fails)
 (function mediaFirst(o) {
   if (Array.isArray(o)) return o.forEach(mediaFirst);
@@ -376,6 +458,7 @@ for (const s of scenes) for (const v of [s.visual, ...(s.beats || []).map(b => b
   }
   for (const k of Object.keys(o)) if (k !== 'svg') mediaFirst(o[k]);
 })(scenes);
+for (const s of scenes) for (const a of [].concat(s.actors || [])) if (a && a.svg_file) FLAT_OK.add(String(a.svg_file));
 resolveAssets(scenes);
 if (reel.mascot) resolveAssets(reel.mascot);
 
@@ -388,7 +471,7 @@ const TIMELINE = { total: TOTAL, look: reel.look || ANIM.look || 'case-file', ca
     headline: [].concat(x.headline || []).join(' ').slice(0, 60) || undefined, vo: x._beatOf ? undefined : String(x.vo || '').slice(0, 140) || undefined })) };
 fs.writeFileSync(path.join(build, 'timeline.json'), JSON.stringify(TIMELINE, null, 1));
 const data = {
-  size: { w: W, h: H }, layout: reel.layout || null, geo: GEO ? { countries: GEO.countries } : null, mascot: reel.mascot || null, ai_label: reel.ai_label ?? SETTINGS.images?.ai_label ?? false, mouth: MOUTH,
+  size: { w: W, h: H }, layout: reel.layout || null, world: reel.world || null, geo: GEO ? { countries: GEO.countries } : null, mascot: reel.mascot || null, ai_label: reel.ai_label ?? SETTINGS.images?.ai_label ?? false, mouth: MOUTH,
   brand: Object.assign({ name: 'YOUR BRAND', accent: '#C8302A' }, reel.brand || {}),
   scenes, total: TOTAL,
   transition: ANIM.transition || 'auto', camera: ANIM.camera || 'push', film_fx: ANIM.film_fx !== false,
@@ -495,11 +578,17 @@ async function openWorkers(n) {
 // Measurable things that move retention. It can't promise virality; it catches what reliably loses viewers.
 // overlays that pop in mid-shot (a lens, a stamp, a chip…) are a new thing to look at: a cut-in. A shot is only as
 // long as its longest stretch without a beat, a cut or a cut-in.
-const CUT_IN = new Set(['lens', 'stamp', 'chip', 'callout', 'art', 'labfile', 'terminal', 'counter', 'tag']);
-function longestStretch(x, end = x.end) {
+const CUT_IN = new Set(['lens', 'stamp', 'chip', 'callout', 'art', 'labfile', 'terminal', 'counter', 'tag', 'pill', 'line', 'facts', 'checklist', 'rings', 'reticle', 'spotlight', 'radar', 'meter', 'ruler']);
+function changeTimes(x, end = x.end) {          // when something new happens on screen inside one scene (cut-ins, list items, actors moving)
   const lineAt = x.visual?.type === 'notepad' ? (x.visual.lines || []).filter(l => l && typeof l === 'object' && l.at != null).map(l => ({ at: l.at })) : [];
-  const ts = [...(x.overlays || []).filter(o => CUT_IN.has(o.type) && o.at != null), ...lineAt].map(o => atTime(x, o.at))
+  const items = (x.overlays || []).filter(o => ['facts', 'checklist'].includes(o.type)).flatMap(o => [].concat(o.items || []).filter(it => it && typeof it === 'object' && it.at != null));
+  const blips = (x.overlays || []).filter(o => o.type === 'radar').flatMap(o => (o.blips || []).filter(b => b && b.at != null));
+  const acts = (x.actors || []).flatMap(a => [a.at != null ? { at: a.at } : null, ...[].concat(a.path || []).filter(p => p && p.at != null), a.exit_at != null ? { at: a.exit_at } : null]).filter(Boolean);
+  return [...(x.overlays || []).filter(o => CUT_IN.has(o.type) && o.at != null), ...lineAt, ...items, ...blips, ...acts].map(o => atTime(x, o.at))
     .filter(t => t > x.start + 0.5 && t < end - 0.5).sort((a, b) => a - b);
+}
+function longestStretch(x, end = x.end) {
+  const ts = changeTimes(x, end);
   let prev = x.start, m = 0;
   for (const t of [...ts, end]) { m = Math.max(m, t - prev); prev = t; }
   return m;
@@ -519,12 +608,19 @@ function engagementCheck() {
   else if (hookWords) add(hookWords <= 14, 'Short hook line', `${hookWords} words in the first line`, 'cut the first line to a 6–12 word question or surprising claim');
   // 3. headline on screen within 1 s
   const hl = first.headline && (Array.isArray(first.headline) ? first.headline.length : 1);
-  add(!!hl, 'Headline on screen at once', hl ? 'first scene has a headline' : 'first scene has no headline', 'give scene 1 a headline that states the question (works on mute)');
+  const picOpen = !!first._inkShots || ((first.actors || []).length > 0 && (first.overlays || []).some(o => ['pill', 'line', 'facts', 'stamp', 'chip', 'tag', 'big'].includes(o.type)));
+  add(!!hl || picOpen, 'Headline on screen at once', hl ? 'first scene has a headline' : first._inkShots ? 'ink story opening: the picture and captions carry it' : picOpen ? 'world opening: the moving picture and a label carry it' : 'first scene has no headline', 'give scene 1 a headline that states the question (works on mute)');
   // 4. pacing: a new visual every 2.5–4 s, nothing held longer than 5 s (8 s on 16:9 long-form)
   const ordered = [...scenes].sort((a, b) => a.start - b.start);
   const isHold = x => x.hold === true || (x.overlays || []).some(o => o.type === 'countdown');        // play-along stills and "think" pauses are held on purpose
-  const shotsAll = ordered.map((x, i, arr) => { const end = i + 1 < arr.length ? arr[i + 1].start : TOTAL; return { d: end - x.start, run: longestStretch(x, end), id: x.id, hold: isHold(x) }; })
-    .filter((o, i) => o.d > 0.05 && !(i === ordered.length - 1 && (WIDE || ordered[i].visual?.type === 'endcard')));   // end card holds on purpose
+  const shotsAll = ordered.flatMap((x, i, arr) => { const end = i + 1 < arr.length ? arr[i + 1].start : TOTAL;
+    if (x._inkShots) return x._inkShots.map((a, k) => { const b = k + 1 < x._inkShots.length ? x._inkShots[k + 1] : end; return { d: b - a, run: b - a, id: x.id, hold: false }; });   // each ink shot is a visual
+    if ((x.actors || []).length) {      // world scenes: each new label, list item or actor move is a new visual (no cut needed)
+      const ts = [x.start, ...changeTimes(x, end).filter((t, k, a) => t - (k ? a[k - 1] : x.start) >= 1.2), end];
+      return ts.slice(1).map((b, k) => ({ d: b - ts[k], run: b - ts[k], id: x.id, hold: false, last: i === arr.length - 1 && k === ts.length - 2 }));
+    }
+    return [{ d: end - x.start, run: longestStretch(x, end), id: x.id, hold: isHold(x), last: i === arr.length - 1, endcard: x.visual?.type === 'endcard' }]; })
+    .filter(o => o.d > 0.05 && !(o.last && (WIDE || o.endcard)));   // end card holds on purpose
   const shots = shotsAll.map(o => o.d), free = shotsAll.filter(o => !o.hold), longestShot = free.reduce((a, b) => (b.run > a.run ? b : a), { run: 0, id: '' });
   const cap = WIDE ? 8 : 5, nHold = shotsAll.filter(o => o.hold && o.d > cap + 0.5).length;
   const avg = shots.reduce((a, b) => a + b, 0) / Math.max(1, shots.length), longest = longestShot.run;
@@ -584,13 +680,18 @@ async function makeCover() {
     headline_static: true, headline_fx: null, sfx: [], ambience: null, film_fx: false, beats: undefined, chrome: true });
   sc.theme = cv.theme || cs.theme;
   sc.headline = cv.text || cs.headline || [reel.title.toUpperCase()];
-  sc.headline_size = cv.size || 150; sc.headline_y = cv.y || 250; sc.headline_style = cv.headline_style || (sc.theme === 'photo' ? 'label' : '');
+  sc.headline_size = cv.size || 150; sc.headline_y = cv.y || 250; sc.headline_style = cv.headline_style || (sc.theme === 'photo' ? 'label' : (sc.world || reel.world) && sc.world !== false ? 'poster' : '');
   if (reel.series?.name) { sc.section = reel.series.name; sc.fig = reel.series.part; }
   if (sc.visual) Object.assign(sc.visual, { at: 0, enter: 'none', motion: 'none', reveal_at: 0, mystery: cv.keep_mystery ? sc.visual.mystery : false }, cv.visual || {});
-  const keep = (sc.overlays || []).filter(o => cv.keep_overlays || o.type === 'art')       // illustrations are part of the picture
+  if (Array.isArray(sc.actors)) sc.actors = sc.actors.map(a => {          // world actors hold still where they end up
+    const last = [].concat(a.path || []).filter(p => p && typeof p === 'object').pop() || {};
+    const b = { ...a, at: 0, from: undefined, exit: undefined, path: undefined, until: undefined, drift: 0, sfx: undefined, x: last.x ?? a.x, y: last.y ?? a.y };
+    return Object.assign(b, a.cover || {});
+  });
+  const keep = (sc.overlays || []).filter(o => cv.keep_overlays || o.type === 'art' || (o.type === 'spotlight' && !o.on))       // illustrations are part of the picture
     .map(o => ({ ...o, at: 0, enter: 'none', reveal_at: 0, mystery: false, sfx: undefined }));
   if (reel.series?.part) keep.push({ type: 'tag', kicker: String(reel.series.name || '').toUpperCase(), text: `PART ${reel.series.part}`, x: cv.tag_x || 270, y: cv.tag_y || (WIDE ? H - 170 : 1560), rot: -4, at: 0, enter: 'none' });
-  sc.overlays = keep;
+  sc.overlays = keep.concat((cv.overlays || []).map(o => ({ ...o, at: 0, enter: o.enter || 'none' })));      // e.g. an arrow to the small diver
   const d = { ...data, scenes: [sc], total: 3, subs: [], subtitles: null, transition: 'cut', camera: 'none' };
   const cp = path.join(build, 'cover.html'); fs.writeFileSync(cp, pageHtml(d));
   const pg = await browser.newPage({ viewport: { width: W, height: H } });
@@ -647,12 +748,12 @@ if (flag('stills') || opt('at')) {
       });
   for (const sh of shots) fs.writeFileSync(path.join(dir, sh.name + '.png'), await grab(sh.tt, 'png'));
   const frame0 = opt('at') ? 1 : await page.evaluate(() => { window.__seek(0);    // what a preview built from the first frame shows
-    return [...document.querySelectorAll('.hl .w, .hs-strip .w, .obj, .ov, .news, .term, .labfile, .stat, .map, .chart')]
+    return [...document.querySelectorAll('.hl .w, .hs-strip .w, .obj, .ov, .news, .term, .labfile, .stat, .map, .chart, .actor')]
       .filter(e => e.offsetWidth && +getComputedStyle(e).opacity > 0.5).length; });
   const safe = opt('at') ? [] : await page.evaluate(() => window.__safeCheck());
   const artWarn = [];
   if (!opt('at')) for (const [name, raw] of ART_FILES) {
-    artWarn.push(...lintSvg(raw, name));
+    artWarn.push(...lintSvg(raw, name).filter(w => !(FLAT_OK.has(name) && /flat clip-art/.test(w))));
     const m = overflowMessage(name, await page.evaluate(overflowProbe, raw).catch(() => null)); if (m) artWarn.push(m);
   }
   await browser.close();

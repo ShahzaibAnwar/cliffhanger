@@ -69,6 +69,27 @@ opens with "Remember part 1?" and pays it off, then opens the next. A public pro
 
 Shorter reels (35–45 s) compress steps 3–5; never drop the hook, the twist, or the cliffhanger.
 
+## Story shapes from long explainers that hold viewers
+
+Patterns shared by animal / science explainers that keep millions of viewers for 10 minutes. They work at 60 s too.
+
+- **Put the viewer in the scene.** Second person, present tense, a place they can picture: "You're under Arctic ice."
+  Not "Today we look at…".
+- **State a rule, then break it.** Set up what is normal ("nothing down here is fast", "the ice is always safe"), then
+  bring in the thing that should not be there. The broken rule is the hook; the video explains it.
+- **Concede, then turn.** Name what most people believe, grant the part that is true ("and yes, tortoises do
+  live a long time"), then "but…". Granting a point makes the turn believable.
+- **Escalate in threes.** Three claims, each bigger, the last one the shock ("older than your country, slower than
+  you walk, and it has eaten a polar bear"). On screen: a `facts` stack, last fact red.
+- **One-word answers.** Ask the obvious question out loud, answer in one word on its own line, then explain. The
+  pause before the word is the hold.
+- **Every number gets a human-sized twin**: a bus, six elephants, your hand, one breath in a pool, walking pace.
+  Draw it (actors at true scale, a `ruler`, a `meter`).
+- **A small joke each minute** from ordinary life ("it has been late to everything since 1620"). It resets attention without
+  breaking the mood.
+- **Feel before see.** Describe the sensation before the reveal ("the water goes cold before you see anything").
+- **End on the opening picture**, now understood, with one new unsettling line.
+
 ## Curiosity and suspense devices (use 4+ per reel)
 
 - **Open loop** — ask, then delay the answer by 2+ lines. Keep one loop open at all times.
