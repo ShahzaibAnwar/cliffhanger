@@ -785,6 +785,34 @@ t('loops, callbacks, localize holds + pad, cue "word:40%", planets, GPU notes, m
   if (/ring|ellipse cx="210"/.test(fs.readFileSync(path.join(ROOT, 'assets', 'art', 'venus.svg'), 'utf8'))) throw new Error('Venus has rings');
   return 'flat stretch b–d found, opens labels used, callback hook, localize holds + pad, word:40% cue, mix capped, 10 planets';
 });
+t('actor z layers, hidden-actor and late-meter warnings, floor shadows stripped but grey subjects kept', () => {
+  // synthetic cut-outs: a red ball standing on a grey floor disc, and a plain grey "mouse" with no shadow
+  const mk = (file, paint) => { const W = 300, H = 300, px = Buffer.alloc(W * H * 4); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const c = paint(x, y); if (c) px.set(c, (y * W + x) * 4); }
+    sh('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', '300x300', '-i', '-', '-frames:v', '1', file], { input: px }); };
+  const ball = path.join(tmpProj, 'ball.png'), mouse = path.join(tmpProj, 'mouse.png');
+  mk(ball, (x, y) => ((x - 150) ** 2 + (y - 120) ** 2 < 80 ** 2 ? [200, 40, 40, 255] : ((x - 150) / 110) ** 2 + ((y - 208) / 10) ** 2 < 1 ? [185, 185, 185, 255] : null));
+  mk(mouse, (x, y) => (((x - 150) / 110) ** 2 + ((y - 150) / 60) ** 2 < 1 ? [160, 160, 160, 255] : null));
+  const st = JSON.parse(spawnSync(process.execPath, ['-e', `import('./scripts/imagegen.mjs').then(m => console.log(JSON.stringify([m.stripFloorShadow(process.argv[1]), m.stripFloorShadow(process.argv[2])])))`, ball, mouse], { encoding: 'utf8', cwd: ROOT }).stdout || '[]');
+  if (!(st[0] > 1500) || st[1] !== 0) throw new Error('floor shadow strip: removed ' + JSON.stringify(st) + ' (want the disc from the ball, nothing from the grey mouse)');
+  const red = [...spawnSync('ffmpeg', ['-v', 'error', '-i', ball, '-vf', 'crop=1:1:150:197,format=rgba', '-f', 'rawvideo', '-'], { maxBuffer: 1 << 16 }).stdout];
+  if (red[3] < 200) throw new Error('shadow strip ate the subject');
+  // layering: a small actor on a big one is hidden by default order, shown with "z": 1; a meter cued near the cut is flagged
+  const proj = path.join(tmpProj, 'layers'); fs.mkdirSync(path.join(proj, 'art'), { recursive: true });
+  fs.writeFileSync(path.join(proj, 'art', 'big.svg'), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400"><rect width="400" height="400" fill="#D02020"/></svg>');
+  fs.writeFileSync(path.join(proj, 'art', 'dot.svg'), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="#20D020"/></svg>');
+  const reel = z => ({ title: 'layers', format: { width: 640, height: 360 }, world: 'void', scenes: [{ id: 'a', duration: 3, camera: 'none',
+    actors: [{ id: 'dot', svg_file: 'art/dot.svg', w: 60, x: 320, y: 180, move: 'still', shadow: false, drift: 0, ...(z != null ? { z } : {}) }, { id: 'heart', svg_file: 'art/big.svg', w: 240, x: 320, y: 180, move: 'still', shadow: false, drift: 0 }],
+    overlays: [{ type: 'meter', value: 45, max: 100, at: 2.6 }] }] });
+  const run = z => { fs.writeFileSync(path.join(proj, 'reel.json'), JSON.stringify(reel(z))); const r = spawnSync(process.execPath, [path.join(HERE, 'render.mjs'), proj, '--stills', '--offline'], { encoding: 'utf8', cwd: ROOT, maxBuffer: 64 << 20 }); if (r.status !== 0) throw new Error((r.stderr || r.stdout).slice(-500)); return r.stdout + r.stderr; };
+  const o1 = run(null);
+  if (!/dot behind heart/.test(o1)) throw new Error('hidden actor not flagged:\n' + o1.slice(-800));
+  if (!/meter 45 at "2\.6" is still counting at the cut/.test(o1)) throw new Error('late meter not flagged:\n' + o1.slice(-800));
+  const o2 = run(1);
+  if (/dot behind heart/.test(o2)) throw new Error('"z": 1 did not bring the actor in front');
+  const px = [...spawnSync('ffmpeg', ['-v', 'error', '-i', path.join(proj, 'build', 'stills', '01.png'), '-vf', 'crop=1:1:320:180,format=rgb24', '-f', 'rawvideo', '-'], { maxBuffer: 1 << 16 }).stdout];
+  if (!(px[1] > 150 && px[0] < 90)) throw new Error('with "z": 1 the small actor is not in front: ' + px);
+  return `disc stripped (${st[0]} px), grey mouse kept, hidden actor flagged, z: 1 in front, late meter flagged`;
+});
 const IG = await import('./imagegen.mjs');
 t('local SDXL: GPU only, never the CPU; short prompt + negative', () => {
   const pr = IG.sdxlPrompt({ image_prompt: 'a human heart' }, 'engraving');

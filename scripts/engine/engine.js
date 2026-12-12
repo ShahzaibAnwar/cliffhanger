@@ -1308,8 +1308,10 @@
   function actor(a, sc, idx) {
     const id = a.id || 'actor' + idx;
     const wpx = actorPx(a);
-    const el = h('div', 'actor', sc); el.style.width = wpx.toFixed(0) + 'px';
-    if (a.z != null) el.style.zIndex = a.z;
+    const el = h('div', 'actor', sc); el.style.width = wpx.toFixed(0) + 'px'; el.dataset.id = id;
+    // z: layer among actors, 0 by default, higher = in front ("z": 2 puts a tumour on the heart, -1 behind it). Kept
+    // between the world backdrop and the spotlight / labels (actors sit at 12, the spotlight at 22).
+    if (a.z != null && isFinite(+a.z)) el.style.zIndex = clamp(12 + Math.round(+a.z), 1, 21);
     const inner = h('div', 'actor-in', el, a.svg || (a.video ? `<video src="${a.video}" muted playsinline preload="auto"></video>` : a.image ? `<img src="${a.image}" alt="">` : (a.html || '')));
     if (a.video) S._videos.push({ el: inner.querySelector('video'), at: T(a.at, 0), rate: a.rate || 1, from: a.from_s || 0, loop: a.loop !== false });
     const f = [];
@@ -1776,6 +1778,18 @@
           out.push({ scene: s.id, zone: 'subtitle band' + (isArt && !tip ? ': move it up (y) or make it smaller (w)' : tip),
             what: isArt ? 'art' + (el.closest('.obj').dataset.src ? ' ' + el.closest('.obj').dataset.src : '') : (el.innerText || el.className).replace(/\s+/g, ' ').trim().slice(0, 40) });
         });
+      }
+      // an actor drawn behind a bigger one that covers it (a tumour behind the heart it sits on) is invisible: checked in
+      // the middle of the scene and at its end
+      if (s.actors && s.actors.length > 1) for (const when of [(s.start + s.end) / 2, Math.max(s.start, s.end - 0.06)]) {
+        window.__seek(when);
+        const els = [...s._el.querySelectorAll('.actor')].filter(e => e.offsetWidth && parseFloat(getComputedStyle(e).opacity) > 0.05);
+        els.forEach((a, i) => { const ra = a.getBoundingClientRect(), za = +getComputedStyle(a).zIndex || 0;
+          els.forEach((b, j) => { if (a === b) return; const rb = b.getBoundingClientRect(), zb = +getComputedStyle(b).zIndex || 0;
+            const inter = Math.max(0, Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left)) * Math.max(0, Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top));
+            if ((zb > za || (zb === za && j > i)) && inter >= ra.width * ra.height * 0.9 && !out.some(o => o.scene === s.id && o.what === a.dataset.id + ' behind ' + b.dataset.id))
+              out.push({ scene: s.id, zone: `probably hidden: give "${a.dataset.id}" a higher "z" (e.g. "z": 1) to put it in front`, what: a.dataset.id + ' behind ' + b.dataset.id });
+          }); });
       }
     }
     return out;

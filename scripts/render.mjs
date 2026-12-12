@@ -473,6 +473,10 @@ for (const s of scenes) for (const a of [].concat(s.actors || [])) if (a && a.sv
     for (const v of Object.values(o)) if (v && typeof v === 'object') walk(v, sid); };
   for (const s of scenes) walk(s, s.id);
 }
+// microscopic actors: the flat style on local SDXL draws a heart cell as a heart, a dividing cell as streaks or a blob
+{ const MICRO = /\b(cells?|bacteri\w*|virus(es)?|viral|molecules?|proteins?|neurons?|dna|rna|chromosomes?|mitochondri\w*|microb\w*|enzymes?|antibod\w*|sperm|plankton|amoeba)\b/i;
+  const hit = scenes.flatMap(s => [].concat(s.actors || []).filter(a => a && a.image_prompt && !a.image_provider && MICRO.test(a.image_prompt)).map(a => `${s.id}/${a.id || 'actor'}`));
+  if (hit.length) console.warn(`! ${hit.length} actor(s) ask AI for something microscopic (${hit.slice(0, 4).join(', ')}): local SDXL often draws these as the wrong thing. Draw them as SVG ("svg_file"), or set "image_provider": "cloudflare"`); }
 resolveAssets(scenes);
 if (reel.mascot) resolveAssets(reel.mascot);
 
@@ -841,6 +845,12 @@ if (flag('stills') || opt('at')) {
     });
     for (const k of ['highlight_at', 'winner_at']) if (typeof v[k] === 'string') bits.push([`${v.type} ${k}`, v[k], 0.6]);
     (v.lines || []).forEach((ln, i) => { if (ln && typeof ln === 'object') for (const k of ['strike_at', 'replace_at', 'mark_at', 'circle_at']) if (typeof ln[k] === 'string') bits.push([`${v.type} line ${i + 1} ${k}`, ln[k], 0.9]); });
+    // numbers that count up (meter, counter): the cut must come after the count ends, or it shows a number short of the value
+    (x.overlays || []).forEach(o => {
+      if (o.carry || o.at == null || !['meter', 'counter'].includes(o.type)) return;
+      const run = o.type === 'meter' ? 0.3 + (+o.fill_dur || 1.4) : (+o.count_dur || 1), t = atTime(x, o.at), left = x.end - t;
+      if (left >= 0 && left < run + 0.3) atEnd.push(`${x.id}: ${o.type} ${o.value ?? ''}${o.unit ? ' ' + o.unit : ''} at "${o.at}" is still counting at the cut (it needs ${run.toFixed(1)} s, the scene has ${left.toFixed(2)} s left), so the last frame shows a smaller number: cue an earlier word, add "pad" to the scene, or shorten ${o.type === 'meter' ? '"fill_dur"' : '"count_dur"'}`);
+    });
     for (const [what, spec, need] of bits) {
       const t = atTime(x, spec), left = x.end - t;
       if (left >= 0 && left < need) atEnd.push(`${x.id}: ${what} "${spec}" fires ${left.toFixed(2)} s before the cut, so it's barely seen: cue an earlier word, or add "pad": 0.8 to the scene`);

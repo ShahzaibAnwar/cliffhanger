@@ -65,8 +65,8 @@ export const STYLES = {
   'ink-wide': { bg: 'full', aspect: '16:9', prefer: ['sdxl', 'cloudflare', 'gemini'], d: 'the ink comic frame, wide (16:9 videos)', neg: 'anime, manga screentone, 3d render, cgi, photograph, photorealistic, glossy, plastic skin, speech bubble, panel borders, comic page',
     p: s => `Graphic novel ink illustration, adult animated film still: ${s}. Bold uneven black ink outlines, scratchy hatching, flat cel colours, painted cinematic background, warm orange light, deep blue shadows. Full bleed. ${NO_TEXT}` },
   // world actors: flat side-view cut-outs (animals, people, machines) that move across a code-drawn world
-  flat: { bg: 'light', cut: 'flood', single: true, prefer: ['sdxl', 'cloudflare', 'gemini'], d: 'flat vector side-view cut-out (world actors)',
-    neg: 'grey background, gradient background, coloured background, scenery, landscape, ground, floor, water, multiple, duplicate, group, two, three, photograph, photorealistic, 3d render, sketch, hatching, text',
+  flat: { bg: 'light', cut: 'flood', single: true, noShadow: true, prefer: ['sdxl', 'cloudflare', 'gemini'], d: 'flat vector side-view cut-out (world actors)',
+    neg: 'grey background, gradient background, coloured background, scenery, landscape, ground, floor, floor shadow, cast shadow, drop shadow, shadow under it, water, multiple, duplicate, group, two, three, photograph, photorealistic, 3d render, sketch, hatching, text',
     p: s => `${s}, flat vector clipart, side view profile, simple clean shapes, smooth soft shading, muted natural colours. One isolated subject, centred, on a solid pure white background with an empty white margin. ${NO_TEXT}` },
   cinematic: { bg: 'full', aspect: '9:16', d: 'full-bleed moody photo (photo-theme backgrounds)',
     p: s => `Cinematic moody photograph: ${s}. Shallow depth of field, warm practical lamp light, subtle film grain, vertical 9:16 composition with empty space in the top third for a headline. ${NO_TEXT}` },
@@ -519,12 +519,60 @@ export function assessCutout(file) {
   if (lines >= 3) return { ok: false, reason: 'box or frame around the subject' };
   return { ok: true };
 }
-export function postProcess(orig, out, bg, cut, single = false) {
+// Floor shadows: generators often put a grey disc or cast shadow under a cut-out, which looks like a sticker in a
+// world scene. Only a band at the very bottom is removed, and only when it looks like a shadow and not like the subject:
+// neutral grey, no dark outline, at least half as wide as the subject, and small (under 25 % of its height and 20 % of
+// its area). A grey subject without a shadow (a mouse) fails those tests and is left alone. Above the band, grey runs
+// that stick out sideways past the subject's feet are trimmed too.
+export function stripFloorShadow(file) {
+  const [W, H] = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', file], { encoding: 'utf8' }).stdout.trim().split(',').map(Number);
+  if (!W || !H) return 0;
+  const raw = spawnSync('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-i', file, '-f', 'rawvideo', '-pix_fmt', 'rgba', '-'], { maxBuffer: W * H * 4 + 1024 });
+  if (raw.status !== 0 || raw.stdout.length < W * H * 4) return 0;
+  const px = Buffer.from(raw.stdout), op = i => px[i * 4 + 3] > 40;
+  const shadowish = i => { const r = px[i * 4], g = px[i * 4 + 1], b = px[i * 4 + 2], mx = Math.max(r, g, b), mn = Math.min(r, g, b), L = (r + g + b) / 3; return mx - mn <= 18 && L >= 100 && L <= 252; };
+  const dark = i => (px[i * 4] + px[i * 4 + 1] + px[i * 4 + 2]) / 3 < 95;
+  let y0 = H, y1 = -1, opaque = 0, maxW = 0; const rows = [];
+  for (let y = 0; y < H; y++) { let n = 0, sh = 0, dk = 0, a = -1, z = -1;
+    for (let x = 0; x < W; x++) { const i = y * W + x; if (!op(i)) continue; n++; if (a < 0) a = x; z = x; if (shadowish(i)) sh++; if (dark(i)) dk++; }
+    rows.push({ n, sh, dk, w: n ? z - a + 1 : 0 }); if (n) { opaque += n; if (y < y0) y0 = y; y1 = y; } }
+  if (y1 < 0) return 0;
+  const hS = y1 - y0 + 1;
+  let top = y1 + 1;                     // the pure-shadow band: rows from the bottom that are nearly all grey, with no outline
+  while (top - 1 >= y0 && rows[top - 1].n && rows[top - 1].sh / rows[top - 1].n >= 0.85 && rows[top - 1].dk / rows[top - 1].n < 0.02) top--;
+  for (let y = y0; y < top; y++) maxW = Math.max(maxW, rows[y].w);
+  let bandW = 0, bandN = 0; for (let y = top; y <= y1; y++) { bandW = Math.max(bandW, rows[y].w); bandN += rows[y].n; }
+  const bandH = y1 - top + 1;
+  if (!bandH || bandH > hS * 0.25 || bandN > opaque * 0.2 || bandW < maxW * 0.5) return 0;
+  let removed = 0;
+  const clear = i => { if (px[i * 4 + 3]) { px[i * 4 + 3] = 0; removed++; } };
+  for (let y = top; y <= y1; y++) for (let x = 0; x < W; x++) { const i = y * W + x; if (op(i) && shadowish(i)) clear(i); }   // the subject's own tip stays
+  // shadow that reaches up between the feet or legs: grey pixels connected to the removed band, in the bottom 30 % of the
+  // subject. Skipped as a whole if it would take more than 12 % of the picture (then it's probably the subject itself).
+  { const lim = y1 - Math.round(hS * 0.3), seen = new Uint8Array(W * H), q = [];
+    for (let x = 0; x < W; x++) { const i = (top - 1) * W + x; if (top - 1 >= y0 && op(i) && shadowish(i)) { seen[i] = 1; q.push(i); } }
+    for (let k = 0; k < q.length && q.length <= opaque * 0.12; k++) { const i = q[k], x = i % W, y = (i - x) / W;
+      for (const j of [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, y > lim ? i - W : -1, y < top - 1 ? i + W : -1]) if (j >= 0 && !seen[j] && op(j) && shadowish(j)) { seen[j] = 1; q.push(j); } }
+    if (q.length <= opaque * 0.12) for (const i of q) clear(i); }
+  // transition rows: grey runs left and right of the subject (its feet stand in the shadow)
+  for (let y = top - 1; y >= Math.max(y0, top - Math.round(hS * 0.12)); y--) {
+    let a = -1, z = -1; for (let x = 0; x < W; x++) { const i = y * W + x; if (op(i) && !shadowish(i)) { if (a < 0) a = x; z = x; } }
+    if (a < 0) break; let cut = 0;
+    for (let x = 0; x < a; x++) { const i = y * W + x; if (op(i) && shadowish(i)) { clear(i); cut++; } }
+    for (let x = z + 1; x < W; x++) { const i = y * W + x; if (op(i) && shadowish(i)) { clear(i); cut++; } }
+    if (!cut) break;
+  }
+  if (!removed) return 0;
+  const r = spawnSync('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${W}x${H}`, '-i', '-', '-frames:v', '1', file], { input: px, maxBuffer: 1 << 20 });
+  return r.status === 0 ? removed : 0;
+}
+export function postProcess(orig, out, bg, cut, single = false, noShadow = false) {
   if (bg === 'full') { fs.copyFileSync(orig, out); return { ok: true }; }
   const keyed = cut === 'flood' ? floodKnockout(orig, out) : knockOutBackground(orig, out, bg === 'dark' ? 0.1 : 0.14);
   if (!keyed) { fs.copyFileSync(orig, out); return { ok: true }; }
   cleanSpecks(out);
   if (single) keepMain(out);
+  if (noShadow) stripFloorShadow(out);
   const q = assessCutout(out);
   autoTrim(out);
   return q;
@@ -585,7 +633,7 @@ export async function generate(spec, theme, cfg, proj, { provider } = {}) {
         const orig = k.base + '.orig' + res.ext;
         fs.writeFileSync(orig, res.buf);
         file = k.base + (bg === 'full' ? res.ext : '.png');
-        q = postProcess(orig, file, bg, st.cut, !!st.single);
+        q = postProcess(orig, file, bg, st.cut, !!st.single, !!st.noShadow);
         if (q.ok) break;
         console.warn(`  ↻ ${spec.image_prompt.slice(0, 50)}: ${q.reason}${attempt + 1 < tries ? ', re-rolling' : ', keeping the last try (review it)'}`);
       }
@@ -642,7 +690,7 @@ if (process.argv[1] && isMainModule(import.meta.url)) {
       if (!orig) continue;
       let src = orig;
       if (!/\.orig\./.test(orig)) { src = k.base + '.orig' + path.extname(orig); fs.renameSync(orig, src); }
-      const bg = bgOf(it.spec, st); postProcess(src, k.base + (bg === 'full' ? path.extname(src) : '.png'), bg, st.cut, !!st.single);
+      const bg = bgOf(it.spec, st); postProcess(src, k.base + (bg === 'full' ? path.extname(src) : '.png'), bg, st.cut, !!st.single, !!st.noShadow);
       console.log(`  ~ ${it.scene}: reprocessed`);
     }
     process.exit(0);

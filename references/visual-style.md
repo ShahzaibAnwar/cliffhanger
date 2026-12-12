@@ -112,7 +112,11 @@ node scripts/art-preview.mjs <project>/art/gen
   `engraving-dark` (automatic on dark scenes), `diagram`, `photo`, `photo-dark`, `xray` (dark),
   `cinematic` (photo-scene backgrounds), `ink` / `ink-wide` (full-frame hand-drawn comic frames for ink story
   scenes; local SDXL first, see ink-stories.md), `flat` (flat vector side-view cut-outs for world-look actors; local
-  SDXL first; only the main subject is kept when the generator draws two or three copies). The style adds the look and background to your prompt, so
+  SDXL first; only the main subject is kept when the generator draws two or three copies, and a grey floor disc or
+  ground line under it is removed). `flat` on local SDXL is good at animals, people, objects and organs; it fails at
+  **microscopic subjects** (a heart muscle cell, a dividing cell, a virus, bacteria come out as hearts, streaks or
+  blobs). Draw cells and molecules as SVG (`svg_file`, simple shapes are enough at world-look sizes) or use
+  `"image_provider": "cloudflare"` (FLUX follows those prompts better). The style adds the look and background to your prompt, so
   `image_prompt` should only describe **the subject**: what it is, its view or pose, and a key detail.
 - **Backgrounds vanish automatically**: light styles get their background cut out to a transparent
   PNG (and blend with `multiply`), and dark styles sit on pure black (and blend with `screen`).

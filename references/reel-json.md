@@ -176,7 +176,7 @@ as the visual is the same (`"carry": 2` = through the next 2 scenes whatever the
 | `spotlight` | `on` or `x,y`, `r`, `dark`, `until` | everything dark except a circle of light |
 | `radar` | `size`, `blips` (`[{x, y, label, at, red}]`, x/y −1..1), `speed`, `color` | sweeping radar screen |
 | `ruler` | `m` (actor scale) or `w`, `text` | scale bar |
-| `meter` | `value`, `max`, `unit`, `label`, `marks` (`[{v, label}]`), `color` | level that fills and counts up |
+| `meter` | `value`, `max`, `unit`, `label`, `marks` (`[{v, label}]`), `color`, `fill_dur` (default 1.4 s, starts 0.3 s after the cue) | level that fills and counts up |
 
 World-look overlays take `on: "<actor id>"` to follow an actor (they fade with it), and `x`/`y` in px or "%".
 

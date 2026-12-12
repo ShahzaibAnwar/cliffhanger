@@ -64,7 +64,8 @@ below). The world uses the same seeds in every scene, so particles and rays carr
 | `faces` | `left` if the picture faces left. Actors turn to face the way they move; `flip` forces a mirror |
 | `silhouette` | true or an opacity (0.8): a black shape, for "something is out there" |
 | `far` | 0–1: haze and blur for distance |
-| `glow`, `blur`, `opacity`, `shadow: false`, `z`, `until`, `fade`, `sfx` | extras |
+| `z` | layer among actors: 0 by default, higher is in front (`"z": 1` puts a tumour on the heart it sits on, `-1` behind); actors always stay above the backdrop and below the spotlight and labels |
+| `glow`, `blur`, `opacity`, `shadow: false`, `until`, `fade`, `sfx` | extras |
 
 Prefer one or two actors per scene. Re-use the same actor across scenes (same `image_key`, same `m`) so the viewer
 follows a character, not a series of pictures.
@@ -88,7 +89,7 @@ All take `at` (a time spec: `"word:…"`), and most take `on: "<actor id>"` to r
 | `spotlight` | `on` or `x`,`y`, `r`, `dark` (0–1), `until` | everything goes dark except a circle of light |
 | `radar` | `size`, `blips` (`[{x: -1..1, y: -1..1, label, at, red}]`), `speed`, `color` | a sweeping radar screen |
 | `ruler` | `m` (same scale as the actors) or `w`, `text` | a scale bar: "16 m" |
-| `meter` | `value`, `max`, `unit`, `label`, `marks` (`[{v, label}]`), `color` | a level that fills and counts: "392 YRS" against a human lifetime |
+| `meter` | `value`, `max`, `unit`, `label`, `marks` (`[{v, label}]`), `color`, `fill_dur` (seconds to count up, default 1.4; it starts 0.3 s after the cue, so cue it at least ~2 s before the cut) | a level that fills and counts: "392 YRS" against a human lifetime |
 
 The old overlays (`stamp`, `arrow`, `counter`, `callout`, `flash`) work on world scenes too; keep them rare.
 
