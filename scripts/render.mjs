@@ -512,8 +512,11 @@ const data = {
 const css = fs.readFileSync(path.join(HERE, 'engine', 'engine.css'), 'utf8');
 const js = fs.readFileSync(path.join(HERE, 'engine', 'engine.js'), 'utf8');
 const fontsUrl = reel.fonts_url || 'https://fonts.googleapis.com/css2?family=Anton&family=Caveat:wght@600;700&family=JetBrains+Mono:wght@500;600;700&family=Playfair+Display:ital,wght@0,900;1,700&family=Bangers&family=Cabin+Sketch:wght@700&family=Special+Elite&display=block';
+// fonts from the skill's cache, embedded (fonts.mjs); the online link only until a first download has worked
+const { localFontsCss, fontFamilies } = await import('./fonts.mjs');
+const fontCss = await localFontsCss(fontsUrl, path.join(HERE, '..', 'sfx-cache'), { allowNetwork: !flag('offline') });
 const pageHtml = d => `<!doctype html><html><head><meta charset="utf-8">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="${fontsUrl}">
+${fontCss ? `<style>${fontCss}</style>` : `<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="${fontsUrl}">`}
 <style>${css}html,body,#stage{width:${W}px;height:${H}px}.ovsvg{width:${W}px;height:${H}px}.cmp-vs{left:${W / 2}px}${reel.css || ''}</style></head><body><div id="stage"></div>
 <script>window.REEL=${JSON.stringify(d).replace(/</g, '\\u003c')};</script><script>${js}</script></body></html>`;
 const html = pageHtml(data);
@@ -550,10 +553,20 @@ const gpuName = await page.evaluate(() => { try { const g = document.createEleme
 if (GPU !== 'off' && /intel|swiftshader|software|microsoft basic/i.test(gpuName) && GPU !== 'intel') console.warn(`! browser is drawing on ${gpuName}, not a discrete GPU`);
 page.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') console.log('[page]', m.text()); });
 page.on('pageerror', e => console.log('[page error]', e.message));
-await page.goto(pathToFileURL(htmlPath).href, { waitUntil: 'load' });
-await page.evaluate(() => window.__ready);
-const fontsOk = await page.evaluate(() => document.fonts.check('400 100px Anton'));
-if (!fontsOk) console.warn('! Anton font not loaded (offline?). Falling back to system fonts.');
+// a page that doesn't open in time (the GPU busy with SDXL or another render, a network blip) is tried again; only the
+// third failure stops the render
+async function openPage(pg, file, what) {
+  for (let k = 0; ; k++) {
+    try { await pg.goto(pathToFileURL(file).href, { waitUntil: 'load', timeout: 90000 }); await pg.evaluate(() => window.__ready); return; }
+    catch (e) { if (k >= 2) throw e; console.warn(`! ${what} didn't open (${String(e.message).split('\n')[0].slice(0, 90)}); trying again`); await new Promise(r => setTimeout(r, 2000 * (k + 1))); }
+  }
+}
+await openPage(page, htmlPath, 'the render page');
+// every font family must really load (document.fonts.check() says yes when a font has no face at all, so it can't tell)
+const missingFonts = await page.evaluate(async fams => { const out = [];
+  for (const f of fams) { const faces = await Promise.race([document.fonts.load(`16px "${f}"`).catch(() => []), new Promise(r => setTimeout(() => r([]), 8000))]); if (!faces.length) out.push(f); }
+  return out; }, fontFamilies(fontsUrl));
+if (missingFonts.length) console.warn(`\n! FONTS MISSING: ${missingFonts.join(', ')}. Titles, labels and captions will show in a thin system font.\n  The font download failed (network?) and there's no cached copy yet: render again when online (fonts are then kept in sfx-cache/fonts/).\n`);
 const events = await page.evaluate(() => window.__events);
 try {      // every sound cue and its time, so what will play can be checked before a render
   fs.writeFileSync(path.join(build, 'sfx.json'), JSON.stringify(events.map(e => ({ t: +(+e.t).toFixed(2), type: e.type, vol: e.vol, ...(e.find ? { find: e.find } : {}), ...(e.prompt ? { prompt: e.prompt } : {}) })), null, 1));
@@ -575,11 +588,13 @@ async function openWorkers(n) {
   extraBrowsers.push(...extra);
   await Promise.all(Array.from({ length: n - 1 }, async (_, i) => {
     const host = [browser, ...extra][(i + 1) % Math.min(PROCS, n)];
-    const pg = await host.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: scale });
-    pg.on('pageerror', e => console.log('[page error]', e.message));
-    await pg.goto(pathToFileURL(htmlPath).href, { waitUntil: 'load' });
-    await pg.evaluate(() => window.__ready);
-    out.push({ pg, cdp: await pg.context().newCDPSession(pg) });
+    let pg;
+    try {                        // a capture tab that won't open is left out: the render carries on with fewer tabs
+      pg = await host.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: scale });
+      pg.on('pageerror', e => console.log('[page error]', e.message));
+      await openPage(pg, htmlPath, `capture tab ${i + 2}`);
+      out.push({ pg, cdp: await pg.context().newCDPSession(pg) });
+    } catch (e) { console.warn(`! capture tab ${i + 2} left out (${String(e.message).split('\n')[0].slice(0, 80)}); rendering with fewer tabs`); try { await pg?.close(); } catch { /* gone */ } }
   }));
   // every extra tab must draw burned captions exactly like the main tab (a tab that doesn't is reloaded, then dropped)
   const subs = data.subs || [];
@@ -735,7 +750,7 @@ async function makeCover() {
   const d = { ...data, scenes: [sc], total: 3, subs: [], subtitles: null, transition: 'cut', camera: 'none' };
   const cp = path.join(build, 'cover.html'); fs.writeFileSync(cp, pageHtml(d));
   const pg = await browser.newPage({ viewport: { width: W, height: H } });
-  await pg.goto(pathToFileURL(cp).href, { waitUntil: 'load' }); await pg.evaluate(() => window.__ready);
+  await openPage(pg, cp, 'the cover page');
   await pg.evaluate(() => window.__seek(2.95));
   const png = path.join(outDir, 'cover.png'); await pg.screenshot({ path: png }); await pg.close();
   if (WIDE) ff(['-i', png, '-vf', 'scale=1280:720', '-frames:v', '1', '-update', '1', '-q:v', '2', path.join(outDir, 'thumbnail.jpg')]);   // YouTube thumbnail (1280x720)

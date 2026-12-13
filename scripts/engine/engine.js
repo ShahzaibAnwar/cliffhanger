@@ -1323,7 +1323,7 @@
     inner.style.filter = f.join(' ');
     inner.style.opacity = a.opacity != null ? a.opacity : a.silhouette ? (typeof a.silhouette === 'number' ? a.silhouette : 0.88) : 1;
     // keyframes: start where it is (or off-screen with "from"), then each path step glides to its spot from its cue
-    const x0 = PX(a.x, W, W / 2), y0 = PX(a.y, H, H * 0.5), t0 = T(a.at, 0);
+    const x0 = PX(a.x, W, W / 2), y0 = PX(a.y, H, H * 0.5), t0 = T(a.at, 0); el.dataset.t0 = t0;
     const off = side => ({ left: [-wpx * 0.75, null], right: [W + wpx * 0.75, null], top: [null, -wpx * 0.6], bottom: [null, H + wpx * 0.6] }[side]);
     let start = [x0, y0]; const segs = [];
     if (a.from && off(a.from)) { const o = off(a.from); start = [o[0] ?? x0, o[1] ?? y0]; segs.push({ t: t0, d: +a.dur || 2.6, to: [x0, y0], ease: E.out }); }
@@ -1806,14 +1806,15 @@
         });
       }
       // an actor drawn behind a bigger one that covers it (a tumour behind the heart it sits on) is invisible: checked in
-      // the middle of the scene and at its end
+      // the middle of the scene and at its end. One that arrives later and covers an earlier one (the next full-frame
+      // clip on its word) is a replacement, not a mistake.
       if (s.actors && s.actors.length > 1) for (const when of [(s.start + s.end) / 2, Math.max(s.start, s.end - 0.06)]) {
         window.__seek(when);
         const els = [...s._el.querySelectorAll('.actor')].filter(e => e.offsetWidth && parseFloat(getComputedStyle(e).opacity) > 0.05);
         els.forEach((a, i) => { const ra = a.getBoundingClientRect(), za = +getComputedStyle(a).zIndex || 0;
           els.forEach((b, j) => { if (a === b) return; const rb = b.getBoundingClientRect(), zb = +getComputedStyle(b).zIndex || 0;
             const inter = Math.max(0, Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left)) * Math.max(0, Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top));
-            if ((zb > za || (zb === za && j > i)) && inter >= ra.width * ra.height * 0.9 && !out.some(o => o.scene === s.id && o.what === a.dataset.id + ' behind ' + b.dataset.id))
+            if ((zb > za || (zb === za && j > i)) && !(+b.dataset.t0 > +a.dataset.t0 + 0.3) && inter >= ra.width * ra.height * 0.9 && !out.some(o => o.scene === s.id && o.what === a.dataset.id + ' behind ' + b.dataset.id))
               out.push({ scene: s.id, zone: `probably hidden: give "${a.dataset.id}" a higher "z" (e.g. "z": 1) to put it in front`, what: a.dataset.id + ' behind ' + b.dataset.id });
           }); });
       }

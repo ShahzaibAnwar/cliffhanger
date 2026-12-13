@@ -3,6 +3,7 @@
      node scripts/test.mjs      (or: cd scripts && npm test)
    1. every script parses   2. settings and reel examples are valid JSON   3. character references resolve
    4. the component gallery renders one still per scene with no page errors */
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -870,6 +871,30 @@ t('sound takes: off-topic titles left out, --drop removes a take, closest take i
   const idx = JSON.parse(fs.readFileSync(path.join(lib, 'index.json'), 'utf8'));
   if (d.status !== 0 || fs.existsSync(path.join(lib, 'whale-song-aaaa.mp3')) || !idx['whale-song-aaaa.mp3'].dropped) throw new Error('--drop did not remove the take: ' + d.stdout + d.stderr);
   return `${cases.length} titles judged right, off-topic take skipped, closest take used with a warning, --drop removed a take`;
+});
+t('fonts embedded from the cache, a later actor covering an earlier one is not "hidden"', () => {
+  // a fake cache for a fonts URL: used offline when complete, ignored when a file is missing
+  const url = 'https://fonts.googleapis.com/css2?family=Anton&family=Playfair+Display:ital,wght@0,900&display=block';
+  const cache = path.join(tmpProj, 'fontcache'), dir = path.join(cache, 'fonts', crypto.createHash('sha1').update(url).digest('hex').slice(0, 12));
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'fonts.css'), "/* latin */\n@font-face { font-family: 'Anton'; src: url(f0.woff2) format('woff2'); }");
+  fs.writeFileSync(path.join(dir, 'f0.woff2'), Buffer.from('wOF2fake'));
+  const run = () => JSON.parse(spawnSync(process.execPath, ['-e', `import('./scripts/fonts.mjs').then(async m => console.log(JSON.stringify({ fam: m.fontFamilies(process.argv[1]), css: await m.localFontsCss(process.argv[1], process.argv[2], { allowNetwork: false }) })))`, url, cache], { encoding: 'utf8', cwd: ROOT }).stdout || '{}');
+  const a = run();
+  if (a.fam.join('|') !== 'Anton|Playfair Display') throw new Error('font families: ' + a.fam);
+  if (!a.css || !a.css.includes('data:font/woff2;base64,' + Buffer.from('wOF2fake').toString('base64'))) throw new Error('cached font not embedded: ' + a.css);
+  fs.rmSync(path.join(dir, 'f0.woff2'));
+  if (run().css !== null) throw new Error('an incomplete font cache was used');
+  // a full-frame actor arriving on a later word covers the first one on purpose: no "probably hidden" warning
+  const proj = path.join(tmpProj, 'cover-later'); fs.mkdirSync(path.join(proj, 'art'), { recursive: true });
+  fs.writeFileSync(path.join(proj, 'art', 'a.svg'), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90"><rect width="160" height="90" fill="#D02020"/></svg>');
+  fs.writeFileSync(path.join(proj, 'art', 'b.svg'), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90"><rect width="160" height="90" fill="#2020D0"/></svg>');
+  fs.writeFileSync(path.join(proj, 'reel.json'), JSON.stringify({ title: 'later', format: { width: 640, height: 360 }, world: 'void', scenes: [{ id: 'a', duration: 3, camera: 'none',
+    actors: [{ id: 'first', svg_file: 'art/a.svg', w: 640, x: 320, y: 180, move: 'still', shadow: false, drift: 0 }, { id: 'second', svg_file: 'art/b.svg', w: 640, x: 320, y: 180, move: 'still', shadow: false, drift: 0, at: 1.2 }] }] }));
+  const r = spawnSync(process.execPath, [path.join(HERE, 'render.mjs'), proj, '--stills', '--offline'], { encoding: 'utf8', cwd: ROOT, maxBuffer: 64 << 20 });
+  if (r.status !== 0) throw new Error((r.stderr || r.stdout).slice(-500));
+  if (/first behind second/.test(r.stdout + r.stderr)) throw new Error('a later replacement was flagged as hidden');
+  return 'cached fonts embedded offline, incomplete cache ignored, later full-frame actor not flagged';
 });
 const IG = await import('./imagegen.mjs');
 t('local SDXL: GPU only, never the CPU; short prompt + negative', () => {
