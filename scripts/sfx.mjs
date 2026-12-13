@@ -174,10 +174,36 @@ function dropBroken(files) {
   if (changed) fs.writeFileSync(path.join(LIB_DIR, 'index.json'), JSON.stringify(idx, null, 1));
   return good;
 }
-function matches(query, dirs) {
+// Does a downloaded take fit its query? Search results are often about something else ("underwater bubbles" →
+// "Retro Laser Shot", "whale song" → "Nemean Roar"). The title must name the query's main thing (its last real word:
+// bubbles, song, beach, boom) or half of its words, and must not be about another common sound source
+// (laser, dogs, footsteps, motorboat …) the query didn't ask for. Tags count half. Returns { ok, score }.
+const GENERIC = new Set(['sound', 'sounds', 'sfx', 'fx', 'effect', 'effects', 'noise', 'ambience', 'ambient', 'atmosphere', 'atmos', 'background', 'loop', 'recording', 'audio', 'clip', 'short', 'long', 'soft', 'loud', 'big', 'small', 'the', 'and', 'with', 'on', 'in', 'of', 'at', 'from', 'into']);
+const SOURCES = ['laser', 'gun', 'gunshot', 'shot', 'roar', 'dog', 'bark', 'footstep', 'step', 'walk', 'motor', 'motorboat', 'boat', 'engine', 'car', 'truck', 'traffic', 'train', 'plane', 'jet', 'helicopter', 'voice', 'speech', 'talk', 'vocal', 'music', 'melody', 'guitar', 'piano', 'drum', 'beat', 'scream', 'laugh', 'baby', 'crowd', 'door', 'phone', 'alarm', 'siren', 'bird', 'cat', 'horse', 'cow', 'spinner', 'keyboard', 'typing', 'clang', 'clank', 'metal', 'glass', 'game', 'retro', '8bit', 'chiptune', 'robot', 'synth', 'notification', 'click', 'button', 'coin'];
+// rough stems, so "rustle" finds "Rustling", "ticking" finds "Tick", "humming" finds "hum"
+const stem = w => { let s = w.replace(/ies$/, 'y'); if (!/ss$/.test(s)) s = s.replace(/(ing|ed|es|e|s|y)$/, '');
+  if (/(ing|ed)$/.test(w)) s = s.replace(/([b-df-hj-np-tv-z])\1$/, '$1'); return s.length >= 3 ? s : w; };
+const SAME = [['whoosh', 'woosh', 'whosh', 'swoosh', 'swosh', 'swish', 'swoop'], ['ding', 'bell', 'chime'], ['boom', 'explosion', 'blast'], ['creak', 'squeak'], ['heartbeat', 'heart beat', 'heart']];
+const flat = s => String(s || '').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().replace(/\.(wav|mp3|flac|ogg|aiff?|m4a)\b/g, ' ');
+export function takeFits(query, title, tags = []) {
+  const qw = words(query), keys = qw.filter(w => !GENERIC.has(w));
+  if (!keys.length) return { ok: true, score: 0 };
+  const T = flat(title), G = flat([].concat(tags).join(' '));
+  const one = (s, k) => { const st = stem(k); return st.length >= 4 ? s.replace(/[^a-z0-9]+/g, '').includes(st) : new RegExp('\\b' + st).test(s); };
+  const has = (s, k) => one(s, k) || (SAME.find(g => g.includes(k)) || []).some(x => one(s, x));
+  const inT = keys.filter(k => has(T, k)), inG = keys.filter(k => !inT.includes(k) && has(G, k));
+  // another sound source named in the title ("laser", "dogs", "footsteps") that the query doesn't mention
+  const foreign = words(T).map(stem).filter(w => SOURCES.some(x => stem(x) === w) && !qw.some(q => q.includes(w) || w.includes(stem(q))));
+  const head = keys[keys.length - 1], cover = (inT.length + inG.length * 0.5) / keys.length;
+  const all = keys.length >= 2 && inT.length === keys.length;      // "night crickets" fully named: a boat in the background is fine
+  const ok = (!foreign.length || all) && cover >= 0.5 && (inT.includes(head) || inT.length / keys.length >= 0.5);
+  return { ok, score: inT.length * 2 + inG.length - foreign.length * 3 - Math.max(0, words(T).length - keys.length) * 0.2, foreign };
+}
+function matches(query, dirs, strict = true) {
   const q = words(query); if (!q.length) return [];
   const idx = readIndex();
-  return dirs.flatMap(listAudio).map(f => {
+  return dirs.flatMap(listAudio).filter(f => { const m = idx[path.basename(f)];   // our downloads: only takes that fit (strict)
+    return !m || m.dropped ? !m : !strict || words(m.query).join(' ') !== q.join(' ') || takeFits(m.query, m.title, m.tags).ok; }).map(f => {
     const meta = idx[path.basename(f)], w = new Set([...words(path.relative(LIB_DIR, f)), ...(meta ? words(meta.query + ' ' + meta.title) : [])]);
     return { f, hits: q.filter(x => w.has(x)).length };
   }).filter(m => m.hits === q.length).map(m => m.f).sort();
@@ -199,8 +225,12 @@ export async function findSound(query, { proj = null, allowNetwork = true, varia
       const { searchSounds, download } = await import('./library.mjs');
       const idx = readIndex();
       const all = await searchSounds(query, { licence, n: 8, maxSeconds: 40 });
-      const cands = all.filter(c => !Object.values(idx).some(x => x.id === c.id));
+      const fit = all.map(c => ({ c, f: takeFits(query, c.title, c.tags) }));
+      let cands = fit.filter(x => x.f.ok && !Object.values(idx).some(y => y.id === x.c.id)).sort((a, b) => b.f.score - a.f.score).map(x => x.c);
+      // nothing on topic and no take at all yet: take the closest one rather than leave the cue silent (render warns)
+      if (!cands.length && !have.length && !dropBroken(matches(query, dirs, false)).length) cands = fit.filter(x => !Object.values(idx).some(y => y.id === x.c.id)).sort((a, b) => b.f.score - a.f.score).slice(0, 1).map(x => x.c);
       if (!all.length) findSound.lastWhy = 'no match on Freesound/Openverse';
+      else if (!fit.some(x => x.f.ok)) findSound.lastWhy = `${all.length} result(s) on Freesound, none about "${query}" (e.g. "${all[0].title.slice(0, 40)}"): try other words`;
       let got = 0, failed = 0;
       for (const c of cands) {                    // the next result when one fails (403s happen), until there are enough takes
         if (have.length + got >= takes) break;
@@ -215,7 +245,7 @@ export async function findSound(query, { proj = null, allowNetwork = true, varia
         if (!isPlayable(out)) { fs.rmSync(out, { force: true }); fs.rmSync(raw, { force: true }); failed++; findSound.lastWhy = 'the download was empty or broken'; continue; }
         got++;
         fs.rmSync(raw, { force: true });
-        idx[path.basename(out)] = { query, id: c.id, title: c.title, creator: c.creator, licence: c.licence, licence_version: c.licence_version, source: c.source, page: c.page };
+        idx[path.basename(out)] = { query, id: c.id, title: c.title, tags: (c.tags || []).slice(0, 12), creator: c.creator, licence: c.licence, licence_version: c.licence_version, source: c.source, page: c.page };
         fs.mkdirSync(LIB_DIR, { recursive: true }); fs.writeFileSync(path.join(LIB_DIR, 'index.json'), JSON.stringify(idx, null, 1));
         console.log(`  + sound "${query}": ${c.title.slice(0, 50)} (${c.licence}, ${c.source})`);
       }
@@ -226,6 +256,11 @@ export async function findSound(query, { proj = null, allowNetwork = true, varia
       findSound.lastWhy = net ? 'sound search unreachable (DNS/timeout): try again later; the local library and the project\'s sfx/ still work' : `search failed: ${String(e.message).slice(0, 80)}`;
     }
   } else if (!have.length && !allowNetwork) findSound.lastWhy = 'not in the library and offline';
+  if (!have.length) {                // no take clearly about it: the closest one, with a warning (better than silence)
+    const idx = readIndex(), loose = dropBroken(matches(query, dirs, false)).sort((a, b) => { const sc = f => { const m = idx[path.basename(f)]; return m ? takeFits(m.query, m.title, m.tags).score : 9; }; return sc(b) - sc(a); });
+    if (loose.length) { have = loose.slice(0, 1); const m = idx[path.basename(have[0])];
+      if (m && !findSound._warned?.has(query)) { (findSound._warned ||= new Set()).add(query); console.warn(`  ! no sound clearly about "${query}": using "${m.title.slice(0, 50)}". Listen to it, or try other words (node scripts/sfx.mjs find "…")`); } }
+  }
   if (!have.length) return null;
   const file = have[Math.abs(variant) % have.length], meta = readIndex()[path.basename(file)];
   return { file, credit: meta ? { title: meta.title, creator: meta.creator, licence: meta.licence, licence_version: meta.licence_version, source: meta.source, page: meta.page } : null };
@@ -286,9 +321,20 @@ function isMainModule(url) {
 if (process.argv[1] && isMainModule(import.meta.url)) {
   const [cmd, ...rest] = process.argv.slice(2);
   const opt = (n, d) => { const i = rest.indexOf('--' + n); return i >= 0 ? rest[i + 1] : d; };
-  if (cmd === 'find') {          // node sfx.mjs find "door creak" [--takes 3] [--licence cc0|safe]
+  if (cmd === 'find') {          // node sfx.mjs find "door creak" [--takes 3] [--licence cc0|safe] [--drop <file>]
+    const drop = opt('drop');
+    if (drop) {                    // a take that sounds wrong: removed, and never fetched again for any query
+      const idx = readIndex(), b = path.basename(drop), m = idx[b];
+      if (!m || m.dropped) { console.log(m ? `${b} was already dropped` : `${b} is not one of the library's downloads (your own files in sfx/ are yours to delete)`); process.exit(m ? 0 : 1); }
+      fs.rmSync(path.join(LIB_DIR, b), { force: true }); idx[b] = { ...m, dropped: true };
+      fs.writeFileSync(path.join(LIB_DIR, 'index.json'), JSON.stringify(idx, null, 1));
+      console.log(`dropped ${b} ("${m.title}"); the next render or find fetches another take for "${m.query}"`); process.exit(0);
+    }
     const q = rest.filter(x => !x.startsWith('--') && x !== opt('takes') && x !== opt('licence')).join(' ');
     const r = await findSound(q, { takes: +opt('takes', 3), licence: opt('licence', 'cc0') });
+    if (r) { const idx = readIndex(), all = dropBroken(matches(q, [LIB_DIR]));   // the takes a cue rotates through
+      console.log(`takes for "${q}" (cues rotate through them; drop a wrong one with --drop <file>):`);
+      for (const f of all) { const m = idx[path.basename(f)]; console.log(`  ${path.basename(f)}  ${m ? '"' + m.title.slice(0, 60) + '"' : '(your own file)'}`); } }
     console.log(r ? `ready: use { "find": "${q}" } in a sfx cue  (${path.relative(SKILL_DIR, r.file)})`
       : /unreachable|search failed/.test(findSound.lastWhy || '') ? findSound.lastWhy
       : `nothing found (${findSound.lastWhy || 'no match'}); try simpler words, or drop your own file into sfx-library/`);

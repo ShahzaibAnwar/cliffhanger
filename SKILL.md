@@ -259,7 +259,7 @@ then cached), so mention it to the user when a reel would clearly benefit.
 (Freesound via Openverse, downloaded once into `sfx-library/` and reused by every project), with a few takes
 per effect for variety. For a specific sound, add a cue `{ "find": "creaky wooden door", "at": "word:door" }`;
 for your own file `{ "file": "sfx/door.wav" }`. Users can drop whole sound packs into `sfx-library/`
-(file names are the search words). `node scripts/sfx.mjs find "<words>"` pre-fetches and lists a sound.
+(file names are the search words). `node scripts/sfx.mjs find "<words>"` pre-fetches a sound and lists its takes; `--drop <file>` removes a wrong one.
 
 ## 7. Final render
 

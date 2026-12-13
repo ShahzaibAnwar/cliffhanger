@@ -910,7 +910,7 @@
         const w = el.offsetWidth, left = o.anchor === 'left';
         if (!w) return;
         // only fix what would really be cut off: keep 4 px inside the frame at this scene's largest camera zoom
-        const cam = S.camera || D.camera || 'push', k = { push: 1.035, pull: 1.04, pan: 1.05, tilt: 1.05, drift: 1.03, crash: 1.04, none: 1 }[cam] || 1.05;
+        const k = camZoom(S);
         const cx = W / 2, L = cx - (cx - 4) / k, R = cx + (W - 4 - cx) / k;
         if (w > R - L) return;
         const nx = left ? Math.min(Math.max(x, L), R - w) : Math.min(Math.max(x, L + w / 2), R - w / 2);
@@ -1552,17 +1552,43 @@
   })();
 
   // ---------- per-frame ----------
+  // camera: a named move ("push"), or { move, amount, to, zoom, at, dur, back }: "amount" makes the move stronger (2 = twice as
+  // far), "to" zooms in on an actor from "at" over "dur" seconds and keeps it framed while it moves, "back" zooms out again.
+  const camOf = s => { const c = s.camera || D.camera || 'push'; return typeof c === 'object' && c ? c : { move: c }; };
+  const camAmt = c => Math.max(0, Math.min(4, +(c.amount ?? D.camera_amount ?? 1) || 0));
+  function camZoom(s) {             // the largest zoom this scene's camera reaches (keeps captions inside the frame)
+    const c = camOf(s), a = camAmt(c), m = c.move || (c.to ? 'none' : 'push');
+    const base = { push: 1 + 0.035 * a, pull: 1 + 0.04 * a, pan: 1 + 0.05 * a, tilt: 1 + 0.05 * a, drift: 1 + 0.03 * a, crash: 1 + 0.04 * a, none: 1 }[m] || 1.05;
+    return base * (c.to ? Math.max(1, +c.zoom || 1.3) : 1);
+  }
   function camera(s, t) {
-    const q = clamp((t - s.start) / s.dur, 0, 1), mode = s.camera || D.camera || 'push';
-    switch (mode) {
-      case 'push': return `scale(${1 + 0.035 * E.io(q)})`;
-      case 'pull': return `scale(${1.04 - 0.035 * E.io(q)})`;
-      case 'pan': return `scale(1.05) translateX(${(0.5 - q) * 30}px)`;
-      case 'tilt': return `scale(1.05) translateY(${(0.5 - q) * 40}px)`;
-      case 'drift': return `scale(1.03) translate(${Math.sin(t * 0.5) * 8}px,${Math.cos(t * 0.4) * 6}px)`;
-      case 'crash': return `scale(${1 + 0.12 * Math.exp(-6 * q)})`;
-      default: return '';
+    const c = camOf(s), a = camAmt(c), q = clamp((t - s.start) / s.dur, 0, 1);
+    let out = '';
+    switch (c.move || (c.to ? 'none' : 'push')) {
+      case 'push': out = `scale(${1 + 0.035 * a * E.io(q)})`; break;
+      case 'pull': out = `scale(${1 + 0.04 * a - 0.035 * a * E.io(q)})`; break;
+      case 'pan': out = `scale(${1 + 0.05 * a}) translateX(${(0.5 - q) * 30 * a}px)`; break;
+      case 'tilt': out = `scale(${1 + 0.05 * a}) translateY(${(0.5 - q) * 40 * a}px)`; break;
+      case 'drift': out = `scale(${1 + 0.03 * a}) translate(${Math.sin(t * 0.5) * 8 * a}px,${Math.cos(t * 0.4) * 6 * a}px)`; break;
+      case 'crash': out = `scale(${1 + 0.12 * a * Math.exp(-6 * q)})`; break;
     }
+    if (!c.to) return out;
+    if (s._camActor === undefined) s._camActor = s._shaker.querySelector(`.actor[data-id="${CSS.escape(String(c.to))}"]`) || null;
+    const el = s._camActor; if (!el) return out;
+    if (!s._camT) { const keep = S; S = s; s._camT = [T(c.at, 0), c.back != null ? T(c.back) : null]; S = keep; }   // cues are words of this scene
+    const [at, back] = s._camT, dur = Math.max(0.1, +c.dur || 1.2);
+    const p = E.io(clamp((t - at) / dur, 0, 1)) * (back != null ? 1 - E.io(clamp((t - back) / dur, 0, 1)) : 1);
+    if (p <= 0) return out;
+    const z = 1 + (Math.max(1, +c.zoom || 1.3) - 1) * p;
+    // where the actor is now, in the scene's own pixels (read with the camera switched off for a moment)
+    const prev = s._shaker.style.transform; s._shaker.style.transform = 'none';
+    const sr = s._shaker.getBoundingClientRect(), ar = el.getBoundingClientRect(), k = sr.width / W || 1;
+    s._shaker.style.transform = prev;
+    const px = (ar.left + ar.width / 2 - sr.left) / k, py = (ar.top + ar.height / 2 - sr.top) / k;
+    // bring it toward the centre, but never so far that the frame shows past the edge of the scene
+    const lx = W / 2 * (1 - 1 / z), ly = H / 2 * (1 - 1 / z);
+    const tx = clamp(W / 2 - px, -lx, lx), ty = clamp(H / 2 - py, -ly, ly);
+    return `${out} scale(${z.toFixed(4)}) translate(${tx.toFixed(1)}px,${ty.toFixed(1)}px)`;
   }
   function frame(s, t) {
     s._shk.x = 0; s._shk.y = 0;

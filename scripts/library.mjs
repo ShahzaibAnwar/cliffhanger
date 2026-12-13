@@ -122,7 +122,7 @@ export async function searchSounds(q, { licence = 'cc0', n = 8, maxSeconds = 60 
   const j = await getJson(`https://api.openverse.org/v1/audio/?q=${encodeURIComponent(q)}&license=${lic.join(',')}&source=freesound&page_size=${Math.min(20, n * 3)}&mature=false`);
   return (j.results || []).filter(r => r.url && (!r.duration || r.duration <= maxSeconds * 1000))
     .map(r => ({ id: 'ov-' + r.id, source: r.source || 'freesound', title: strip(r.title) || q, creator: strip(r.creator), licence: r.license, licence_version: r.license_version || '',
-      url: r.url, page: r.foreign_landing_url || r.url, dur: (r.duration || 0) / 1000 }))
+      url: r.url, page: r.foreign_landing_url || r.url, dur: (r.duration || 0) / 1000, tags: (r.tags || []).map(t => strip(t.name || '')).filter(Boolean) }))
     .sort((a, b) => (a.dur || 9) - (b.dur || 9))          // short, clean one-shots first
     .slice(0, n);
 }

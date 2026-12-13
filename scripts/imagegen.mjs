@@ -226,11 +226,18 @@ async function cfError(r, model) {
   return new Error(`Cloudflare${model ? ' ' + model : ''} ${r.status}: ${t.slice(0, 300)}`);
 }
 // FLUX.2 [klein]/[dev] on Workers AI: multipart form, up to 4 reference images (each under 512x512).
+// FLUX on Cloudflare sometimes flags harmless prompts as NSFW (code 8007), the same way every time: "one ripe yellow
+// banana" is refused twice while "a small bunch of ripe yellow bananas, fruit" works. The last retry rewords it.
+const SAFER = [[/\b(?:one|a|an|single) ((?:\w+ ){0,3})(banana|cucumber|eggplant|aubergine|zucchini|courgette|carrot|sausage|hot dog|peach)\b(?!s)/i, (m, adj, w) => `a small bunch of ${adj}${w === 'peach' ? 'peaches' : w + 's'}`],
+  [/\b(banana|peach)(es|s)?\b/i, m => `${m}, fruit`], [/\b(cucumber|eggplant|aubergine|zucchini|courgette|carrot)s?\b/i, m => `${m}, vegetable`],
+  [/\bnaked\b/gi, 'hairless'], [/\bnude\b/gi, 'plain'], [/\b(bare|shirtless)\b/gi, 'clothed'], [/\bbreast(s)?\b/gi, 'chest'], [/\b(sexy|seductive)\b/gi, '']];
+export function saferPrompt(p) { let o = p; for (const [re, to] of SAFER) o = o.replace(re, to); return o === p ? 'a family-friendly illustration of ' + p : o; }
 async function cloudflareFlux2(prompt, cfg, refPath, aspect) {
   const acct = readEnv('CLOUDFLARE_ACCOUNT_ID'), tok = readEnv('CLOUDFLARE_API_TOKEN');
   const model = /flux-2/.test(cfg.cloudflare_model || '') ? cfg.cloudflare_model : (cfg.cloudflare_ref_model || '@cf/black-forest-labs/flux-2-klein-4b');
   const form = new FormData();
-  form.append('prompt', refPath ? `Keep the exact same person as in image 0: same face, same hair, same clothing and body. ${prompt}` : prompt);
+  const lead = refPath ? 'Keep the exact same person as in image 0: same face, same hair, same clothing and body. ' : '';
+  form.append('prompt', lead + prompt);
   const [fw, fh] = aspect === '9:16' ? [768, 1344] : aspect === '16:9' ? [1344, 768] : [1024, 1024];
   form.append('width', String(fw)); form.append('height', String(fh));
   if (refPath) {
@@ -242,7 +249,8 @@ async function cloudflareFlux2(prompt, cfg, refPath, aspect) {
   let r;
   for (let k = 0; k < 3; k++) {
     r = await netFetch(`https://api.cloudflare.com/client/v4/accounts/${acct}/ai/run/${model}`, { method: 'POST', headers: { Authorization: `Bearer ${tok}` }, body: form });
-    if (r.ok || !/NSFW|flagged/i.test(await r.clone().text())) break;
+    if (r.ok || !/NSFW|flagged|8007/i.test(await r.clone().text())) break;
+    if (k === 1) { form.set('prompt', lead + saferPrompt(prompt)); console.warn('  ! Cloudflare flagged the prompt as unsafe twice: trying once more, reworded'); }
   }
   const ct = r.headers.get('content-type') || '';
   if (!r.ok) throw await cfError(r, model);
@@ -261,9 +269,11 @@ async function cloudflare(prompt, cfg, seed, refPath, aspect) {
   const call = body => netFetch(`https://api.cloudflare.com/client/v4/accounts/${acct}/ai/run/${model}`, {
     method: 'POST', headers: { Authorization: `Bearer ${tok}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   let r = await call({ prompt, steps: Math.min(8, cfg.cloudflare_steps || 6) });
-  for (let k = 0; k < 2 && r.status === 400; k++) {                      // false "NSFW" flags are random: retry; else drop options
+  for (let k = 0; k < 2 && r.status === 400; k++) {                      // false "NSFW" flags: retry, then reword; else drop options
     const t = await r.clone().text();
-    r = /NSFW/i.test(t) ? await call({ prompt, steps: Math.min(8, cfg.cloudflare_steps || 6) }) : await call({ prompt });
+    const flagged = /NSFW|flagged|8007/i.test(t);
+    if (flagged && k === 1) console.warn('  ! Cloudflare flagged the prompt as unsafe twice: trying once more, reworded');
+    r = flagged ? await call({ prompt: k === 1 ? saferPrompt(prompt) : prompt, steps: Math.min(8, cfg.cloudflare_steps || 6) }) : await call({ prompt });
   }
   const ct = r.headers.get('content-type') || '';
   if (!r.ok) throw await cfError(r);
@@ -405,7 +415,7 @@ export function floodKnockout(src, dst) {
     out[i * 4 + 3] = edge ? 150 : 255;
   }
   const r = spawnSync('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${W}x${H}`, '-i', '-', '-frames:v', '1', dst], { input: out, maxBuffer: 1 << 20 });
-  return r.status === 0;
+  return r.status === 0 ? med : false;   // the backdrop colour (truthy) on success
 }
 // Crop empty (transparent) margins so the subject fills the slot it's given; keeps a small border.
 export function autoTrim(file, marginPct = 0.04) {
@@ -521,16 +531,17 @@ export function assessCutout(file) {
 }
 // Floor shadows: generators often put a grey disc or cast shadow under a cut-out, which looks like a sticker in a
 // world scene. Only a band at the very bottom is removed, and only when it looks like a shadow and not like the subject:
-// neutral grey, no dark outline, at least half as wide as the subject, and small (under 25 % of its height and 20 % of
+// neutral grey or a pale tint (a beige ground disc), no dark outline, at least half as wide as the subject, and small (under 25 % of its height and 20 % of
 // its area). A grey subject without a shadow (a mouse) fails those tests and is left alone. Above the band, grey runs
-// that stick out sideways past the subject's feet are trimmed too.
-export function stripFloorShadow(file) {
+// that stick out sideways past the subject's feet are trimmed too. With the backdrop colour (bgRGB), backdrop that was
+// trapped between the legs by the shadow (the flood cut-out couldn't reach it) is removed as well.
+export function stripFloorShadow(file, bgRGB = null) {
   const [W, H] = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', file], { encoding: 'utf8' }).stdout.trim().split(',').map(Number);
   if (!W || !H) return 0;
   const raw = spawnSync('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-i', file, '-f', 'rawvideo', '-pix_fmt', 'rgba', '-'], { maxBuffer: W * H * 4 + 1024 });
   if (raw.status !== 0 || raw.stdout.length < W * H * 4) return 0;
   const px = Buffer.from(raw.stdout), op = i => px[i * 4 + 3] > 40;
-  const shadowish = i => { const r = px[i * 4], g = px[i * 4 + 1], b = px[i * 4 + 2], mx = Math.max(r, g, b), mn = Math.min(r, g, b), L = (r + g + b) / 3; return mx - mn <= 18 && L >= 100 && L <= 252; };
+  const shadowish = i => { const r = px[i * 4], g = px[i * 4 + 1], b = px[i * 4 + 2], mx = Math.max(r, g, b), mn = Math.min(r, g, b), L = (r + g + b) / 3; return L >= 100 && L <= 252 && (mx - mn <= 18 || (L >= 170 && (mx - mn) / mx <= 0.2)); };
   const dark = i => (px[i * 4] + px[i * 4 + 1] + px[i * 4 + 2]) / 3 < 95;
   let y0 = H, y1 = -1, opaque = 0, maxW = 0; const rows = [];
   for (let y = 0; y < H; y++) { let n = 0, sh = 0, dk = 0, a = -1, z = -1;
@@ -545,7 +556,7 @@ export function stripFloorShadow(file) {
   const bandH = y1 - top + 1;
   if (!bandH || bandH > hS * 0.25 || bandN > opaque * 0.2 || bandW < maxW * 0.5) return 0;
   let removed = 0;
-  const clear = i => { if (px[i * 4 + 3]) { px[i * 4 + 3] = 0; removed++; } };
+  const cleared = [], clear = i => { if (px[i * 4 + 3]) { px[i * 4 + 3] = 0; removed++; cleared.push(i); } };
   for (let y = top; y <= y1; y++) for (let x = 0; x < W; x++) { const i = y * W + x; if (op(i) && shadowish(i)) clear(i); }   // the subject's own tip stays
   // shadow that reaches up between the feet or legs: grey pixels connected to the removed band, in the bottom 30 % of the
   // subject. Skipped as a whole if it would take more than 12 % of the picture (then it's probably the subject itself).
@@ -562,6 +573,18 @@ export function stripFloorShadow(file) {
     for (let x = z + 1; x < W; x++) { const i = y * W + x; if (op(i) && shadowish(i)) { clear(i); cut++; } }
     if (!cut) break;
   }
+  // backdrop trapped between the legs by the shadow: backdrop-coloured pixels next to what was just cleared (across a soft
+  // edge up to 3 px wide), in the bottom 60 % of the subject; skipped if it is bigger than 60 % of the rest of the subject (pale subjects get a teal backdrop, see fullPrompt)
+  if (bgRGB && cleared.length) { const lim = y1 - Math.round(hS * 0.6), seen = new Uint8Array(W * H), q = [];
+    const isBg = i => op(i) && Math.hypot(px[i * 4] - bgRGB[0], px[i * 4 + 1] - bgRGB[1], px[i * 4 + 2] - bgRGB[2]) < 24;
+    for (const i of cleared) seen[i] = 1;
+    for (const i of cleared) { const x = i % W, y = (i - x) / W;
+      for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) { const xx = x + dx, yy = y + dy;
+        if (xx < 0 || yy < lim || xx >= W || yy >= H) continue; const j = yy * W + xx; if (!seen[j] && isBg(j)) { seen[j] = 1; q.push(j); } } }
+    const big = () => q.length > (opaque - q.length) * 0.6;
+    for (let k = 0; k < q.length && !big(); k++) { const i = q[k], x = i % W, y = (i - x) / W;
+      for (const j of [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, y > lim ? i - W : -1, y < H - 1 ? i + W : -1]) if (j >= 0 && !seen[j] && isBg(j)) { seen[j] = 1; q.push(j); } }
+    if (!big()) for (const i of q) clear(i); }
   if (!removed) return 0;
   const r = spawnSync('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${W}x${H}`, '-i', '-', '-frames:v', '1', file], { input: px, maxBuffer: 1 << 20 });
   return r.status === 0 ? removed : 0;
@@ -572,7 +595,7 @@ export function postProcess(orig, out, bg, cut, single = false, noShadow = false
   if (!keyed) { fs.copyFileSync(orig, out); return { ok: true }; }
   cleanSpecks(out);
   if (single) keepMain(out);
-  if (noShadow) stripFloorShadow(out);
+  if (noShadow) stripFloorShadow(out, Array.isArray(keyed) ? keyed : null);
   const q = assessCutout(out);
   autoTrim(out);
   return q;
@@ -597,8 +620,13 @@ export function fullPrompt(spec, style) {
   if (st.bg !== 'full' && isScene(spec)) return asScene(st.p(spec.image_prompt));
   const subj = spec.image_prompt + (st.bg !== 'full' ? ', the whole subject, complete and uncropped, centred with empty space all around it' : '')
     + (st.bg === 'dark' ? ', brightly lit from the front, no deep shadows on the subject' : '');
-  return st.p(subj);
+  const p = st.p(subj);
+  // white or pale parts (a white shalwar, a white goat) drawn without an outline melt into a white backdrop and get
+  // cut away with it: the flood cut-out keys whatever flat colour the border has, so ask for a teal backdrop instead
+  return st.cut === 'flood' && PALE.test(spec.image_prompt) && p.includes('pure white background')
+    ? p.replace(/solid pure white background with an empty white margin|plain pure white background/, 'solid flat dark teal background with an empty margin') : p;
 }
+const PALE = /\b(white|whitish|off-white|ivory|cream|creamy|snow|snowy|silver|pale|albino|polar bear|swan|egret|dove|cotton|milk|salt|sugar|rice|ice|chalk|marble|pearl|paper|ghost|cloud)s?\b/i;
 
 export async function generate(spec, theme, cfg, proj, { provider } = {}) {
   const k = genKey(spec, theme, cfg, proj), st = STYLES[k.style], bg = bgOf(spec, st);

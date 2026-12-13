@@ -761,7 +761,7 @@ t('loops, callbacks, localize holds + pad, cue "word:40%", planets, GPU notes, m
       { id: 'd', vo: 'The delta grows every year.', dur: 3 }, { id: 'e', vo: 'But one dam changed that.', dur: 3 }, { id: 'f', vo: 'The end.', dur: 2 }]);
     const lab = h.questionChain([{ id: 'a', vo: 'x y z', opens: 'what is x?', dur: 2 }, { id: 'b', vo: 'q r s', opens: false, dur: 2 }, { id: 'c', vo: 'end', dur: 1 }]);
     const cb = h.classify("Last time, a blind dolphin was trapped in a drying canal. Here's who got it out."), cbs = h.scoreHook("Last time, a blind dolphin was trapped in a drying canal. Here's who got it out.", { long: true });
-    const rel = g.gpuClaim('render', 'test'); const self = g.gpuOthers('render').length; rel();
+    const before = g.gpuOthers('render').length, rel = g.gpuClaim('render', 'test'); const self = g.gpuOthers('render').length - before; rel();   // a real render running meanwhile is fine
     console.log(JSON.stringify({ flat: qc.flat.secs, ids: qc.flat.ids, judged: qc.judged, lab: lab.rows.map(x => x.open), cb: cb.id, cbBand: cbs.band, self }));
   })`], { encoding: 'utf8', cwd: ROOT });
   const o = JSON.parse(r.stdout || '{}');
@@ -812,6 +812,64 @@ t('actor z layers, hidden-actor and late-meter warnings, floor shadows stripped 
   const px = [...spawnSync('ffmpeg', ['-v', 'error', '-i', path.join(proj, 'build', 'stills', '01.png'), '-vf', 'crop=1:1:320:180,format=rgb24', '-f', 'rawvideo', '-'], { maxBuffer: 1 << 16 }).stdout];
   if (!(px[1] > 150 && px[0] < 90)) throw new Error('with "z": 1 the small actor is not in front: ' + px);
   return `disc stripped (${st[0]} px), grey mouse kept, hidden actor flagged, z: 1 in front, late meter flagged`;
+});
+t('camera zoom to an actor, trapped backdrop under a ground disc, pale subjects on teal, safer retry prompt', () => {
+  // a red "table" (top + two legs) standing on a beige disc on white: the white between the legs is closed off by the disc
+  const W = 400, H = 400, rgb = Buffer.alloc(W * H * 3, 255), red = [200, 40, 40], beige = [232, 212, 199];
+  const put = (x, y, c) => rgb.set(c, (y * W + x) * 3);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    if (((x - 200) / 130) ** 2 + ((y - 318) / 14) ** 2 < 1) put(x, y, beige);
+    if ((y >= 100 && y < 170 && x >= 110 && x < 290) || (y >= 170 && y < 316 && ((x >= 110 && x < 160) || (x >= 240 && x < 290)))) put(x, y, red);
+  }
+  const orig = path.join(tmpProj, 'table.orig.png'), out = path.join(tmpProj, 'table.png');
+  sh('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', `${W}x${H}`, '-i', '-', '-frames:v', '1', orig], { input: rgb });
+  const mod = `import('./scripts/imagegen.mjs').then(m => { m.postProcess(process.argv[1], process.argv[2], 'light', 'flood', true, true); console.log(JSON.stringify({ pale: m.fullPrompt({ image_prompt: 'a man in a white shalwar' }, 'flat'), brown: m.fullPrompt({ image_prompt: 'a brown goat' }, 'flat'), safer: m.saferPrompt('one ripe yellow banana') })); })`;
+  const r = JSON.parse(spawnSync(process.execPath, ['-e', mod, orig, out], { encoding: 'utf8', cwd: ROOT }).stdout || '{}');
+  const [cw, ch] = sh('ffprobe', ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', out]).trim().split(',').map(Number);
+  const A = [...spawnSync('ffmpeg', ['-v', 'error', '-i', out, '-vf', 'alphaextract,format=gray', '-f', 'rawvideo', '-'], { maxBuffer: 1 << 22 }).stdout];
+  // after trimming the table fills the picture: legs at the sides, the pocket between them in the lower part
+  const a = (fx, fy) => A[Math.round(fy * (ch - 1)) * cw + Math.round(fx * (cw - 1))];
+  if (a(0.5, 0.75) > 40) throw new Error('the white trapped between the legs was not removed (alpha ' + a(0.5, 0.75) + ')');
+  if (a(0.05, 0.75) < 200 || a(0.5, 0.1) < 200) throw new Error('the table itself lost pixels');
+  if (!/teal background/.test(r.pale) || /teal/.test(r.brown)) throw new Error('pale subject backdrop: ' + r.pale + ' / ' + r.brown);
+  if (!/bunch of ripe yellow bananas, fruit/.test(r.safer)) throw new Error('safer prompt: ' + r.safer);
+  // camera: { to, zoom 2, at 0 } brings the small actor in close; a missing actor id is reported
+  const proj = path.join(tmpProj, 'cam'); fs.mkdirSync(path.join(proj, 'art'), { recursive: true });
+  fs.writeFileSync(path.join(proj, 'art', 'dot.svg'), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="#20D020"/></svg>');
+  fs.writeFileSync(path.join(proj, 'reel.json'), JSON.stringify({ title: 'cam', format: { width: 640, height: 360 }, world: 'void', scenes: [
+    { id: 'a', duration: 3, camera: { to: 'dot', zoom: 2, at: 0, dur: 0.5 }, actors: [{ id: 'dot', svg_file: 'art/dot.svg', w: 60, x: 100, y: 100, move: 'still', shadow: false, drift: 0 }] },
+    { id: 'b', duration: 2, camera: { to: 'ghost' }, actors: [{ id: 'dot', svg_file: 'art/dot.svg', w: 60, x: 320, y: 180, move: 'still', shadow: false, drift: 0 }] }] }));
+  const rr = spawnSync(process.execPath, [path.join(HERE, 'render.mjs'), proj, '--stills', '--offline'], { encoding: 'utf8', cwd: ROOT, maxBuffer: 64 << 20 });
+  if (rr.status !== 0) throw new Error((rr.stderr || rr.stdout).slice(-500));
+  if (!/camera "to": "ghost" is not an actor/.test(rr.stdout + rr.stderr)) throw new Error('missing camera actor not reported');
+  const st = fs.readdirSync(path.join(proj, 'build', 'stills')).filter(f => f.endsWith('.png')).sort()[0];
+  const px = (x, y) => [...spawnSync('ffmpeg', ['-v', 'error', '-i', path.join(proj, 'build', 'stills', st), '-vf', `crop=1:1:${x}:${y},format=rgb24`, '-f', 'rawvideo', '-'], { maxBuffer: 1 << 16 }).stdout];
+  // zoom 2 with the frame kept inside the scene: the dot (100,100, 60 px) lands around (200,180) and is 120 px wide
+  const g = p => p[1] > 150 && p[0] < 90;
+  if (!g(px(200, 180)) || !g(px(250, 225)) || g(px(100, 100))) throw new Error('camera did not zoom in on the actor: ' + [px(200, 180), px(250, 225), px(100, 100)].join(' | '));
+  return 'pocket under the legs removed, table kept, pale prompt on teal, banana reworded, camera zoomed onto the actor, missing actor reported';
+});
+t('sound takes: off-topic titles left out, --drop removes a take, closest take instead of silence', () => {
+  const cases = [['underwater bubbles', 'Retro, Laser Shot 01.wav', false], ['underwater bubbles', 'Bubbling', true], ['whale song', 'Nemean Roar.wav', false],
+    ['whale song', 'LowWhalesong.wav', true], ['underwater ambience', 'motorboat passes underwater sound', false], ['waves on pebble beach', 'footsteps on beach.wav', false],
+    ['waves on pebble beach', 'QuietBeachDistantDogs', false], ['deep boom', 'Deep metal clang', false], ['deep boom', 'Cinematic Boom 3', true],
+    ['paper rustle', 'Paper Rustling 3', true], ['clock ticking', 'Clock Tick (Tik Tak)', true], ['whoosh swoosh', 'Sharp Swosh 18', true], ['night crickets', 'jungle night crickets from boat', true]];
+  // a small library: one take that fits "whale song", one that doesn't
+  const lib = path.join(tmpProj, 'sfxlib-takes'); fs.mkdirSync(lib, { recursive: true });
+  for (const n of ['whale-song-aaaa.mp3', 'whale-song-bbbb.mp3', 'cat-hiss-cccc.mp3']) sh('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'sine=f=300:d=0.6', '-c:a', 'libmp3lame', path.join(lib, n)]);
+  fs.writeFileSync(path.join(lib, 'index.json'), JSON.stringify({ 'whale-song-aaaa.mp3': { query: 'whale song', id: 'ov-a', title: 'LowWhalesong.wav' }, 'whale-song-bbbb.mp3': { query: 'whale song', id: 'ov-b', title: 'Nemean Roar.wav' }, 'cat-hiss-cccc.mp3': { query: 'cat hiss', id: 'ov-c', title: 'Retro Laser Shot' } }));
+  const env = { ...process.env, CLIFF_SFX_LIBRARY: lib };
+  const r = spawnSync(process.execPath, ['-e', `import('./scripts/sfx.mjs').then(async m => { const fits = ${JSON.stringify(cases)}.filter(([q, t, want]) => m.takeFits(q, t).ok !== want).map(x => x[0] + ' / ' + x[1]);
+    const picks = []; for (let v = 0; v < 4; v++) picks.push(require('path').basename((await m.findSound('whale song', { allowNetwork: false, variant: v })).file));
+    const hiss = await m.findSound('cat hiss', { allowNetwork: false }); console.log(JSON.stringify({ fits, picks: [...new Set(picks)], hiss: hiss && require('path').basename(hiss.file) })); })`], { encoding: 'utf8', cwd: ROOT, env });
+  const o = JSON.parse(r.stdout.trim().split('\n').pop() || '{}');
+  if (!o.fits || o.fits.length) throw new Error('take check wrong for: ' + JSON.stringify(o.fits) + r.stderr);
+  if (o.picks.join() !== 'whale-song-aaaa.mp3') throw new Error('off-topic take still rotates in: ' + o.picks);
+  if (o.hiss !== 'cat-hiss-cccc.mp3' || !/no sound clearly about "cat hiss"/.test(r.stderr)) throw new Error('no closest-take fallback with a warning: ' + o.hiss + r.stderr);
+  const d = spawnSync(process.execPath, [path.join(HERE, 'sfx.mjs'), 'find', '--drop', 'whale-song-aaaa.mp3'], { encoding: 'utf8', cwd: ROOT, env });
+  const idx = JSON.parse(fs.readFileSync(path.join(lib, 'index.json'), 'utf8'));
+  if (d.status !== 0 || fs.existsSync(path.join(lib, 'whale-song-aaaa.mp3')) || !idx['whale-song-aaaa.mp3'].dropped) throw new Error('--drop did not remove the take: ' + d.stdout + d.stderr);
+  return `${cases.length} titles judged right, off-topic take skipped, closest take used with a warning, --drop removed a take`;
 });
 const IG = await import('./imagegen.mjs');
 t('local SDXL: GPU only, never the CPU; short prompt + negative', () => {

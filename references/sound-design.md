@@ -94,7 +94,13 @@ anything else warns at render time with the closest name, or use `{ "find": "<wo
   purchased libraries) and name files by what they are.
 - Order for every cue: your file → your folders → real CC0 recording → ElevenLabs AI sound (if on) → preset.
 - Credits for downloaded sounds are added to the project's `credits.json` (CC0 needs none, but it's recorded).
-- `node scripts/sfx.mjs find "glass shatter"` pre-fetches a sound; `node scripts/sfx.mjs library` lists the library.
+- Off-topic takes are left out: a search result is only downloaded when its title names what you asked for (the
+  last real word, "bubbles" in "underwater bubbles", or half the words) and not another sound source you didn't ask
+  for ("Retro Laser Shot", "footsteps on beach", "motorboat passes underwater"). Takes already in the library are
+  checked the same way. If nothing fits at all, the closest take plays with a warning rather than silence.
+- `node scripts/sfx.mjs find "glass shatter"` pre-fetches a sound and lists the takes a cue rotates through, with
+  their titles; `node scripts/sfx.mjs find --drop <file>` removes a take that sounds wrong (it is never fetched again,
+  and the next find or render gets another). `node scripts/sfx.mjs library` lists the library.
 
 ## Real music by mood
 

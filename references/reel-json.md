@@ -66,7 +66,7 @@ reports anything that still runs off the edge.
 | `overlays` | list of extra elements (below) |
 | `cut_sfx` | `false` = no transition sound on this cut |
 | `transition` | how this scene enters: `cut` · `whip` · `glitch` · `zoom` · `slide` · `page` · `flash` · `auto` (default from settings: glitch into dark, whip back to paper, cut otherwise) |
-| `camera` | `push` (default slow push-in) · `pull` · `pan` · `tilt` · `drift` (handheld) · `crash` (fast punch-in that settles) · `none` |
+| `camera` | `push` (default slow push-in) · `pull` · `pan` · `tilt` · `drift` (handheld) · `crash` (fast punch-in that settles) · `none`; or an object `{ "move", "amount", "to", "zoom", "at", "dur", "back" }` for a stronger move or a zoom that follows an actor (world-look.md → Camera) |
 | `headline_fx` | punch-word emphasis: `underline` · `marker` · `shake` (default from settings) |
 | `film_fx` | `false` turns off dust/scratch/flicker on a dark scene |
 | `sfx` | list of sound cues: `[{"at": "word:bang", "type": "boom"}, {"at": 1.2, "prompt": "glass shattering on tile", "dur": 1.5, "fallback": "impact", "vol": 0.6}]` |

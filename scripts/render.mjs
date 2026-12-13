@@ -295,7 +295,14 @@ const SFX_ALIAS = { tick: 'clock', ticking: 'clock', clock_tick: 'clock', bell: 
     for (const k of ['enter', 'motion', 'finish']) check(where, k, o[k]);
     for (const [k, v] of Object.entries(o)) if (v && typeof v === 'object' && k !== 'svg') walk(v, where);
   };
-  for (const sc of reel.scenes) { const w = `scene "${sc.id || '?'}"`; for (const k of ['transition', 'camera', 'look', 'theme']) check(w, k, sc[k]); walk([sc.visual, sc.overlays, sc.beats], w); }
+  for (const sc of reel.scenes) { const w = `scene "${sc.id || '?'}"`; for (const k of ['transition', 'camera', 'look', 'theme']) check(w, k, sc[k]); walk([sc.visual, sc.overlays, sc.beats], w);
+    const cam = sc.camera;
+    if (cam && typeof cam === 'object') {
+      check(w, 'camera', cam.move);
+      const ids = [].concat(sc.actors || []).map((a, i) => a && (a.id || 'actor' + i));
+      if (cam.to != null && !ids.includes(String(cam.to))) console.warn(`! ${w}: camera "to": "${cam.to}" is not an actor in this scene${ids.length ? ` (actors: ${ids.join(', ')})` : ' (it has no actors)'}: the camera won't zoom`);
+      if (cam.zoom != null && !(+cam.zoom >= 1 && +cam.zoom <= 3)) console.warn(`! ${w}: camera zoom ${cam.zoom} is outside 1–3 (1.3 is a clear close-up, 2 a big one)`);
+    } }
   // sound names (cues, ambience, overlay sfx): presets, aliases, or { find / prompt / file }
   const { PRESETS } = await import('./sfx.mjs');
   const sfxOk = n => PRESETS[n] || SFX_ALIAS[n] || ['ai', 'find', 'file'].includes(n);
@@ -492,7 +499,7 @@ const data = {
   size: { w: W, h: H }, layout: reel.layout || null, world: reel.world || null, geo: GEO ? { countries: GEO.countries } : null, mascot: reel.mascot || null, ai_label: reel.ai_label ?? SETTINGS.images?.ai_label ?? false, mouth: MOUTH,
   brand: Object.assign({ name: 'YOUR BRAND', accent: '#C8302A' }, reel.brand || {}),
   scenes, total: TOTAL,
-  transition: ANIM.transition || 'auto', camera: ANIM.camera || 'push', film_fx: ANIM.film_fx !== false,
+  transition: ANIM.transition || 'auto', camera: ANIM.camera || 'push', camera_amount: ANIM.camera_amount ?? 1, film_fx: ANIM.film_fx !== false,
   art_enter: ANIM.sketch_art ? 'sketch' : (ANIM.art_enter || 'fadeUp'), headline_fx: ANIM.headline_fx || null,
   entrance_sfx: (reel.audio?.entrance_sfx ?? SETTINGS.audio?.entrance_sfx ?? true) !== false && reel.audio?.sfx !== false,
   // collage look (from paper cut-out explainers): cut-out finish, stop-motion on twos, scribble wipes
@@ -1073,7 +1080,7 @@ if (flag('no-audio') || !voScenes.length) {
   // without a hard stop ffmpeg sometimes kept running after mix.wav was complete. A time limit backs it up: if ffmpeg
   // is still alive long after, the finished file is used.
   const mixArgs = opt => ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', ...inputs, ...opt, script, '-map', '[out]', '-ac', '2', '-t', TOTAL.toFixed(3), mix];
-  const mixOpts = { encoding: 'utf8', maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'pipe'], timeout: Math.max(180, TOTAL * 3) * 1000, killSignal: 'SIGKILL' };
+  const mixOpts = { encoding: 'utf8', maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'pipe'], timeout: Math.round(Math.max(180, TOTAL * 3) * 1000), killSignal: 'SIGKILL' };
   let mr = spawnSync('ffmpeg', mixArgs(['-/filter_complex']), mixOpts);
   if (mr.status !== 0 && /Unrecognized option '\/filter_complex'|Unrecognized option '-\/filter_complex'|Option \/filter_complex not found/i.test(mr.stderr || ''))
     mr = spawnSync('ffmpeg', mixArgs(['-filter_complex_script']), mixOpts);

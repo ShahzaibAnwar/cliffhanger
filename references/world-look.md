@@ -93,6 +93,27 @@ All take `at` (a time spec: `"word:…"`), and most take `on: "<actor id>"` to r
 
 The old overlays (`stamp`, `arrow`, `counter`, `callout`, `flash`) work on world scenes too; keep them rare.
 
+## Camera
+
+The named moves (`push`, `pan`, …) are gentle on purpose. For more movement, give a scene's `camera` as an object:
+
+| key | what it does |
+|---|---|
+| `move` | the named move underneath (`push` by default, `none` when `to` is set) |
+| `amount` | how strong that move is: `1` normal, `2` twice as far, up to `4`. `"animation": { "camera_amount": 2 }` sets it for every scene |
+| `to` | an actor's `id`: the camera zooms in on it and keeps it framed while it walks or swims |
+| `zoom` | how close, with `to`: `1.3` (default) a clear close-up, `2` a big one (1–3) |
+| `at` / `dur` | when the zoom starts (a time or `"word:…"`, default the scene start) and how long it takes (default 1.2 s) |
+| `back` | when to zoom out again (a time or `"word:…"`); without it the camera stays close until the cut |
+
+```json
+"camera": { "to": "shark", "zoom": 1.6, "at": "word:teeth", "back": "word:but" }
+```
+
+The camera never shows past the edge of the scene: an actor near a corner is framed as close to the centre as that
+allows. Zoom on the word that names the detail ("its **teeth**"), and use one zoom per scene at most: a camera that
+moves all the time stops meaning anything.
+
 ## Pacing in this look
 
 A world scene does not need a cut to change: each label, list item, ring or actor move counts as a new visual in the
