@@ -1249,7 +1249,8 @@
     desert: { c: ['#f0c27a', '#d0894a', '#6d3b22'], motes: 24, fall: 0.3, vig: 0.4 },
     void: { c: ['#20242a', '#15181c', '#0a0b0d'], vig: 0.6 },
   };
-  const hex = c => { const m = String(c).replace('#', ''); const f = m.length === 3 ? m.split('').map(x => x + x).join('') : m; return [0, 2, 4].map(i => parseInt(f.slice(i, i + 2), 16) || 0); };
+  const hex = c => { const rg = /^rgb\(([^)]+)\)/.exec(String(c)); if (rg) return rg[1].split(',').map(v => parseInt(v, 10) || 0);
+    const m = String(c).replace('#', ''); const f = m.length === 3 ? m.split('').map(x => x + x).join('') : m; return [0, 2, 4].map(i => parseInt(f.slice(i, i + 2), 16) || 0); };
   const mixHex = (a, b, k) => { const A_ = hex(a), B = hex(b); return 'rgb(' + A_.map((v, i) => Math.round(v + (B[i] - v) * k)).join(',') + ')'; };
   function worldOf(s) {
     if (s.world === false || s.world === 'none') return null;
@@ -1259,6 +1260,106 @@
     r.preset = WORLDS[r.preset] ? r.preset : 'deep';
     return r;
   }
+  // ---------- ground: a drawn setting under the world (sea surface, seabed, ice, forest, desert, grass) ----------
+  // A bare gradient with one small thing floating in it reads as an empty screen. "ground" draws where the scene is: flat
+  // layers in the world's own colours that drift at different speeds (far ones slower), and a line actors can stand on
+  // ("stand": true) or float at ("stand": "surface" on the sea).
+  const GROUNDS = { sea: 0.44, seabed: 0.8, ice: 0.72, forest: 0.8, desert: 0.76, grass: 0.8, beach: 0.7 };
+  const groundList = o => [].concat(o.ground || []).map(g => (typeof g === 'string' ? { kind: g } : g)).filter(g => g && GROUNDS[g.kind] != null);
+  const UNDERWATER = { deep: 1, shallow: 1, abyss: 1 };
+  function ridge(x0, x1, y, amp, n, seed, sharp) {           // a hill/dune/rock line from x0 to x1, closed to the bottom
+    const pts = []; for (let j = 0; j <= n; j++) pts.push([x0 + (x1 - x0) * j / n, y + (rnd(seed + j * 1.37) - 0.5) * 2 * amp]);
+    let d = `M ${x0} ${H + 10} L ${pts[0][0].toFixed(0)} ${pts[0][1].toFixed(0)}`;
+    for (let j = 1; j < pts.length; j++) {
+      const [px, py] = pts[j - 1], [qx, qy] = pts[j];
+      d += sharp ? ` L ${((px + qx) / 2).toFixed(0)} ${(Math.min(py, qy) - amp * (0.6 + rnd(seed + j * 3.1))).toFixed(0)} L ${qx.toFixed(0)} ${qy.toFixed(0)}`
+        : ` Q ${px.toFixed(0)} ${py.toFixed(0)} ${((px + qx) / 2).toFixed(0)} ${((py + qy) / 2).toFixed(0)}`;
+    }
+    return d + ` L ${x1} ${pts[pts.length - 1][1].toFixed(0)} L ${x1} ${H + 10} Z`;
+  }
+  // "ground": one kind or a list: ["sea", "seabed"] shows a ship on the surface and the floor far below it
+  function buildGround(o, w, s, k) {
+    const list = groundList(o); if (!list.length) return;
+    s._ground = { kinds: list.map(g => g.kind) };
+    const both = list.length > 1;
+    list.forEach((g, n) => groundOne(Object.assign({}, g, both && g.kind === 'sea' && g.line == null ? { line: 0.3 } : {}, both && g.kind === 'seabed' && g.line == null ? { line: 0.86 } : {}), o, w, s, k, n));
+  }
+  function groundOne(g, o, w, s, k, n) {
+    const kind = g.kind, Y = clamp(g.line != null ? +g.line : GROUNDS[kind], 0.15, 0.95) * H, seed = (+g.seed || 0) * 17 + 3 + n * 11;
+    if (kind === 'sea') s._ground.sea = Y; else s._ground.y = Y;
+    const C = c => mixHex(c, '#000000', k), C2 = (c, m, f) => mixHex(mixHex(c, m, f), '#000000', k);
+    const X0 = -140, X1 = W + 140, layers = [];
+    const layer = (speed, z) => { const d = h('div', 'w-layer', w); d.style.zIndex = z || 0;
+      const svg = sv('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, overflow: 'visible' }, d); layers.push({ el: d, speed }); return svg; };
+    const grad = (svg, id, stops) => { const defs = sv('defs', {}, svg), lg = sv('linearGradient', { id, x1: 0, y1: 0, x2: 0, y2: 1 }, defs);
+      stops.forEach(([o_, c]) => sv('stop', { offset: o_, 'stop-color': c }, lg)); return `url(#${id})`; };
+    const sid = s.id + '-' + kind + n;
+    // a sky over land or sea when the preset is an underwater one (the gradient would look like water)
+    if (kind !== 'seabed' && UNDERWATER[o.preset]) {
+      const sky = layer(0); sv('rect', { x: X0, y: -10, width: X1 - X0, height: Y + 20, fill: grad(sky, sid + 'sky', [[0, C('#5f8fae')], [0.7, C('#a9c6d4')], [1, C('#d7e3e2')]]) }, sky);
+    }
+    const sway = [];
+    if (kind === 'sea') {
+      const far = layer(2); if (g.land !== false) far.appendChild(sv('path', { d: ridge(X0, X1, Y - H * 0.018, H * 0.012, 9, seed, false), fill: C2('#4d6a6e', '#000', 0.25), opacity: 0.55 }));
+      const sea = layer(0); sv('rect', { x: X0, y: Y, width: X1 - X0, height: H - Y + 10, fill: grad(sea, sid + 'water', [[0, C('#3f8aa0')], [0.35, C('#1e5b70')], [1, C('#082633')]]) }, sea);
+      const waves = layer(9);
+      for (let j = 0; j < 7; j++) { const yy = Y + (H - Y) * (0.04 + 0.13 * j * j / 6), len = W * (0.1 + 0.12 * rnd(seed + j * 5));
+        const x = X0 + rnd(seed + j * 2.9) * (X1 - X0 - len);
+        sv('path', { d: `M ${x.toFixed(0)} ${yy.toFixed(0)} q ${(len / 4).toFixed(0)} -5 ${(len / 2).toFixed(0)} 0 t ${(len / 2).toFixed(0)} 0`, fill: 'none', stroke: C('#cfeaf0'), 'stroke-width': 2.5 - j * 0.25, opacity: (0.42 - j * 0.04).toFixed(2), 'stroke-linecap': 'round' }, waves); }
+      sv('rect', { x: X0, y: Y - 1.5, width: X1 - X0, height: 3, fill: C('#e6f4f6'), opacity: 0.55 }, waves);
+      // the water in front of a floating actor: its lower part sits in the sea instead of on top of it
+      if ((s.actors || []).some(a => a && a.stand === 'surface')) {
+        const fr = h('div', 'w-front', s._shaker); fr.style.top = Y + 'px'; fr.style.height = (H * 0.11).toFixed(0) + 'px';
+        fr.style.background = `linear-gradient(180deg,${C('#2f7d93')} 0%,${C('#1e5b70')} 55%,transparent 100%)`;
+      }
+    } else if (kind === 'seabed') {
+      const far = layer(2); far.appendChild(sv('path', { d: ridge(X0, X1, Y - H * 0.07, H * 0.05, 7, seed, false), fill: C2('#2f5a66', '#0e3a4e', 0.3), opacity: 0.75 }));
+      const kelp = layer(4);
+      for (let j = 0; j < 14; j++) { const x = X0 + 60 + rnd(seed + j * 4.3) * (X1 - X0 - 120), hh = H * (0.12 + 0.22 * rnd(seed + j * 7.1));
+        if (Math.abs(x - W / 2) < W * 0.16) continue;                       // leave the middle for the actors
+        const gr = sv('g', {}, kelp), col = C2('#4f8a5a', '#1d4a5a', 0.25);
+        for (let b = 0; b < 4; b++) sv('path', { d: `M ${x + b * 9} ${Y + 4} q ${(rnd(seed + j + b) - 0.5) * 50} ${-hh / 2} ${(rnd(seed + j * 3 + b) - 0.5) * 36} ${-hh * (0.7 + 0.3 * rnd(seed + b))}`, fill: 'none', stroke: col, 'stroke-width': 11 - b * 2, 'stroke-linecap': 'round', opacity: 0.85 }, gr);
+        gr.style.transformOrigin = `${x}px ${Y}px`; gr.style.transformBox = 'view-box'; sway.push({ el: gr, ph: rnd(seed + j) * 6, a: 2 + 3 * rnd(seed + j * 9) }); }
+      const bed = layer(6); bed.appendChild(sv('path', { d: ridge(X0, X1, Y, H * 0.018, 10, seed + 5, false), fill: grad(bed, sid + 'sand', [[0, C2('#c4ae80', '#2a6a7a', 0.3)], [1, C2('#6d6249', '#0b2a35', 0.45)]]) }));
+      for (let j = 0; j < 6; j++) { const x = X0 + rnd(seed + j * 6.7) * (X1 - X0), r = 18 + 40 * rnd(seed + j * 2.3);
+        if (Math.abs(x - W / 2) < W * 0.12) continue;
+        sv('ellipse', { cx: x.toFixed(0), cy: (Y + r * 0.25).toFixed(0), rx: r.toFixed(0), ry: (r * 0.55).toFixed(0), fill: C2('#59605e', '#1d4a5a', 0.35) }, bed); }
+    } else if (kind === 'ice') {
+      const far = layer(2); far.appendChild(sv('path', { d: ridge(X0, X1, Y - H * 0.12, H * 0.05, 8, seed, true), fill: C('#c9dce6'), opacity: 0.75 }));
+      const shelf = layer(6); shelf.appendChild(sv('path', { d: ridge(X0, X1, Y, H * 0.006, 12, seed + 3, false), fill: grad(shelf, sid + 'ice', [[0, C('#f2f8fb')], [0.25, C('#cfe3ee')], [1, C('#7fa7bf')]]) }));
+      for (let j = 0; j < 8; j++) { const x = X0 + rnd(seed + j * 3.3) * (X1 - X0);
+        sv('path', { d: `M ${x.toFixed(0)} ${(Y + 8).toFixed(0)} l ${((rnd(seed + j) - 0.5) * 30).toFixed(0)} ${(H * (0.04 + 0.08 * rnd(seed + j * 2))).toFixed(0)}`, stroke: C('#9dbfd1'), 'stroke-width': 2, opacity: 0.7 }, shelf); }
+    } else if (kind === 'forest') {
+      const tree = (svg, x, base, hh, col) => { const wv = hh * (0.32 + 0.12 * rnd(x));
+        sv('path', { d: `M ${(x - wv).toFixed(0)} ${base.toFixed(0)} L ${x.toFixed(0)} ${(base - hh).toFixed(0)} L ${(x + wv).toFixed(0)} ${base.toFixed(0)} Z`, fill: col }, svg);
+        sv('rect', { x: (x - hh * 0.03).toFixed(0), y: base.toFixed(0), width: (hh * 0.06).toFixed(0), height: (hh * 0.12).toFixed(0), fill: col }, svg); };
+      const far = layer(2), farCol = C2('#3e5d4c', '#9fb7b0', 0.35);
+      for (let x = X0; x < X1; x += 26 + 30 * rnd(seed + x)) tree(far, x, Y - H * 0.02, H * (0.1 + 0.08 * rnd(seed + x * 0.3)), farCol);
+      const ground = layer(6); ground.appendChild(sv('path', { d: ridge(X0, X1, Y, H * 0.012, 9, seed + 2, false), fill: grad(ground, sid + 'soil', [[0, C('#3f5a37')], [1, C('#1c2617')]]) }));
+      const near = layer(10), nearCol = C('#16261b');
+      for (const x of [X0 + 40, X0 + 150, W * 0.08, W * 0.9, X1 - 150, X1 - 40]) tree(near, x, Y + H * 0.06, H * (0.42 + 0.18 * rnd(seed + x)), nearCol);
+    } else if (kind === 'beach') {
+      const sea = layer(1), top = Y - H * 0.13;
+      sv('rect', { x: X0, y: top, width: X1 - X0, height: Y - top + 30, fill: grad(sea, sid + 'water', [[0, C('#4f93a6')], [1, C('#2d6f83')]]) }, sea);
+      sv('rect', { x: X0, y: top - 1.5, width: X1 - X0, height: 3, fill: C('#e6f4f6'), opacity: 0.5 }, sea);
+      const sand = layer(6); sand.appendChild(sv('path', { d: ridge(X0, X1, Y, H * 0.008, 10, seed, false), fill: grad(sand, sid + 'sand', [[0, C('#d9c7a0')], [1, C('#a98d62')]]) }));
+      sand.appendChild(sv('path', { d: ridge(X0, X1, Y + 6, H * 0.006, 10, seed + 2, false).replace(/L [^L]*Z$/, ''), fill: 'none', stroke: C('#eef6f2'), 'stroke-width': 4, opacity: 0.55 }));
+      for (let j = 0; j < 10; j++) { const x = X0 + rnd(seed + j * 3.7) * (X1 - X0), yy = Y + H * 0.04 + rnd(seed + j * 5.3) * (H - Y) * 0.8;
+        sv('ellipse', { cx: x.toFixed(0), cy: yy.toFixed(0), rx: (6 + 10 * rnd(seed + j)).toFixed(0), ry: (3 + 4 * rnd(seed + j * 2)).toFixed(0), fill: C('#8f7a55'), opacity: 0.45 }, sand); }
+    } else if (kind === 'desert' || kind === 'grass') {
+      const pal = kind === 'desert' ? ['#d9b98a', '#c99a62', '#a8743f'] : ['#7f9c7a', '#5d7f52', '#3f5f35'];
+      const a = layer(2); a.appendChild(sv('path', { d: ridge(X0, X1, Y - H * 0.1, H * 0.04, 5, seed, false), fill: C2(pal[0], '#cfd8dc', 0.3) }));
+      const b = layer(5); b.appendChild(sv('path', { d: ridge(X0, X1, Y - H * 0.04, H * 0.03, 6, seed + 4, false), fill: C(pal[1]) }));
+      const c = layer(8); c.appendChild(sv('path', { d: ridge(X0, X1, Y, H * 0.015, 8, seed + 8, false), fill: C(pal[2]) }));
+      if (kind === 'grass') for (let j = 0; j < 40; j++) { const x = X0 + rnd(seed + j * 1.9) * (X1 - X0), yy = Y + H * 0.02 + rnd(seed + j * 4.4) * (H - Y) * 0.8;
+        sv('path', { d: `M ${x.toFixed(0)} ${yy.toFixed(0)} l -4 -14 M ${x.toFixed(0)} ${yy.toFixed(0)} l 3 -17 M ${x.toFixed(0)} ${yy.toFixed(0)} l 8 -11`, stroke: C('#2f4a28'), 'stroke-width': 2.5, 'stroke-linecap': 'round', opacity: 0.6 }, c); }
+    }
+    s._ticks.push(t => {
+      const dt = t - s.start;
+      for (const L of layers) if (L.speed) L.el.style.transform = `translateX(${(-Math.min(130, dt * L.speed)).toFixed(1)}px)`;
+      for (const q of sway) q.el.style.transform = `rotate(${(Math.sin(t * 0.8 + q.ph) * q.a).toFixed(2)}deg)`;
+    });
+  }
   function buildWorld(o, bg, s) {
     const P = Object.assign({}, WORLDS[o.preset], o);
     const k = clamp(+o.depth || 0, 0, 1) * 0.78;                    // "depth": 0..1, darker the deeper the story goes
@@ -1267,6 +1368,7 @@
     w.style.background = `linear-gradient(180deg,${cols[0]} 0%,${cols[1]} 48%,${cols[2]} 100%)`;
     if (P.glow) { const g = h('div', 'w-glow', w); g.style.background = `radial-gradient(circle at ${P.glow[0] * 100}% ${P.glow[1] * 100}%,${P.glow[2]}66 0,transparent 36%)`; }
     if (P.surface) h('div', 'w-surface', w);
+    if (groundList(o).some(g => g.kind !== 'seabed')) { if (o.rays == null) o.rays = false; if (o.motes == null && UNDERWATER[o.preset]) o.motes = false; }   // no light shafts or plankton in the open air
     const beams = [], motes = [], stars = [];
     const nR = o.rays === false ? 0 : o.rays === true ? 7 : +(P.rays || 0);
     if (nR) {
@@ -1290,6 +1392,7 @@
       st.style.transform = `translate(${(rnd(j * 1.7 + 2) * W).toFixed(0)}px,${(rnd(j * 5.9 + 4) * H * 0.9).toFixed(0)}px)`;
       stars.push({ el: st, a: 0.35 + 0.6 * rnd(j * 2.1), f: 0.8 + 2.5 * rnd(j * 7.7), ph: rnd(j * 4.4) * 6 });
     }
+    buildGround(o, w, s, k);
     const vig = h('div', 'w-vig', w);
     vig.style.background = `radial-gradient(ellipse 75% 70% at 50% 45%,transparent 40%,rgba(0,0,0,${(+P.vig || 0.5).toFixed(2)}) 100%)`;
     s._ticks.push(t => {
@@ -1353,6 +1456,9 @@
     const dirOf = () => (a.flip != null ? (artLeft ? -1 : 1) * (a.flip ? -1 : 1) : face);
     const pos = t => { const p = base(t), d = dirOf(); return [p[0] + cruise * d * Math.max(0, t - S0), p[1]]; };
     const S0 = S.start, ph = rnd(idx * 3.7 + 1) * 6, move = a.move || 'swim';
+    // "stand": on the ground line (true) or floating at the sea surface ("surface", lower part in the water); "sink" = how much is below the line
+    const G = a.stand && S._ground, gy = G && (a.stand === 'surface' ? (G.sea ?? G.y) : (G.y ?? G.sea)), sink = a.sink != null ? +a.sink : a.stand === 'surface' ? 0.3 : 0.04; let hh = 0;
+    if (a.group_of) el.dataset.group = a.group_of;
     if (!S._actors) S._actors = {};
     S._actors[id] = { pos, w: wpx, el };
     A(el, 'show', t0, a.from ? 0 : (a.fade != null ? +a.fade : (a.at == null ? 0 : 0.5)));
@@ -1367,9 +1473,29 @@
       if (move === 'swim') { bob = Math.sin(t * 1.35 + ph) * 7; rot = Math.sin(t * 1.05 + ph) * 1.8; sk = Math.sin(t * 2.3 + ph) * 1.3; }
       else if (move === 'hover') { bob = Math.sin(t * 1.5 + ph) * 9; }
       else if (move === 'sway') { rot = Math.sin(t * 0.9 + ph) * 3; }
+      if (gy != null) { if (!hh) hh = el.offsetHeight; if (hh) p[1] = gy - hh * (0.5 - sink); }
       el.style.left = p[0].toFixed(1) + 'px'; el.style.top = p[1].toFixed(1) + 'px';
       inner.style.transform = `translateY(${bob.toFixed(1)}px) rotate(${(rot + tilt).toFixed(2)}deg) scaleX(${mirror ? -1 : 1}) skewY(${sk.toFixed(2)}deg)`;
     });
+  }
+  // "group": N turns one actor into a pod, school or herd: N copies around it, a little smaller and hazier further back,
+  // each with its own timing so they don't move in lockstep. "spread" (px or % of the width) sets how far apart.
+  function groupsOf(list) {
+    const out = [];
+    list.forEach((a, k) => {
+      out.push(a); const n = Math.min(40, Math.round(+(a && a.group) || 0)); if (n < 2) return;
+      const id = a.id || 'actor' + k, w0 = actorPx(a), sp = a.spread != null ? PX(a.spread, W, w0) : w0 * 0.9;
+      const x0 = PX(a.x, W, W / 2), y0 = PX(a.y, H, H * 0.5);
+      for (let j = 1; j < n; j++) {
+        const ang = j * 2.39996, r = sp * Math.sqrt(j / n), sc = 0.72 + 0.32 * rnd(k * 31 + j * 7.7), dx = Math.cos(ang) * r * 1.5, dy = Math.sin(ang) * r * 0.55;
+        const c = Object.assign({}, a, { id: id + '-' + (j + 1), group: 0, group_of: id, x: x0 + dx, y: y0 + dy, sfx: undefined,
+          at: a.at != null ? a.at : undefined, far: Math.min(1, (+a.far || 0) + (sc < 0.85 ? 0.25 : 0)), z: (+a.z || 0) - (sc < 0.9 ? 1 : 0),
+          path: a.path && [].concat(a.path).map(p => p && Object.assign({}, p, p.x != null ? { x: PX(p.x, W, x0) + dx } : {}, p.y != null ? { y: PX(p.y, H, y0) + dy } : {})) });
+        if (a.m != null) c.m = +a.m * sc; else c.w = w0 * sc;
+        out.push(c);
+      }
+    });
+    return out;
   }
   // an overlay with "on": "<actor id>" rides along with that actor ("dx"/"dy" offset it)
   // "above": sit just over the actor's top edge; "keep": stay fully inside the frame (labels), even while the actor swims in
@@ -1477,7 +1603,7 @@
     }
     { const ms = (s.actors || []).map(a => +(a && a.m)).filter(m => m > 0);   // true scale: px per metre for actors and rulers with "m"
       s._pxm = +s.scale || +(s._world && s._world.scale) || (ms.length ? (WIDE ? W * 0.58 : W * 0.8) / Math.max(...ms) : 0); }
-    (s.actors || []).forEach((a, k) => { if (a && typeof a === 'object') actor(a, shaker, k); });
+    groupsOf(s.actors || []).forEach((a, k) => { if (a && typeof a === 'object') actor(a, shaker, k); });
     headline(s, shaker);
     const v = s.visual || { type: 'none' };
     (V[v.type] || V.none)(v, shaker);
@@ -1712,6 +1838,27 @@
   }
 
   // ---------- safe-zone check (platform UI covers these areas) ----------
+  // world scenes: how much of the frame the subject fills (largest actor, or a whole group) and which setting it is in.
+  // Read by the render's engagement check: one small thing floating in an empty field reads as a blank screen.
+  window.__worldCheck = function () {
+    const out = [];
+    for (const s of scenes) {
+      if (!s._world || !(s.actors || []).length || s._beatOf) continue;
+      window.__seek(Math.max(s.start, s.start + (s.end - s.start) * 0.6));
+      const groups = {}; let best = 0;
+      s._el.querySelectorAll('.actor').forEach(el => {
+        if (+getComputedStyle(el).opacity < 0.5) return;
+        const r = el.getBoundingClientRect(), w = Math.max(0, Math.min(r.right, W) - Math.max(r.left, 0)), hh = Math.max(0, Math.min(r.bottom, H) - Math.max(r.top, 0));
+        const a = w * hh / (W * H), g = el.dataset.group || el.dataset.id;
+        groups[g] = (groups[g] || 0) + a; best = Math.max(best, a);
+      });
+      const grp = Math.max(0, ...Object.values(groups));
+      out.push({ id: s.id, preset: s._world.preset, ground: s._ground ? s._ground.kinds.join('+') : null, vo: String(s.vo || '').slice(0, 300), fill: +best.toFixed(4), group: +grp.toFixed(4),
+        actors: (s.actors || []).map(a => [a.id, a.image, a.prompt, a.alt, a.stand ? 'stand' : ''].filter(Boolean).join(' ')) });
+    }
+    window.__seek(0);
+    return out;
+  };
   window.__safeCheck = function () {
     const Z = WIDE
       ? [{ n: 'player controls / progress bar', x0: 0, y0: H - 110, x1: W, y1: H }, { n: 'channel watermark corner', x0: W - 200, y0: H - 230, x1: W, y1: H - 110 }]
@@ -1812,7 +1959,7 @@
         window.__seek(when);
         const els = [...s._el.querySelectorAll('.actor')].filter(e => e.offsetWidth && parseFloat(getComputedStyle(e).opacity) > 0.05);
         els.forEach((a, i) => { const ra = a.getBoundingClientRect(), za = +getComputedStyle(a).zIndex || 0;
-          els.forEach((b, j) => { if (a === b) return; const rb = b.getBoundingClientRect(), zb = +getComputedStyle(b).zIndex || 0;
+          els.forEach((b, j) => { if (a === b || a.dataset.group || b.dataset.group) return; const rb = b.getBoundingClientRect(), zb = +getComputedStyle(b).zIndex || 0;
             const inter = Math.max(0, Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left)) * Math.max(0, Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top));
             if ((zb > za || (zb === za && j > i)) && !(+b.dataset.t0 > +a.dataset.t0 + 0.3) && inter >= ra.width * ra.height * 0.9 && !out.some(o => o.scene === s.id && o.what === a.dataset.id + ' behind ' + b.dataset.id))
               out.push({ scene: s.id, zone: `probably hidden: give "${a.dataset.id}" a higher "z" (e.g. "z": 1) to put it in front`, what: a.dataset.id + ' behind ' + b.dataset.id });

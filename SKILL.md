@@ -390,12 +390,14 @@ Show a contact sheet (`--stills`) before the full render.
 
 For animals, oceans, space, scale and "what would happen if" topics, and whenever stills look like slides (a headline
 box on every scene, a small picture beside it). Read references/world-look.md first. In short: `"world": "deep"`
-(or space, night, abyss, void…) draws a living backdrop in code; `actors` are flat cut-outs (`image_prompt` →
+(or space, night, abyss, void…) draws a living backdrop in code, and `"ground"` draws where the scene is (sea surface,
+seabed, ice, forest, desert, grass, beach): never leave a ship, a tree or an animal floating in an empty field; `actors` are flat cut-outs (`image_prompt` →
 the `flat` style on local SDXL, or SVG you draw) that glide, swim and turn on spoken words, sized by `m` (metres) so
-comparisons are true to scale; text is small and rare (`pill`, `line`, `facts`, `checklist`), with graphics that
+comparisons are true to scale (`"stand"` puts them on the ground or the waterline, `"group"` makes a pod or school), big
+enough to fill the frame; text is small and rare (`pill`, `line`, `facts`, `checklist`), with graphics that
 move (`rings`, `reticle`, `spotlight`, `radar`, `meter`, `ruler`). No headline boxes; captions `"style": "clean"`.
-Write the script in pictures: put the viewer in the scene, state a rule and break it, concede what people believe
-then turn it, escalate in threes, compare every number to something human-sized, end on the opening image.
+Write the script in pictures around one question (not a list): put the viewer in the scene, state a rule and break it,
+concede what people believe then turn it (the opening recipe in story-engine.md; the check scores it), escalate in threes, compare every number to something human-sized, end on the opening image.
 
 ## 7.58 Learn from the numbers (after posting)
 

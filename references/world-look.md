@@ -40,6 +40,36 @@ Keys: `depth` 0–1 (darker and fewer rays the deeper the story goes: raise it s
 `rays` (number or false), `motes` (number or false), `colors` ([top, middle, bottom]), `scale` (px per metre, see
 below). The world uses the same seeds in every scene, so particles and rays carry on across hard cuts.
 
+### Ground: draw where the scene is
+
+A gradient with one small thing floating in it reads as an empty screen. A ship belongs on the sea, a tree on the
+ground, a fossil on the seabed. `ground` draws the place under the world, in flat layers that drift at different
+speeds (far ones slower), tinted with the world's `depth`:
+
+```json
+"world": { "preset": "deep", "ground": "sea" },
+"actors": [ { "id": "ship", "image_key": "ship", "w": 760, "x": "52%", "stand": "surface" } ]
+```
+
+| ground | what it draws | stand on it with |
+|---|---|---|
+| `sea` | sky, a far coastline, the sea surface with a bright waterline and waves | `"stand": "surface"`: the hull sits in the water, the lower part behind a band of sea |
+| `seabed` | a sandy floor with rocks, kelp swaying either side (the middle is left clear), a far ridge | `"stand": true` for a wreck, a drill, a crab; swimmers just swim above it |
+| `ice` | a white ice shelf with cracks and pale mountains behind | `"stand": true` |
+| `forest` | far tree line, a ground strip and dark trees framing the edges | `"stand": true` |
+| `desert` | three layers of dunes | `"stand": true` |
+| `grass` | rolling green hills with grass tufts | `"stand": true` |
+| `beach` | a strip of sea behind a sandy shore with a line of surf | `"stand": true` |
+
+Two at once: `"ground": ["sea", "seabed"]` puts the waterline high (30 %) and the floor low (86 %), so a ship floats on
+top (`"stand": "surface"`) while a drill, a wreck or a diver works on the floor far below (`"stand": true`).
+
+Options: `{ "kind": "sea", "line": 0.5, "seed": 2, "land": false }` (`line`: the ground or waterline height as a
+share of the frame, default sea 0.44, beach 0.7, seabed/forest/grass 0.8; `seed`: another layout; `land: false`: no far coast).
+Over an underwater preset, `sea`, `ice`, `forest`, `desert` and `grass` add a sky and turn off the light shafts and
+plankton. The engagement check fails "Scenes show a setting" when a ship, tree, animal or person sits in an empty
+field, and names the ground to add.
+
 ## Actors
 
 ```json
@@ -64,10 +94,14 @@ below). The world uses the same seeds in every scene, so particles and rays carr
 | `faces` | `left` if the picture faces left. Actors turn to face the way they move; `flip` forces a mirror |
 | `silhouette` | true or an opacity (0.8): a black shape, for "something is out there" |
 | `far` | 0–1: haze and blur for distance |
+| `stand` | `true`: stands on the ground line (its bottom on the ground, `y` ignored); `"surface"`: floats at the sea's waterline, about a third under water. `sink` (0–1) sets how much is below the line |
+| `group` | a number (3–40): a pod, a school, a herd from one actor. Copies spread around it, smaller and hazier further back, moving with their own timing. `spread` (px or "%" of the width) sets how far apart |
 | `z` | layer among actors: 0 by default, higher is in front (`"z": 1` puts a tumour on the heart it sits on, `-1` behind); actors always stay above the backdrop and below the spotlight and labels |
 | `glow`, `blur`, `opacity`, `shadow: false`, `until`, `fade`, `sfx` | extras |
 
-Prefer one or two actors per scene. Re-use the same actor across scenes (same `image_key`, same `m`) so the viewer
+Prefer one or two actors per scene, and make them big: the subject should fill at least 5 % of a 16:9 frame
+(7 % of 9:16), and the check flags scenes where it doesn't. Big, cut by the frame edge, beats small and centred. When
+the story is about many animals (a pod hunting, a school fleeing), use `group` instead of one lonely animal. Re-use the same actor across scenes (same `image_key`, same `m`) so the viewer
 follows a character, not a series of pictures.
 
 **Drawing actors in code.** Simple side-view shapes (a diver, a submarine, a boat, a rocket, a person for scale) are

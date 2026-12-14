@@ -850,6 +850,34 @@ t('camera zoom to an actor, trapped backdrop under a ground disc, pale subjects 
   if (!g(px(200, 180)) || !g(px(250, 225)) || g(px(100, 100))) throw new Error('camera did not zoom in on the actor: ' + [px(200, 180), px(250, 225), px(100, 100)].join(' | '));
   return 'pocket under the legs removed, table kept, pale prompt on teal, banana reworded, camera zoomed onto the actor, missing actor reported';
 });
+t('ground layers, actors standing at the waterline, groups, and the setting / frame-fill / opening-recipe checks', () => {
+  const proj = path.join(tmpProj, 'ground'); fs.mkdirSync(path.join(proj, 'art'), { recursive: true });
+  fs.writeFileSync(path.join(proj, 'art', 'ship.svg'), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 100"><rect width="300" height="100" fill="#D02020"/></svg>');
+  fs.writeFileSync(path.join(proj, 'art', 'fish.svg'), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 40"><ellipse cx="60" cy="20" rx="60" ry="20" fill="#E0C020"/></svg>');
+  const still = { move: 'still', shadow: false, drift: 0 };
+  const reel = { title: 'ground', format: { width: 640, height: 360 }, world: 'deep', scenes: [
+    { id: 'a', vo: "Picture this. You're on a ship in open water.", camera: 'none', actors: [{ id: 'ship', svg_file: 'art/ship.svg', w: 80, x: 320, y: 180, ...still }] },
+    { id: 'b', vo: 'Nothing out here can hurt you. But then the water moves.', camera: 'none', world: { preset: 'deep', ground: 'sea' }, actors: [{ id: 'ship', svg_file: 'art/ship.svg', w: 300, x: 320, stand: 'surface', ...still }] },
+    { id: 'c', vo: "Most people think it's a whale. So what is it?", camera: 'none', world: { preset: 'deep', ground: ['sea', 'seabed'] }, actors: [{ id: 'fish', svg_file: 'art/fish.svg', w: 120, x: 320, y: 230, group: 5, spread: 120, ...still }] }] };
+  fs.writeFileSync(path.join(proj, 'reel.json'), JSON.stringify(reel));
+  const r = spawnSync(process.execPath, [path.join(HERE, 'render.mjs'), proj, '--stills', '--offline'], { encoding: 'utf8', cwd: ROOT, maxBuffer: 64 << 20 });
+  const o = (r.stdout || '') + (r.stderr || '');
+  if (r.status !== 0) throw new Error('render failed:\n' + o.slice(-1200));
+  if (!/✘ Scenes show a setting: 1 world scene\(s\).*a in "deep"/.test(o)) throw new Error('ship in empty water not flagged:\n' + o.slice(-1500));
+  if (!/"ground": "sea" \+ "stand": "surface"/.test(o)) throw new Error('no sea hint for the ship:\n' + o.slice(-1500));
+  if (!/✔ Subjects fill the frame: 1\/3 world scenes have a subject under 5% of the frame \(a 0\.9%\)/.test(o)) throw new Error('frame fill not measured right (the group should count as one subject):\n' + o.slice(-1500));
+  if (!/✔ Opening follows the story recipe: 5\/5/.test(o)) throw new Error('opening recipe not recognised:\n' + o.slice(-1500));
+  if (/fish.*behind|behind fish/.test(o)) throw new Error('group copies flagged as hidden actors:\n' + o.slice(-1500));
+  const px = (f, x, y) => [...spawnSync('ffmpeg', ['-v', 'error', '-i', path.join(proj, 'build', 'stills', f), '-vf', `crop=1:1:${x}:${y},format=rgb24`, '-f', 'rawvideo', '-'], { maxBuffer: 1 << 16 }).stdout];
+  // sea line 0.44 × 360 = 158; the 300×100 hull sinks 30 %: red above the line, tinted water over its lower part
+  const top = px('02.png', 320, 110), low = px('02.png', 320, 178), sky = px('02.png', 320, 40);
+  if (!(top[0] > 150 && top[1] < 90)) throw new Error('ship hull not above the waterline: ' + top);
+  if (!(low[0] < top[0] - 40)) throw new Error('no water in front of the hull below the line: ' + low + ' vs ' + top);
+  if (!(sky[2] > 110 && sky[2] > sky[0] + 15)) throw new Error('no sky over the sea: ' + sky);
+  const yellow = [140, 200, 260, 320, 380, 440, 500].map(x => px('03.png', x, 230)).filter(p => p[0] > 150 && p[1] > 120 && p[2] < 110).length;
+  if (yellow < 3) throw new Error('group did not spread copies across the frame (' + yellow + ' yellow samples)');
+  return 'ship flagged in empty water with a sea hint, hull floats at the waterline under a sky, group spread and counted as one subject, recipe 5/5';
+});
 t('sound takes: off-topic titles left out, --drop removes a take, closest take instead of silence', () => {
   const cases = [['underwater bubbles', 'Retro, Laser Shot 01.wav', false], ['underwater bubbles', 'Bubbling', true], ['whale song', 'Nemean Roar.wav', false],
     ['whale song', 'LowWhalesong.wav', true], ['underwater ambience', 'motorboat passes underwater sound', false], ['waves on pebble beach', 'footsteps on beach.wav', false],

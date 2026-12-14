@@ -432,6 +432,9 @@ html,body{width:1080px;height:1920px;overflow:hidden;background:#000}
 .world .w-surface{position:absolute;left:-5%;right:-5%;top:0;height:9%;background:linear-gradient(180deg,rgba(220,250,255,.55),rgba(220,250,255,0));filter:blur(6px)}
 .world .w-rays{position:absolute;inset:0;filter:blur(16px);mix-blend-mode:screen;pointer-events:none}
 .world .w-rays i{position:absolute;top:-8%;height:118%;transform-origin:50% 0;background:linear-gradient(180deg,rgba(214,246,255,.95),rgba(214,246,255,.35) 40%,rgba(214,246,255,0) 85%)}
+.world .w-layer{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none}
+.world .w-layer svg{position:absolute;left:0;top:0;overflow:visible}
+.w-front{position:absolute;left:-12%;right:-12%;z-index:13;opacity:.5;pointer-events:none;border-top:2px solid rgba(230,244,246,.6)}
 .world .w-mote,.world .w-star{position:absolute;left:0;top:0;border-radius:50%;background:#EAF8FF}
 .world .w-star{background:#fff;box-shadow:0 0 6px rgba(255,255,255,.7)}
 .has-world .grain{opacity:.05}

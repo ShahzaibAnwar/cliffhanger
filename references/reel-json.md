@@ -60,9 +60,10 @@ reports anything that still runs off the edge.
 | `bg_image`, `bg_motion` | photo theme background (`kenburns` / `kenout` / `drift`); `photo_shade: false` drops the dark top/bottom shade |
 | `ink` | an ink story scene: shots of an ink-style picture filmed by a 3D camera, cut on spoken words (`[{ "image_prompt": "…", "move": "push", "at": "word:x" }, …]`), instead of `visual`. Full-frame (theme `photo`). `ink_style`, `ink_grade` per scene or reel. See ink-stories.md |
 | `visual` | the main component (below) |
+| `beat` | which opening move this line is, for the "Opening follows the story recipe" check: `"you"` (puts the viewer there), `"rule"`, `"break"`, `"myth"` (the usual answer), `"question"`, or a list. Optional: without it the check guesses from cue words (story-engine.md) |
 | `opens` | the question this line leaves in the viewer's head (`"why was the car at the airport?"`), or `false` when it closes one on purpose. Optional: the loops advice (story-engine.md) uses it instead of guessing |
-| `world` | world look: a backdrop drawn in code (`"deep"`, `"shallow"`, `"abyss"`, `"space"`, `"night"`, `"dusk"`, `"desert"`, `"void"`, or `{ "preset", "depth", "rays", "motes", "colors", "scale" }`); `false` turns a reel-level world off for this scene. See world-look.md |
-| `actors` | world look: cut-outs or drawings that move through the scene (`[{ "id", "image_prompt" / "svg_file", "m", "x", "y", "from", "path", "exit", "move", "silhouette", "far" }]`), sized by `m` (metres) to one scale. See world-look.md |
+| `world` | world look: a backdrop drawn in code (`"deep"`, `"shallow"`, `"abyss"`, `"space"`, `"night"`, `"dusk"`, `"desert"`, `"void"`, or `{ "preset", "depth", "rays", "motes", "colors", "scale", "ground" }`; `ground`: `"sea"`, `"seabed"`, `"ice"`, `"forest"`, `"desert"`, `"grass"`, `"beach"`, or a list such as `["sea", "seabed"]`); `false` turns a reel-level world off for this scene. See world-look.md |
+| `actors` | world look: cut-outs or drawings that move through the scene (`[{ "id", "image_prompt" / "svg_file", "m", "x", "y", "from", "path", "exit", "move", "silhouette", "far", "stand", "group" }]`), sized by `m` (metres) to one scale. See world-look.md |
 | `overlays` | list of extra elements (below) |
 | `cut_sfx` | `false` = no transition sound on this cut |
 | `transition` | how this scene enters: `cut` · `whip` · `glitch` · `zoom` · `slide` · `page` · `flash` · `auto` (default from settings: glitch into dark, whip back to paper, cut otherwise) |

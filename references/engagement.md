@@ -49,6 +49,14 @@ Research summary dated November 2026; packaging rules added December 2026.
     repetitive/mass-produced content from monetization (Jul 2025); Instagram reduces reach for reposts. [P] (YT3, IG4)
 15. Drawn, step-by-step explanation beats slide-style frames (1.5–2× engagement in lecture video data). [S] (GU)
 
+**Picture and story (world look)**
+24. ✓ The subject fills the frame: at least 5 % of a 16:9 frame (7 % of 9:16) in most world scenes. Small subjects in
+    big empty fields read as a blank screen. [C]
+25. ✓ Every scene shows a setting: a ship on the sea, a tree on the ground, not floating in an empty field
+    (world-look.md, Ground). [C]
+26. ✓ The opening follows the recipe of the long-form hits: put the viewer there, state a rule, break it, knock down
+    the usual answer, ask the one question (story-engine.md, "The opening recipe"). [C]
+
 **Long-form YouTube (16:9)**
 16. Deliver the title's promise in the first 30 s (YouTube shows the share still watching at 0:30). [P] (YT4)
 17. Chapters: first at 0:00, at least 3, each ≥ 10 s (`chapters.txt` is checked). [P] (YT5)

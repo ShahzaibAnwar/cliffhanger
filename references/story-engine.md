@@ -112,6 +112,26 @@ longest stretch with nothing to wonder about; the render shows the same as advic
 a look past ~12 s in a reel, ~30 s in a long video). It guesses from cue words unless scenes carry `opens`, so
 treat it as a pointer to read those lines again, not a score.
 
+## The opening recipe (checked)
+
+The whale explainers with millions of views open the same way, in about the first 40 seconds:
+
+1. **Put the viewer there.** "Picture this. You're floating in open water." Second person, present tense.
+2. **State a rule.** "Nothing out here is looking for you."
+3. **Break it.** "Then you feel a knocking in your chest."
+4. **Knock down the usual answer.** "Most people would guess the orca. And yes, orcas hunt big prey. But…" Name two or
+   three suspects, grant what is true, cross them out. On screen, show them as cards and strike them.
+5. **Ask the one question** the whole video answers. Then answer it slowly, with each section closing one smaller
+   question and opening the next.
+
+One question for the whole video beats a list ("4 lies your brain tells you", "5 strangest fossils"). A list spreads
+the viewer's interest over items they can skip; one mystery holds it to the end. If the topic is a list, find the one
+question behind it ("why is your brain lying about time at all?") and make the items the evidence.
+
+The engagement check scores this as "Opening follows the story recipe": 4 of the 5 in the first 50 s of a long video,
+3 of 5 in the first 15 s of a reel. It guesses from cue words (English, Urdu, Hindi); label the lines with
+`"beat": "you" | "rule" | "break" | "myth" | "question"` to tell it exactly.
+
 ## Story shapes from long explainers that hold viewers
 
 Patterns shared by animal / science explainers that keep millions of viewers for 10 minutes. They work at 60 s too.

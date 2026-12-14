@@ -572,6 +572,7 @@ try {      // every sound cue and its time, so what will play can be checked bef
   fs.writeFileSync(path.join(build, 'sfx.json'), JSON.stringify(events.map(e => ({ t: +(+e.t).toFixed(2), type: e.type, vol: e.vol, ...(e.find ? { find: e.find } : {}), ...(e.prompt ? { prompt: e.prompt } : {}) })), null, 1));
 } catch { /* not needed to render */ }
 const fellBack = await page.evaluate(() => window.__fallbacks || 0);
+const WORLDCHK = await page.evaluate(() => (window.__worldCheck ? window.__worldCheck() : [])).catch(() => []);
 if (fellBack) console.warn(`! ${fellBack} image(s) failed to load in the browser; their hand-drawn fallback was used.`);
 const cdp = await page.context().newCDPSession(page);
 async function grabOn(pg, session, time, type = 'jpeg', quality = parseInt(opt('quality', '90'), 10)) {
@@ -691,7 +692,52 @@ function engagementCheck() {
       loops = { ok, detail: detail + (labelled ? '' : ' (a rough guess from cue words)'), fix };
     }
   }
-  // 9. 16:9: end card long enough for YouTube end screens (5–20 s)
+  // 9. world scenes: the subject fills the frame, and the scene shows where it is (WORLDCHK is measured in the page)
+  const WC = (WORLDCHK || []).filter(c => main.some(x => x.id === c.id));
+  if (WC.length >= 2) {
+    const minFill = WIDE ? 0.05 : 0.07, small = WC.filter(c => Math.max(c.fill, c.group) < minFill);
+    add(small.length <= Math.max(1, Math.floor(WC.length * 0.2)), 'Subjects fill the frame',
+      small.length ? `${small.length}/${WC.length} world scenes have a subject under ${Math.round(minFill * 100)}% of the frame (${small.slice(0, 5).map(c => `${c.id} ${(Math.max(c.fill, c.group) * 100).toFixed(1)}%`).join(', ')})` : `every world scene's subject fills at least ${Math.round(minFill * 100)}% of the frame`,
+      `make the subject bigger ("w" or "m"), crop it by the frame edge, add a "group" (a pod, a school, a herd), or a camera zoom "to" it: ${small.slice(0, 4).map(c => c.id).join(', ')}`);
+    const SEA = /\b(ship|boat|icebreak\w*|vessel|yacht|ferry|tanker|trawler|sailboat|canoe|raft|kayak|buoy|oil rig)\b/i, SUNK = /\b(wreck|sunk|sunken|submarine|sub)\b/i;
+    const LAND = /\b(tree|trees|forest|fern|ferns|palm|conifer|beech|pine|oak|bush|plant|dinosaur|dino|frog|tent|explorer|scientist|person|man|woman|boy|girl|child|people|house|hut|car|truck|horse|deer|elephant|lion|tiger|camel|cow|dog|cat|bear|wolf|fox|mountain|building|tower|castle|drill tower|rover|soldier|farmer)\b/i;
+    const nowhere = WC.filter(c => {
+      if (c.ground) return false;
+      const txt = c.actors.join(' ').replace(/[-_/.]/g, ' ');
+      if (SEA.test(txt) && !SUNK.test(txt)) return true;                // a ship never belongs in an empty field: it floats on the sea
+      return LAND.test(txt) && !['deep', 'shallow', 'abyss'].includes(c.preset);   // void / space / sky presets: a tree or a frog in nowhere (exhibits like fossils and bones are fine in void)
+    });
+    const hint = c => { const txt = c.actors.join(' ').replace(/[-_/.]/g, ' ') + ' ' + c.vo;
+      return /\b(beach|shore|coast|seaside)\b/i.test(txt) ? `${c.id}: "ground": "beach" + "stand": true` : SEA.test(txt) && /\b(seafloor|seabed|sea floor|ocean floor|drill)\b/i.test(txt) ? `${c.id}: "ground": ["sea", "seabed"], the ship "stand": "surface"` : SEA.test(txt) ? `${c.id}: "ground": "sea" + "stand": "surface"` : /\b(tree|trees|forest|rainforest|fern|ferns|palm|conifer|beech|frog|dinosaur|dino)\b/i.test(txt) ? `${c.id}: "ground": "forest"` : /\b(ice|antarctic|antarctica|arctic|polar|snow|tent|explorer)\b/i.test(txt) ? `${c.id}: "ground": "ice"` : `${c.id}: "ground": "grass" or "desert"`; };
+    add(!nowhere.length, 'Scenes show a setting', nowhere.length ? `${nowhere.length} world scene(s) put a ship, tree, animal or person in an empty field (${nowhere.slice(0, 5).map(c => `${c.id} in "${c.preset}"`).join(', ')})` : 'every subject is somewhere: sea, seabed, land, ice or open water',
+      `draw where they are and stand them on it: ${nowhere.slice(0, 4).map(hint).join('; ')} (references/world-look.md, Ground)`);
+  }
+  // 10. the opening follows the recipe of the long-form hits: put the viewer there, state a rule, break it, knock down
+  // the usual answer, ask the one question. Scenes can label their beat ("beat": "you" | "rule" | "break" | "myth" | "question").
+  {
+    const span = WIDE ? 50 : 15, early = main.filter(x => x.vo && x.start < span);
+    if (early.length >= 2) {
+      const CUE = {
+        you: /\b(you|you're|you'd|you'll|your|imagine|picture this)\b|آپ|تم |تصور|سوچیں|आप|तुम|कल्पना/i,
+        rule: /\b(nothing|no one|nobody|never|always|every|the rule|almost nothing|no animal|none)\b|کبھی نہیں|کوئی نہیں|کچھ نہیں|ہمیشہ|कभी नहीं|कोई नहीं|कुछ नहीं|हमेशा/i,
+        brk: /\b(except|but|until|then one|and yet|yet)\b|لیکن|مگر|سوائے|پھر|लेकिन|मगर|सिवाय|फिर/i,
+        myth: /\b(most people|you'd think|you would think|you might think|you probably think|everyone (thinks|knows|assumes)|the usual answer|textbooks? say|we were told|you were told)\b|زیادہ تر لوگ|اکثر لوگ|سمجھتے ہیں|ज़्यादातर लोग|ज्यादातर लोग|सोचते हैं/i,
+        question: /[?\u061F\uFF1F]/,
+      };
+      const lab = x => [].concat(x.beat || []).map(b => (b === 'break' ? 'brk' : b));
+      const got = {};
+      early.forEach((x, k) => { const v = String(x.vo);
+        for (const b of lab(x)) got[b] = true;
+        for (const b of Object.keys(CUE)) if (CUE[b].test(v) && (b !== 'brk' || got.rule || k > 0)) got[b] = true;
+        if (x.opens) got.question = true; });
+      const names = { you: 'puts the viewer there', rule: 'states a rule', brk: 'breaks it', myth: 'knocks down the usual answer', question: 'asks the question' };
+      const have = Object.keys(names).filter(b => got[b]), miss = Object.keys(names).filter(b => !got[b]), need = WIDE ? 4 : 3;
+      const labelled = early.some(x => x.beat);
+      add(have.length >= need, 'Opening follows the story recipe', `${have.length}/5 in the first ${span} s: ${have.map(b => names[b]).join(', ') || 'none'}${labelled ? '' : ' (a rough guess from cue words; label scenes with "beat")'}`,
+        `add: ${miss.map(b => names[b]).join(', ')} (references/story-engine.md, "The opening recipe")`);
+    }
+  }
+  // 11. 16:9: end card long enough for YouTube end screens (5–20 s)
   if (WIDE) { const endDur = (main[main.length - 1] || {}).dur || 0; add(endDur >= 8, 'End card covers the end screen', `last scene ${endDur.toFixed(1)} s`, 'give the end card "min": 18 so YouTube end-screen elements fit'); }
   const score = out.filter(x => x.ok).length;
   // hook panel (hooks.mjs): advice only, not part of the score; English hooks only
