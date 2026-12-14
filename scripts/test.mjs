@@ -1059,6 +1059,70 @@ t('a YouTube Studio download is matched to its videos; your numbers flag risky s
   if (!(dot > 0.0005) || dot2 > 0.00005) throw new Error(`the small one for scale: ${dot.toFixed(4)} on the cover, ${dot2.toFixed(5)} on the variant without it`);
   return `3 videos matched by title from one Studio zip (absolute column); "actors" found as the leak; new video's b, c named; poster: subject off the edge, dark world, words, scale dot; variant without it`;
 });
+t('music swells, drops to near-silence just before a reveal, and comes back', () => {
+  const proj = path.join(tmpProj, 'musicdrop'); fs.rmSync(proj, { recursive: true, force: true }); fs.mkdirSync(path.join(proj, 'build', 'vo'), { recursive: true });
+  for (const [id, d] of [['a', 8], ['b', 8], ['c', 6]]) { const r = spawnSync('ffmpeg', ['-nostdin', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=mono', '-t', String(d), path.join(proj, 'build', 'vo', id + '.wav')]); if (r.status !== 0) throw new Error(String(r.stderr)); }
+  const W = w => [{ w, s: 0.1, e: 0.5 }];
+  fs.writeFileSync(path.join(proj, 'build', 'timings.json'), JSON.stringify({ scenes: { a: { file: 'build/vo/a.wav', duration: 8, words: W('one') }, b: { file: 'build/vo/b.wav', duration: 8, words: W('two') }, c: { file: 'build/vo/c.wav', duration: 6, words: W('three') } } }));
+  fs.writeFileSync(path.join(proj, 'reel.json'), JSON.stringify({ title: 'music', format: { width: 640, height: 360 }, audio: { bed: 'tension', bed_volume: 0.1 }, scenes: [
+    { id: 'a', vo: 'one', camera: 'none', headline: ['A'] }, { id: 'b', vo: 'two', camera: 'none', headline: ['B'], reveal: true, reveal_sfx: false }, { id: 'c', vo: 'three', camera: 'none', headline: ['C'] }] }));
+  const r = spawnSync(process.execPath, [path.join(HERE, 'render.mjs'), proj, '--offline'], { encoding: 'utf8', cwd: ROOT, maxBuffer: 64 << 20 });
+  const o = (r.stdout || '') + (r.stderr || '');
+  if (r.status !== 0) throw new Error('render failed:\n' + o.slice(-1500));
+  if (!/swells and drops before 1 reveal/.test(o)) throw new Error('no music-drop line in the render output');
+  const vid = path.join(proj, 'out', fs.readdirSync(path.join(proj, 'out')).find(f => f.endsWith('.mp4')));
+  const rev = JSON.parse(fs.readFileSync(path.join(proj, 'out', 'timeline.json'), 'utf8')).scenes.find(x => x.id === 'b').start;
+  const vol = (ss, d) => +((/mean_volume: (-?[\d.]+) dB/.exec(spawnSync('ffmpeg', ['-hide_banner', '-nostdin', '-ss', String(ss), '-t', String(d), '-i', vid, '-vn', '-af', 'volumedetect', '-f', 'null', '-'], { encoding: 'utf8' }).stderr) || [])[1] ?? -99);
+  const before = vol(rev - 3, 1), drop = vol(rev - 0.55, 0.45), after = vol(rev + 3, 1.5);
+  if (!(before - drop >= 25)) throw new Error(`no drop before the reveal: ${before} dB, then ${drop} dB just before it`);
+  if (!(after - drop >= 20)) throw new Error(`music did not come back: ${after} dB after vs ${drop} dB in the drop`);
+  return `music ${before} dB → ${drop} dB just before the reveal at ${rev.toFixed(1)} s → ${after} dB after`;
+});
+const { checkScript } = await import('./scriptcheck.mjs');
+t('script check: weak hook, fact pile, no "you", answered question, stock phrase; Urdu too', () => {
+  const en = checkScript({ format: { width: 1920, height: 1080 }, scenes: [
+    { id: 'a', vo: 'This is a place.' },
+    { id: 'b', vo: 'It is 4,000 metres high. The peak is 3,200 years old. It gets 12 metres of snow. The base is 40 kilometres wide.' },
+    { id: 'c', vo: 'Why did it grow? Because the plates pushed it up. ' + 'The rock moved slowly over a very long time and the ice came later in the north. '.repeat(14) },
+    { id: 'd', vo: "Interestingly, it's worth noting that the story ends here." }] });
+  const kinds = new Set(en.notes.map(n => n.kind));
+  for (const k of ['hook', 'fact pile', 'no "you"', 'answered', 'stock phrase']) if (!kinds.has(k)) throw new Error(`no "${k}" note: ${[...kinds].join(', ')}`);
+  if (en.notes[0].kind !== 'hook') throw new Error('weak hook should come first: ' + en.notes[0].kind);
+  const good = checkScript({ scenes: [{ id: 'a', vo: 'You have a bone in your ear smaller than a grain of rice. Why would a body need it?' }, { id: 'b', vo: 'You hear with it right now.' }] });
+  if (good.notes.some(n => n.kind === 'fact pile' || n.kind === 'no "you"' || n.kind === 'stock phrase')) throw new Error('false notes on a good script: ' + good.notes.map(n => n.kind));
+  const ur = checkScript({ scenes: [{ id: 'a', vo: 'یہ انٹارکٹکا ہے۔ کیسے؟ جواب ہوا میں تھا۔' }] });
+  if (ur.lang !== 'ur' || !ur.notes.some(n => n.kind === 'answered')) throw new Error('Urdu not read: ' + JSON.stringify(ur).slice(0, 300));
+  return `${en.notes.length} notes on the bad script (hook first), none of those on the good one; Urdu read`;
+});
+t('shorts: picks stretches that start on a scene and end on a sentence, renders 9:16 with an end card', () => {
+  const proj = path.join(tmpProj, 'shorts'); fs.rmSync(proj, { recursive: true, force: true }); fs.mkdirSync(path.join(proj, 'out'), { recursive: true });
+  const r0 = spawnSync('ffmpeg', ['-nostdin', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=640x360:rate=25', '-f', 'lavfi', '-i', 'sine=frequency=330:sample_rate=48000', '-t', '40',
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', path.join(proj, 'out', 'long.mp4')]);
+  if (r0.status !== 0) throw new Error(String(r0.stderr));
+  const lines = ['Your ear hides a bone smaller than a grain of rice.', 'It moves every time you hear a word.', 'Doctors found it in 1546.', 'Nobody knew what it did.',
+    'Then a surgeon tried something strange.', 'He listened through a dead man.', 'Why would that work?', 'The bone still carried sound.'];
+  const srt = lines.map((l, i) => `${i + 1}\n00:00:${String(i * 5).padStart(2, '0')},000 --> 00:00:${String(i * 5 + 4).padStart(2, '0')},500\n${l}\n`).join('\n');
+  fs.writeFileSync(path.join(proj, 'out', 'long.srt'), srt);
+  fs.writeFileSync(path.join(proj, 'out', 'timeline.json'), JSON.stringify({ total: 40, format: '640x360', scenes: lines.map((l, i) => ({ id: 's' + i, start: i * 5, end: i * 5 + 5, vo: l })) }));
+  fs.writeFileSync(path.join(proj, 'reel.json'), JSON.stringify({ title: 'The Ear Bone', scenes: lines.map((l, i) => ({ id: 's' + i, vo: l, ...(i === 7 ? { reveal: true } : {}) })) }));
+  const r = spawnSync(process.execPath, [path.join(HERE, 'shorts.mjs'), proj, '--n', '2', '--min', '12', '--max', '18'], { encoding: 'utf8', cwd: ROOT, maxBuffer: 64 << 20 });
+  const o = (r.stdout || '') + (r.stderr || '');
+  if (r.status !== 0) throw new Error('shorts failed:\n' + o.slice(-1200));
+  const sd = path.join(proj, 'out', 'shorts'), made = fs.readdirSync(sd).filter(f => f.endsWith('.mp4'));
+  if (made.length !== 2) throw new Error('expected 2 shorts, got ' + made.join(', ') + '\n' + o);
+  for (const f of made) {
+    const p = JSON.parse(spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type,width,height:format=duration', '-of', 'json', path.join(sd, f)], { encoding: 'utf8' }).stdout);
+    const v = p.streams.find(s => s.codec_type === 'video'), d = +p.format.duration;
+    if (v.width !== 1080 || v.height !== 1920 || !p.streams.some(s => s.codec_type === 'audio')) throw new Error(`${f}: ${v.width}x${v.height}, audio ${p.streams.map(s => s.codec_type)}`);
+    if (!(d >= 13.5 && d <= 21)) throw new Error(`${f}: ${d} s, outside the 12–18 s window plus the 2 s card`);
+  }
+  const sec = x => { const [m, z] = x.split(':'); return +m * 60 + +z; };
+  const picks = [...o.matchAll(/^\s+\d\. (\d+:\d\d)–(\d+:\d\d)/gm)].map(m => [sec(m[1]), sec(m[2])]);
+  if (picks.some(([p]) => p % 5) || picks.some((p, i) => i && p[0] < picks[i - 1][1])) throw new Error('picks do not start on scenes or overlap:\n' + o);
+  const md = fs.readFileSync(path.join(sd, 'shorts.md'), 'utf8');
+  if (!/#shorts/.test(md) || !/The Ear Bone/.test(md)) throw new Error('shorts.md missing titles or the full-video name:\n' + md);
+  return `2 shorts at 1080x1920 with end cards; picks: ${o.split('\n').filter(l => /^\s+\d\./.test(l)).map(l => l.trim().slice(3, 13)).join(', ')}`;
+});
 t('sound takes: off-topic titles left out, --drop removes a take, closest take instead of silence', () => {
   const cases = [['underwater bubbles', 'Retro, Laser Shot 01.wav', false], ['underwater bubbles', 'Bubbling', true], ['whale song', 'Nemean Roar.wav', false],
     ['whale song', 'LowWhalesong.wav', true], ['underwater ambience', 'motorboat passes underwater sound', false], ['waves on pebble beach', 'footsteps on beach.wav', false],

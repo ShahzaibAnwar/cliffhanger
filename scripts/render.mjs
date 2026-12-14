@@ -172,6 +172,8 @@ const scenes = reel.scenes.map((s0, i) => {
     if (typeof s.rehook === 'string') s.overlays = [...(s.overlays || []), { type: 'stamp', text: s.rehook, at: s.rehook_at != null ? s.rehook_at : 0.15 }];
     else s.sfx = [...(s.sfx || []), { type: 'impact', at: 0.05, vol: 0.4 }];
   }
+  if (s.reveal && s.reveal_sfx !== false)        // the answer lands: a deep hit under it (the music drops just before, see the mix)
+    s.sfx = [...(s.sfx || []), { type: s.reveal_sfx || 'braam', at: s.reveal_at ?? 0.02, vol: 0.5 }];
   if (s.chrome !== false && s.theme !== 'photo' && s.visual?.type !== 'endcard') s.fig = ++fig;
   return s;
 });
@@ -579,9 +581,9 @@ const data = {
 };
 const css = fs.readFileSync(path.join(HERE, 'engine', 'engine.css'), 'utf8');
 const js = fs.readFileSync(path.join(HERE, 'engine', 'engine.js'), 'utf8');
-const fontsUrl = reel.fonts_url || 'https://fonts.googleapis.com/css2?family=Anton&family=Caveat:wght@600;700&family=JetBrains+Mono:wght@500;600;700&family=Playfair+Display:ital,wght@0,900;1,700&family=Bangers&family=Cabin+Sketch:wght@700&family=Special+Elite&display=block';
 // fonts from the skill's cache, embedded (fonts.mjs); the online link only until a first download has worked
-const { localFontsCss, fontFamilies } = await import('./fonts.mjs');
+const { localFontsCss, fontFamilies, DEFAULT_FONTS_URL } = await import('./fonts.mjs');
+const fontsUrl = reel.fonts_url || DEFAULT_FONTS_URL;
 const fontCss = await localFontsCss(fontsUrl, path.join(HERE, '..', 'sfx-cache'), { allowNetwork: !flag('offline') });
 const pageHtml = d => `<!doctype html><html><head><meta charset="utf-8">
 ${fontCss ? `<style>${fontCss}</style>` : `<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="${fontsUrl}">`}
@@ -1259,6 +1261,27 @@ if (flag('no-audio') || !voScenes.length) {
     const k = f ? add(f) : add(bedFile(audioCfg.bed, TOTAL, sfxDir) || bedFile('drone', TOTAL, sfxDir));
     const v = f ? (audioCfg.music_volume ?? 0.18) : audioCfg.bed_volume * 4;
     chains.push(`[${k}:a]aformat=sample_rates=48000:channel_layouts=stereo,atrim=0:${TOTAL},volume=${v}[bedraw]`); bedLabel = '[bedraw]';
+  }
+  // music that follows the story: before each reveal it swells for ~6 s, cuts to silence for the last 0.75 s, and
+  // comes back under the hit. Reveals: scenes with "reveal", "climax" or "rehook", and audio.drops (seconds or scene
+  // ids). audio.story: false keeps one flat level. Reveals closer than 12 s keep the first; none in the first 4 s.
+  const DROPS = (() => {
+    if (!bedLabel || audioCfg.story === false) return [];
+    const at = x => { const r = x.reveal_at; if (typeof r === 'number') return x.start + r;
+      const m = /^word:(.+)$/.exec(String(r || '')); if (m) { const nw = v => String(v).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ''); const w = (x.words || []).find(q => nw(q.w) === nw(m[1])); if (w) return w.s; } return x.start; };
+    const ts = [];
+    for (const x of scenes) if (!x._coldOf && !x._beatOf && (x.reveal || x.climax || x.rehook)) ts.push(at(x));
+    for (const d of [].concat(audioCfg.drops || [])) { const x = scenes.find(q => q.id === d); ts.push(x ? at(x) : +d); }
+    const out = [];
+    for (const r of ts.filter(isFinite).sort((p, q) => p - q)) if (r > 4 && r < TOTAL - 2 && (!out.length || r - out[out.length - 1] >= 12)) out.push(+r.toFixed(2));
+    return out;
+  })();
+  if (DROPS.length) {
+    const up = +(audioCfg.story_swell ?? 1.7);
+    const f = r => { const a = r - 6, b = r - 0.75;
+      return `if(lt(t,${a}),1,if(lt(t,${b}),1+${(up - 1).toFixed(2)}*(t-${a})/${(b - a).toFixed(2)},if(lt(t,${(b + 0.03).toFixed(2)}),${up}-${(up - 0.02).toFixed(2)}*(t-${b})/0.03,if(lt(t,${r}),0.02,if(lt(t,${(r + 1.6).toFixed(2)}),0.35+0.65*(t-${r})/1.6,1)))))`; };
+    chains.push(`${bedLabel}volume='${DROPS.map(f).join('*')}':eval=frame[bedstory]`); bedLabel = '[bedstory]';
+    console.log(`music: swells and drops before ${DROPS.length} reveal(s) at ${DROPS.map(r => `${Math.floor(r / 60)}:${String(Math.floor(r % 60)).padStart(2, '0')}`).join(', ')}`);
   }
   const g = [...chains];
   g.push(`${voLabels.join('')}amix=inputs=${voLabels.length}:normalize=0:dropout_transition=0,apad,atrim=0:${TOTAL}[vo]`);

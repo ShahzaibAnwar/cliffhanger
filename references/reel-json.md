@@ -31,7 +31,9 @@ reports anything that still runs off the edge.
                     "stability": 0.38, "similarity_boost": 0.8, "style": 0.4, "speed": 1.05 },
     "edge": { "voice": "en-US-AndrewMultilingualNeural", "rate": "+8%" }
   },
-  "audio": { "bed": "drone", "bed_volume": 0.07, "music": null, "music_volume": 0.18, "sfx": true, "lufs": -14 },
+  "audio": { "bed": "drone", "bed_volume": 0.07, "music": null, "music_volume": 0.18, "sfx": true, "lufs": -14,
+             "story": true, "story_swell": 1.7, "drops": [] },   // music follows the story, see below
+  "shorts": [ { "from": "b3", "to": "b7", "title": ["THE SOIL", "HAD ROOTS"] } ],   // optional: your own Shorts picks (shorts.mjs)
   "tail": 0.25,                               // seconds of hold after the last scene
   "css": "",                                  // optional extra CSS injected into the page
   "scenes": [ /* see below */ ]
@@ -73,8 +75,11 @@ reports anything that still runs off the edge.
 | `sfx` | list of sound cues: `[{"at": "word:bang", "type": "boom"}, {"at": 1.2, "prompt": "glass shattering on tile", "dur": 1.5, "fallback": "impact", "vol": 0.6}]` |
 | `footage` | a few seconds of real video, full-frame, at a cue: `{"find": "humpback whale breaching", "at": "word:breach", "dur": 3, "from": 12, "pick": 1, "label": "Real footage"}` (Wikimedia Commons, free licences only; `node scripts/footage.mjs search "…"` lists the clips, `pick` chooses one, `from` is the second in that clip) or `{"file": "clips/mine.mp4", "credit": "…"}` for your own. CC BY clips show their author while they play; all go to credits.txt. Fetched once into `footage/` and reused offline |
 | `climax` | `true` on the scene the cold open flashes forward to (with `"cold_open": true`) |
+| `reveal` | `true` on the scene where an answer lands: the music swells for ~6 s before it, cuts to near-silence for the last ¾ s, and comes back under a deep hit as it lands. `reveal_at`: seconds into the scene or `"word:x"` (default the scene start); `reveal_sfx`: the hit (`"braam"` default, `false` for none). Scenes marked `climax` or `rehook` get the same swell and drop (no extra hit) |
 | `rehook` | a line that pulls the viewer on mid-video ("but that's not the strangest part"): `true` adds a hit, a string adds a stamp with those words (`rehook_at`) |
 | `ambience` | looped background sound for the scene (world scenes get their place's sound by default, see world-look.md; `false` turns it off): `"heartbeat"` / `"clock"` / `"buzz"` or `{"prompt": "night crickets, distant dog", "vol": 0.2, "fallback": "buzz"}` |
+
+**Music that follows the story** (`audio.story`, on by default when there is a bed or music): before each reveal, climax and re-hook the music rises (`story_swell`, 1.7× by default), drops to near-silence just before the moment, and comes back over 1.6 s. Reveals closer than 12 s to the last one, in the first 4 s or the last 2 s are skipped. `audio.drops`: extra moments, in seconds or scene ids. `"story": false` keeps the old flat level. Render prints where the drops are.
 
 Top-level extras: `"animation": {...}` overrides the animation settings for the whole reel;
 `"cover": {"scene": "twist", "at": 1.5}` picks the thumbnail frame saved as `out/cover.png`.

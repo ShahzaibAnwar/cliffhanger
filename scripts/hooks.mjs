@@ -179,7 +179,7 @@ const UNITS = { ur: 'کلومیٹر میٹر سینٹی میٹر ملی میٹر
   hi: 'किलोमीटर मीटर सेंटीमीटर मिलीमीटर डिग्री किलो किलोग्राम ग्राम टन मील फुट प्रकाश वर्ष सेकंड मिनट घंटे घंटा साल सदी वर्ष' };
 const SETS = Object.fromEntries(['ur', 'hi'].map(l => [l, { num: new Set(NUM[l].split(' ')), amb: new Set(AMBIG[l].split(' ')), scale: new Set(SCALE[l].split(' ')), unit: new Set(UNITS[l].split(' ')) }]));
 const toks = t => String(t).split(/[\s۔،؛,.!؟?:;"“”'()\-–—]+/u).filter(Boolean);
-function numbersIn(t, lang) {             // runs of number words or digits count once: "اٹھارہ سو انسٹھ" is one number
+export function numbersIn(t, lang) {             // runs of number words or digits count once: "اٹھارہ سو انسٹھ" is one number
   const S = SETS[lang], w = toks(normDigits(t)); let n = 0, units = 0, run = false;
   w.forEach((x, i) => {
     const nx = w[i + 1], pv = w[i - 1], near = y => y && (S.num.has(y) || S.scale.has(y) || S.unit.has(y) || /^\d/.test(y));
@@ -202,6 +202,8 @@ const LW = {
     curious: nw(['क्यों', 'कैसे', 'कौन', 'कौनसा', 'कौन सा', 'किस तरह', 'लेकिन', 'मगर', 'जब तक', 'सिवाय', 'वजह', 'राज़', 'रहस्य', 'अब तक', 'आज तक', 'अब भी', 'कोई नहीं', 'अजीब', 'हैरानी', 'असल में', 'दरअसल', 'फिर भी', 'लगभग', 'करीब', 'क़रीब']),
     ask: nw(['क्या'], 'u'), because: nw(['क्योंकि', 'इसलिए', 'इसीलिए', 'यानी']),
     vague: nw(['अद्भुत', 'ज़बरदस्त', 'जबरदस्त', 'अविश्वसनीय', 'कमाल', 'शानदार', 'लाजवाब']), filler: nw(['दोस्तों', 'नमस्ते', 'नमस्कार', 'वीडियो', 'चैनल', 'सब्सक्राइब', 'आज हम', 'बात करेंगे', 'जानेंगे']) } };
+// does a line speak to the viewer (you / aap / tum, in any of the three languages)?
+export const talksToYou = (t, lang = langOf(t)) => lang === 'ur' || lang === 'hi' ? (LW[lang].you.lastIndex = 0, LW[lang].you.test(String(t))) : (YOU.lastIndex = 0, YOU.test(String(t)));
 // formula patterns, per language; joined onto FORMULAS below so classify() and the surprise bonus see them
 const NATIVE = {
   statistic: [nw(['فیصد', 'प्रतिशत'], 'u'), /\d+\s?%/],

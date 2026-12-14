@@ -7,6 +7,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 
+// the families every render page loads (render.mjs, shorts.mjs); a reel's own fonts_url replaces it
+export const DEFAULT_FONTS_URL = 'https://fonts.googleapis.com/css2?family=Anton&family=Caveat:wght@600;700&family=JetBrains+Mono:wght@500;600;700&family=Playfair+Display:ital,wght@0,900;1,700&family=Bangers&family=Cabin+Sketch:wght@700&family=Special+Elite&display=block';
+
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';   // asks Google for woff2
 const KEEP = /\/\*\s*(latin|latin-ext)\s*\*\//;
 

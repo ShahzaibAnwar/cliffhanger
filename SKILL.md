@@ -117,6 +117,10 @@ every ~10 s, one visual idea per line, a cliffhanger that is bigger than the ope
 **Hook:** write five off different formulas, score them with `node "$SKILL_DIR/scripts/hooks.mjs" score "…" "…"`,
 show the user the top two with their scores; the runner-up goes into `hook_variants` (story-engine.md → "Hook
 formulas"). Render's engagement check repeats the panel for the hook in reel.json.
+**Script check** before anything is voiced: `node "$SKILL_DIR/scripts/scriptcheck.mjs" <project>` reads the VO lines
+and names the lines that lose viewers, most important first: a weak hook, piles of numbers with nothing to hold on
+to, long stretches that never speak to the viewer, stretches with no open question, a question answered in the next
+breath, five sentences of the same length, over-long sentences and machine-sounding phrases. Fix the first three.
 Show the script to the user before building unless they asked for a one-shot run.
 
 Language: VO in the user's language/register (Hinglish, Urdu, English...). On-screen headlines are
@@ -295,6 +299,8 @@ each render shows where the work went. Read
   by the edge, a tiny one for scale with a red arrow), and `cover.variants` two more for YouTube Test & Compare.
 - **Music**: `audio.bed` = drone · tension · mystery · pulse · calm · none. Pick by mood (horror →
   tension, curiosity → mystery, investigation → pulse, wonder → calm).
+  Mark the scene where each answer lands with `"reveal": true`: the music builds toward it, cuts out just
+  before it and hits as it lands (reel-json.md → "Music that follows the story"). Climax and re-hook scenes get it too.
 
 **Re-making an existing reel (new brand, new look, changed lines):** copy the project folder, never edit the
 original. Take `reel.json`, `art/` (with `art/gen/` and `art/photos/`), `credits.json`, and `build/vo`,
@@ -354,7 +360,13 @@ the split layout puts headlines left and art right automatically (see reel-json.
 - **Render time:** GPU + parallel tabs render 5,000+ frames in a few minutes. Keep the computer awake and
   plugged in during long renders; the progress line shows fps and an ETA and warns if the frame rate collapses
   (sleep or overheating). The cover becomes `out/thumbnail.jpg`.
-- **Shorts from the long video:** pick 20–55 s stretches that survive without the rest: they open on a complete
+- **Shorts from the long video (one command):** after the final render, `node "$SKILL_DIR/scripts/shorts.mjs" <project>`
+  cuts the best three 30–55 s stretches into 9:16 Shorts (the centre of the frame, a blurred fill, a title on top,
+  a 2 s "FULL STORY ON THE CHANNEL" card over the thumbnail) and writes `out/shorts/shorts.md` with titles and
+  descriptions. `--plan` lists the picks without rendering; `"shorts"` in reel.json sets your own. It prefers a
+  strong first line, an ending on a question or just before a reveal, and (with retention imported) stretches
+  viewers stayed through. Pin the long video as each Short's related video.
+- **Shorts rebuilt by hand** (when a stretch needs a new first line): pick 20–55 s stretches that survive without the rest: they open on a complete
   thought (not "so, as we saw"), contain a turn (a claim, then the proof or the twist) and end on a line, not a
   trail-off. For each, write a NEW first line (score it with `hooks.mjs`), copy those scenes into a vertical
   reel.json (the same art works; headlines go back to the top), and end on the question the long video answers.
