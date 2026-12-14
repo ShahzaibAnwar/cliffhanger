@@ -291,6 +291,8 @@ each render shows where the work went. Read
 - **Cover**: the final render also writes a designed `out/cover.png` (big headline + hero art + PART tag)
   and `out/cover-grid.jpg` (the 3:4 crop the profile grid shows). Set `reel.cover.text` to the most
   clickable 2–4 words; `node render.mjs <project> --cover` remakes only the cover.
+  World videos: `"style": "poster"` gives the big-animal-channel thumbnail (near-black world, one huge subject cut off
+  by the edge, a tiny one for scale with a red arrow), and `cover.variants` two more for YouTube Test & Compare.
 - **Music**: `audio.bed` = drone · tension · mystery · pulse · calm · none. Pick by mood (horror →
   tension, curiosity → mystery, investigation → pulse, wonder → calm).
 
@@ -406,8 +408,9 @@ concede what people believe then turn it (the opening recipe in story-engine.md;
 
 ## 7.58 Learn from the numbers (after posting)
 
-When the user shares results, import them: `analytics.mjs retention <project> <export.csv>` (YouTube Studio's
-retention export), or read the numbers off their insights screenshots (Read the image) and enter them:
+When the user shares results, import them. A YouTube Studio download goes in as it is:
+`analytics.mjs import <download.zip|.csv|folder> [workspace]` matches every video in it to its project by title and
+rebuilds `learnings.md`. One curve by hand: `analytics.mjs retention <project> <export.csv>`. Or read the numbers off their insights screenshots (Read the image) and enter them:
 `analytics.mjs point <project> 3=78 10=55 30=41` and `analytics.mjs add <project> --views … --avg … --shares …`.
 `analytics.mjs show <project>` says which scenes lost viewers (the opening always loses the most: compare it with
 their average), then splits the loss into three problems with three fixes: **hook leak** (lost by 3 s on a reel,
@@ -416,7 +419,8 @@ the line being said: usually an unsignposted jump, a long setup or a held visual
 through the middle: pacing, so cut rather than rewrite). It ends with ONE fix; give the user that one first, the
 rest only if asked. If the hook holds and there are no cliffs, the problem is packaging (title + cover:
 `package.mjs`). `analytics.mjs report` writes `learnings.md` for the whole workspace (hooks grouped by formula). Summarise what to do more or
-less of, and use it for the next ideas. Don't over-read fewer than ~5 videos.
+less of, and use it for the next ideas. Don't over-read fewer than ~5 videos. Once 3+ videos are in, the render's
+engagement check names scenes in the new video of the kinds your viewers left fastest at ("your numbers").
 
 ## 7.59 Batch production (several episodes, e.g. overnight)
 

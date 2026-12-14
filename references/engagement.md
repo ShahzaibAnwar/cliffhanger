@@ -130,5 +130,7 @@ For one video, `analytics.mjs show` splits the loss into three problems with thr
 with the scene and the line being said) and the **slide** (steady loss through the middle: pacing, so cut). It names
 ONE fix; if the hook holds and there are no cliffs, the problem is packaging (rules 19–22).
 After 5–10 videos, `analytics.mjs report` shows what holds *your* audience (hook formulas, looks, lengths, scene
-types). When it disagrees with the general rules above, follow your own data, and keep testing (hook variants,
+kinds: full maps, actors in action, suspect cards, real footage, cold opens…). `analytics.mjs import <Studio zip>`
+brings a whole Studio download in at once. From 3 videos on, the render's report lists the scenes in a new video
+that are of the kinds your viewers leave fastest at. When it disagrees with the general rules above, follow your own data, and keep testing (hook variants,
 `variants.mjs`).

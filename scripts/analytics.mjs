@@ -2,6 +2,9 @@
 /* Learn from your own numbers. Lines each video's audience retention up with its scenes, then finds what works
    for YOUR audience across all videos, and writes learnings Claude reads before planning the next ones.
 
+     node analytics.mjs import <download.zip|.csv|folder> [workspace]
+                                                            YouTube Studio downloads as they come: each video is matched
+                                                            to its project by title, then learnings.md is rebuilt
      node analytics.mjs retention <project> <file.csv>     import a retention curve (YouTube Studio export, or any
                                                             CSV with a time/position column and a retention % column)
      node analytics.mjs add <project> --views 12000 --avg 23.5 --likes 800 --shares 140 --saves 90 --comments 35 --follows 60
@@ -13,7 +16,9 @@
    Needs the video's timeline: render.mjs writes out/timeline.json on every render.
    No account connections: you export or read the numbers; nothing is sent anywhere. */
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { loadSettings } from './settings-lib.mjs';
 import { classify, langOf } from './hooks.mjs';
@@ -72,7 +77,7 @@ export function leaks(curve, tl) {
   const after = drops.filter(x => x.from >= hookT), rates = after.map(x => x.rate).sort((x, y) => x - y);
   const typical = rates.length ? rates[rates.length >> 1] : 0;
   const cliffs = after.filter(x => x.lost >= 0.8 && x.rate >= Math.max(0.05, typical * 2.5)).sort((x, y) => y.rate - x.rate).slice(0, 4)
-    .map(x => { const sc = sceneAt(x.from); return { ...x, rate: +x.rate.toFixed(2), scene: sc.id, said: sc.vo || sc.headline || '' }; });
+    .map(x => { const sc = sceneAt((x.from + x.to) / 2); return { ...x, rate: +x.rate.toFixed(2), scene: sc.id, said: sc.vo || sc.headline || '' }; });
   const midLost = at(curve, Math.min(hookT, tl.total)) - at(curve, tl.total - 0.5), midDur = Math.max(1, tl.total - 0.5 - hookT);
   return { hook_t: hookT, hook_leak, cliffs, slide_per_s: +(midLost / midDur).toFixed(2) };
 }
@@ -95,6 +100,105 @@ function show(proj) {
 
 }
 
+// ---------- YouTube Studio downloads, as they come ----------
+// Studio's export is a .zip of CSVs (or one CSV). Columns differ a little by report and language setting, so they're
+// found by meaning: a title column (one file can hold several videos), a position column (% of the video, seconds or
+// mm:ss) and a retention column (absolute retention preferred over relative). Totals rows are skipped.
+const cells = l => l.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).map(c => c.replace(/^"|"$/g, '').trim());
+export function parseStudio(text) {
+  const rows = String(text).replace(/^\uFEFF/, '').trim().split(/\r?\n/).map(cells).filter(r => r.some(Boolean));
+  if (rows.length < 3) return [];
+  const head = rows.shift().map(h => h.toLowerCase());
+  const titleI = head.findIndex(h => /video title|^title$|^content$|^video$/.test(h));
+  const posI = head.findIndex(h => /position|^time|second|moment|elapsed/.test(h));
+  const cand = head.map((h, i) => i).filter(i => i !== posI && i !== titleI && /retention|audience|watching|viewers/.test(head[i]));
+  const retI = cand.find(i => /absolute/.test(head[i])) ?? cand.find(i => !/relative/.test(head[i])) ?? cand[0];
+  if (posI < 0 || retI == null) return [];
+  const pct = /%|percent/.test(head[posI]) && !/sec/.test(head[posI]);
+  const byTitle = new Map();
+  for (const r of rows) {
+    const title = titleI >= 0 ? r[titleI] || '' : '';
+    if (/^total/i.test(title) || /^total/i.test(r[0] || '')) continue;
+    const pv = r[posI], rv = parseFloat(String(r[retI]).replace('%', ''));
+    const pos = /:/.test(pv) ? pv.split(':').map(Number).reduce((a, b) => a * 60 + b, 0) : parseFloat(pv);
+    if (!isFinite(pos) || !isFinite(rv)) continue;
+    if (!byTitle.has(title)) byTitle.set(title, []);
+    byTitle.get(title).push({ pos, r: rv });
+  }
+  return [...byTitle].map(([title, pts]) => {
+    const scale = Math.max(...pts.map(p => p.r)) <= 1.5 ? 100 : 1;                // 0..1 fractions → %
+    const ppos = pct && Math.max(...pts.map(p => p.pos)) <= 1.5 ? 100 : 1;          // positions given as 0..1
+    return { title: title || null, pct, points: pts.map(p => ({ pos: p.pos * (pct ? ppos : 1), r: +(p.r * scale).toFixed(1) })).sort((a, b) => a.pos - b.pos) };
+  }).filter(x => x.points.length >= 3);
+}
+const normT = s => String(s || '').toLowerCase().normalize('NFKC').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const wordsT = s => new Set(normT(s).split(' ').filter(w => w.length > 1));
+// the projects in a workspace and the titles they went out under (reel title, YouTube title, folder name)
+function projectTitles(ws) {
+  const out = [];
+  for (const d of fs.readdirSync(ws, { withFileTypes: true })) {
+    if (!d.isDirectory()) continue;
+    const proj = path.join(ws, d.name), reel = readJson(path.join(proj, 'reel.json'));
+    if (!reel || !timeline(proj)) continue;
+    const titles = [reel.title, reel.youtube_title, reel.youtube?.title, ...[].concat(reel.titles || []), d.name.replace(/[-_]+/g, ' ')].filter(Boolean).map(String);
+    try { const yt = fs.readFileSync(path.join(proj, 'out', 'youtube.txt'), 'utf8').split(/\r?\n/).find(Boolean); if (yt) titles.push(yt.replace(/^title:\s*/i, '')); } catch { /* none */ }
+    out.push({ proj, name: d.name, titles });
+  }
+  return out;
+}
+export function matchProject(title, projects) {
+  const a = wordsT(title); if (!a.size) return null;
+  let best = null;
+  for (const p of projects) for (const t of p.titles) {
+    const b = wordsT(t); if (!b.size) continue;
+    const inter = [...a].filter(w => b.has(w)).length, score = inter / Math.min(a.size, b.size) * (inter / Math.max(a.size, b.size)) ** 0.25;
+    if (!best || score > best.score) best = { ...p, score, via: t };
+  }
+  return best && best.score >= 0.55 ? best : null;
+}
+// Windows' own tar (bsdtar) opens zips; Git Bash's GNU tar can't, so it is asked for by path. Elsewhere: tar, then unzip.
+function unzipTo(f, dir) {
+  const sys = process.platform === 'win32' ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : null;
+  const tries = [...(sys && fs.existsSync(sys) ? [[sys, ['-xf', f, '-C', dir]]] : []), ['tar', ['-xf', f, '-C', dir]], ['unzip', ['-o', '-q', f, '-d', dir]]];
+  let last = null;
+  for (const [cmd, args] of tries) { last = spawnSync(cmd, args, { encoding: 'utf8' }); if (last.status === 0 && fs.readdirSync(dir).length) return last; }
+  return last || { status: 1, stderr: 'no unzip tool' };
+}
+function csvFiles(input) {
+  const st = fs.statSync(input), files = [];
+  const take = f => {
+    if (/\.csv$/i.test(f)) files.push(f);
+    else if (/\.zip$/i.test(f)) {                     // a fresh folder per download
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-'));
+      const r = unzipTo(f, dir);
+      if (r.status !== 0) console.warn(`! could not open ${path.basename(f)}: ${(r.stderr || '').trim().split('\n').pop()}`);
+      else for (const g of fs.readdirSync(dir, { recursive: true })) if (/\.csv$/i.test(g)) files.push(path.join(dir, g));
+    }
+  };
+  if (st.isDirectory()) for (const f of fs.readdirSync(input)) take(path.join(input, f)); else take(input);
+  return files;
+}
+function importStudio(input, ws, only) {
+  const projects = only ? [] : projectTitles(ws);
+  let n = 0;
+  for (const f of csvFiles(input)) {
+    const vids = parseStudio(fs.readFileSync(f, 'utf8'));
+    if (!vids.length) continue;                       // a totals or summary sheet, not a retention curve
+    for (const v of vids) {
+      const m = only ? { proj: only, name: path.basename(only), score: 1 } : matchProject(v.title || path.basename(f, '.csv').replace(/^(chart|table) data\s*/i, ''), projects);
+      const label = v.title || path.basename(f);
+      if (!m) { console.log(`  ? "${label}": no project matches that title → node analytics.mjs retention <project> "${f}"`); continue; }
+      const tl = timeline(m.proj), total = tl.total;
+      const curve = v.points.map(p => ({ t: +(v.pct ? p.pos / 100 * total : p.pos).toFixed(2), r: p.r }));
+      const d = load(m.proj); d.retention = curve; d.source = 'youtube-studio'; save(m.proj, d); n++;
+      const p = perScene(m.proj);
+      console.log(`  ✔ "${label}" → ${m.name}: ${curve.length} points · still watching at ${p.hook_t} s ${(100 - p.hook_leak).toFixed(0)}% of the start · at the end ${p.end?.toFixed(0)}%${p.cliffs[0] ? ` · biggest cliff ${p.cliffs[0].from.toFixed(0)} s (${p.cliffs[0].scene})` : ''}`);
+    }
+  }
+  if (!n) { console.log('No retention curve found. In YouTube Studio: Analytics → Advanced mode → Audience retention → Export (CSV), or a video\'s Analytics → Engagement.'); return 0; }
+  return n;
+}
+
 // ---------- patterns across every video in a workspace ----------
 function report(ws) {
   const vids = [];
@@ -115,7 +219,7 @@ function report(ws) {
   const hook = vids.map(v => v.p?.hook3).filter(x => x != null), endR = vids.map(v => v.p?.end).filter(x => x != null);
   const shareRate = v => v.d.metrics.views && v.d.metrics.shares != null ? v.d.metrics.shares / v.d.metrics.views * 1000 : null;
   const sceneTypes = {};
-  for (const v of vids) for (const r of v.p?.rows || []) (sceneTypes[r.visual || 'other'] ||= []).push(r.lost_per_s);
+  for (const v of vids) for (const r of v.p?.rows || []) if (!r.beat) (sceneTypes[r.kind || r.visual || 'other'] ||= []).push(r.lost_per_s);
   const types = Object.entries(sceneTypes).map(([k, a]) => ({ k, n: a.length, avg: mean(a) })).filter(x => x.n >= 2).sort((a, b) => a.avg - b.avg);
   const L = {
     videos: vids.length, hook3_avg: mean(hook), end_avg: mean(endR),
@@ -127,11 +231,11 @@ function report(ws) {
     `Updated ${new Date().toISOString().slice(0, 10)} by analytics.mjs. Read this before planning new ideas and scripts.`,
     vids.length < 5 ? `\n> Only ${vids.length} video(s): treat these as hints, not rules. Patterns get reliable from about 10 videos.` : '', '',
     `- Still watching at 3 s: **${fmt(L.hook3_avg)}%** on average · at the end: **${fmt(L.end_avg)}%**`, ''];
-  const tbl = (title, rows, unit) => { if (!rows.length) return; lines.push(`## ${title}`, '', ...rows.map(r => `- ${r.k}: ${fmt(r.avg)}${unit} (${r.n} video${r.n > 1 ? 's' : ''})`), ''); };
+  const tbl = (title, rows, unit, noun = 'video') => { if (!rows.length) return; lines.push(`## ${title}`, '', ...rows.map(r => `- ${r.k}: ${fmt(r.avg)}${unit} (${r.n} ${noun}${r.n > 1 ? 's' : ''})`), ''); };
   tbl('Hook type → still watching at 3 s', L.by_hook, '%'); tbl('Look → still watching at the end', L.by_look, '%');
   tbl('Length → still watching at the end', L.by_length, '%'); tbl('Captions → still watching at the end', L.by_captions, '%');
   tbl('Shares per 1,000 views, by look', L.shares_per_1k, '');
-  tbl('Scene types that hold viewers (lowest loss per second)', L.scene_types_best, '%/s'); tbl('Scene types that lose viewers', L.scene_types_worst, '%/s');
+  tbl('Scene types that hold viewers (lowest loss per second)', L.scene_types_best, '%/s', 'scene'); tbl('Scene types that lose viewers', L.scene_types_worst, '%/s', 'scene');
   const best = L.by_hook[0], worstType = L.scene_types_worst[0];
   lines.push('## Do more / do less', '');
   if (best && L.by_hook.length > 1) lines.push(`- Do more **${best.k}** hooks (best 3-second hold so far).`);
@@ -147,7 +251,11 @@ function isMainModule(url) { try { return fs.realpathSync(process.argv[1]) === f
 if (process.argv[1] && isMainModule(import.meta.url)) {
   const [cmd, projArg, ...rest] = process.argv.slice(2);
   const proj = projArg ? path.resolve(projArg) : null;
-  if (cmd === 'retention') {
+  if (cmd === 'import') {
+    const ws = path.resolve(rest[0] && !rest[0].startsWith('--') ? rest[0] : loadSettings().output?.projects_dir || '.');
+    const n = importStudio(path.resolve(projArg), ws, null);
+    if (n) { console.log(''); report(ws); }
+  } else if (cmd === 'retention') {
     const tl = timeline(proj); if (!tl) { console.error('Render the video first (out/timeline.json is missing).'); process.exit(1); }
     const curve = parseRetention(fs.readFileSync(path.resolve(rest[0]), 'utf8'), tl.total);
     const d = load(proj); d.retention = curve; save(proj, d); console.log(`${curve.length} retention points imported.`); show(proj);

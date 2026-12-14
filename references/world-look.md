@@ -207,3 +207,9 @@ The cover of a world video uses the same world: `"cover": { "scene": "s2", "text
 "overlays": [ { "type": "arrow", "x1": 1180, "y1": 420, "x2": 960, "y2": 640 } ] }`. Actors hold still where they end
 up in that scene; the headline is a white line over a red line with no box; extra overlays (an arrow to the tiny
 diver, a red ring) are added on top. Two to four words, the subject large, something small for scale.
+
+For the look the big animal channels use, add `"style": "poster"`: `"cover": { "scene": "s2", "style": "poster",
+"text": ["IT HEARS", "YOU.."] }`. The world goes near-black; the biggest actor is drawn huge, facing the words, cut off
+by the right edge; the smallest is tiny with a red arrow to it (the scale is the story). Words: two to four, a threat or
+a question aimed at the viewer ("IT HEARS YOU..", "ORCA KILLER", "DON'T MOVE."), the second line red. Add
+`"variants"` with other words or another subject to get `thumbnail-2.jpg` and `thumbnail-3.jpg` for YouTube's Test & Compare.

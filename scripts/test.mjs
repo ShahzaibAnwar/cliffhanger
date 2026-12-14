@@ -1001,6 +1001,64 @@ t('cold open plays the climax (picture, words, voice) first; footage cuts in on 
   if (!ev.some(e => e.t >= bStart && e.t <= bStart + 0.8 && !/whoosh/.test(e.type))) throw new Error('no re-hook hit in scene b: ' + JSON.stringify(ev.filter(e => e.t >= bStart - 0.5 && e.t < bStart + 1)));
   return `cold open ${coldDur.toFixed(2)} s with the climax words and voice; bars from ${(aStart + 0.3).toFixed(1)} s; re-hook stamp sounded`;
 });
+t('a YouTube Studio download is matched to its videos; your numbers flag risky scenes; poster thumbnails with variants', () => {
+  // three posted videos with timelines; viewers leave fast during "actors" scenes and slowly elsewhere
+  const ws = path.join(tmpProj, 'studio-ws'); fs.rmSync(ws, { recursive: true, force: true }); fs.mkdirSync(ws, { recursive: true });
+  const K = [['headline card', 'actors', 'full map', 'actors', 'actors in action', 'headline card'], ['actors', 'full map', 'actors', 'headline card', 'actors', 'actors in action'], ['headline card', 'actors', 'actors in action', 'actors', 'full map', 'actors']];
+  const titles = ['Why Antarctica Was A Rainforest', 'The Loudest Sound Ever Heard', 'Why Is Nature Rarely Blue'];
+  titles.forEach((title, v) => {
+    const p = path.join(ws, 'vid' + v); fs.mkdirSync(path.join(p, 'out'), { recursive: true });
+    fs.writeFileSync(path.join(p, 'reel.json'), JSON.stringify({ title, scenes: [] }));
+    fs.writeFileSync(path.join(p, 'out', 'timeline.json'), JSON.stringify({ total: 120, look: 'world', captions: 'word', hook: 'Why is this?', format: '1920x1080',
+      scenes: K[v].map((k, i) => ({ id: 's' + i, start: i * 20, end: i * 20 + 20, kind: k, visual: null, beat: false, vo: 'line ' + i })) }));
+  });
+  // Studio's shape: one CSV for all three, titles a little different from ours, position in %, relative AND absolute columns
+  let csv = 'Video title,Video position (%),Relative audience retention,Absolute audience retention (%)\n';
+  const studioTitles = ['Why Antarctica Was Once a Rainforest', 'The LOUDEST sound ever heard!', 'Why is nature rarely blue?'];
+  studioTitles.forEach((st, v) => { let r = 100; for (let pc = 0; pc <= 100; pc += 2) { const k = K[v][Math.min(5, Math.floor(pc / 100 * 120 / 20))]; if (pc) r -= (k === 'actors' ? 1.3 : 0.25) + (pc <= 4 ? 5 : 0); csv += `"${st}",${pc},0.5,${r.toFixed(1)}\n`; } });
+  csv += 'Total,,,\n';
+  const dl = path.join(ws, 'dl'); fs.mkdirSync(dl); fs.writeFileSync(path.join(dl, 'Chart data.csv'), csv); fs.writeFileSync(path.join(dl, 'Totals.csv'), 'Date,Views\nTotal,1234\n');
+  const sysTar = process.platform === 'win32' ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : 'zip';
+  const z = process.platform === 'win32' ? spawnSync(sysTar, ['-a', '-cf', path.join(ws, 'studio.zip'), 'Chart data.csv', 'Totals.csv'], { cwd: dl }) : spawnSync('zip', ['-q', path.join(ws, 'studio.zip'), 'Chart data.csv', 'Totals.csv'], { cwd: dl });
+  const src = z.status === 0 && fs.existsSync(path.join(ws, 'studio.zip')) ? path.join(ws, 'studio.zip') : path.join(dl, 'Chart data.csv');
+  const im = spawnSync(process.execPath, [path.join(HERE, 'analytics.mjs'), 'import', src, ws], { encoding: 'utf8', cwd: ROOT });
+  const io = (im.stdout || '') + (im.stderr || '');
+  if (im.status !== 0) throw new Error('import failed:\n' + io.slice(-800));
+  for (let v = 0; v < 3; v++) {
+    const d = JSON.parse(fs.readFileSync(path.join(ws, 'vid' + v, 'analytics.json'), 'utf8'));
+    if (d.retention.length < 40 || Math.abs(d.retention.at(-1).t - 120) > 0.5) throw new Error(`vid${v}: curve not imported on the video's clock: ` + JSON.stringify(d.retention.slice(-2)));
+    if (d.retention[1].r < 80) throw new Error(`vid${v}: took the relative column, not the absolute one`);
+  }
+  const L = JSON.parse(fs.readFileSync(path.join(ws, 'learnings.json'), 'utf8'));
+  if (L.videos !== 3 || L.scene_types_worst?.[0]?.k !== 'actors') throw new Error('learnings did not find "actors" scenes as the leak: ' + JSON.stringify(L.scene_types_worst));
+  // a new world video in the same workspace: the report names its "actors" scenes; a poster cover with one variant
+  const proj = path.join(ws, 'newvid'); fs.mkdirSync(proj);
+  const fish = (id, color, m) => ({ id, m, faces: 'right', html: `<svg viewBox="0 0 300 100" width="100%"><ellipse cx="150" cy="50" rx="140" ry="45" fill="${color}"/></svg>`, x: 320, y: 200 });
+  fs.writeFileSync(path.join(proj, 'reel.json'), JSON.stringify({ title: 'new one', format: { width: 640, height: 360 }, world: 'deep', scenes: [
+    { id: 'a', duration: 2, camera: 'none', headline: ['WHY?'] },
+    { id: 'b', duration: 2, camera: 'none', actors: [fish('whale', '#3A8FD0', 12), fish('diver', '#F2C230', 1.8)] },
+    { id: 'c', duration: 2, camera: 'none', actors: [fish('whale', '#3A8FD0', 12)] }],
+    cover: { scene: 'b', style: 'poster', text: ['IT HEARS', 'YOU..'], variants: [{ text: ['DON\'T', 'MOVE.'], small: false }] } }));
+  const r = spawnSync(process.execPath, [path.join(HERE, 'render.mjs'), proj, '--stills', '--offline'], { encoding: 'utf8', cwd: ROOT, maxBuffer: 64 << 20 });
+  const o = (r.stdout || '') + (r.stderr || '');
+  if (r.status !== 0) throw new Error('render failed:\n' + o.slice(-1200));
+  const yn = /your numbers: ([^\n]+)/.exec(o);
+  if (!yn || !/"actors" scenes/.test(yn[1]) || !/\(b, c\)/.test(yn[1])) throw new Error('report did not name the new video\'s actors scenes: ' + (yn ? yn[1] : o.slice(-600)));
+  const c = spawnSync(process.execPath, [path.join(HERE, 'render.mjs'), proj, '--cover', '--offline'], { encoding: 'utf8', cwd: ROOT, maxBuffer: 64 << 20 });
+  if (c.status !== 0) throw new Error('cover failed:\n' + ((c.stdout || '') + (c.stderr || '')).slice(-1000));
+  const px = f => spawnSync('ffmpeg', ['-v', 'error', '-i', path.join(proj, 'out', f), '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1 << 23 }).stdout;
+  const share = (b, w, x0, x1, y0, y1, test) => { let k = 0, n = 0; for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = (y * w + x) * 3; n++; if (test(b[i], b[i + 1], b[i + 2])) k++; } return k / n; };
+  const blue = (r_, g, b) => b > 150 && r_ < 110, yellow = (r_, g, b) => r_ > 200 && g > 160 && b < 110, white = (r_, g, b) => r_ > 215 && g > 215 && b > 205;
+  for (const f of ['thumbnail.jpg', 'thumbnail-2.jpg']) if (!fs.existsSync(path.join(proj, 'out', f))) throw new Error('missing ' + f);
+  const a = px('cover.png'), b2 = px('cover-2.png');
+  const edge = share(a, 640, 630, 640, 120, 260, blue), dark = share(a, 640, 0, 640, 300, 360, (r_, g, b) => r_ + g + b < 150);
+  const words = share(a, 640, 20, 220, 25, 80, white), dot = share(a, 640, 0, 300, 150, 340, yellow), dot2 = share(b2, 640, 0, 640, 0, 360, yellow);
+  if (!(edge > 0.5)) throw new Error('the big subject is not cut off by the right edge: ' + edge.toFixed(2));
+  if (!(dark > 0.7)) throw new Error('the world did not sink to near-black: ' + dark.toFixed(2));
+  if (!(words > 0.08)) throw new Error('no white words top left: ' + words.toFixed(2));
+  if (!(dot > 0.0005) || dot2 > 0.00005) throw new Error(`the small one for scale: ${dot.toFixed(4)} on the cover, ${dot2.toFixed(5)} on the variant without it`);
+  return `3 videos matched by title from one Studio zip (absolute column); "actors" found as the leak; new video's b, c named; poster: subject off the edge, dark world, words, scale dot; variant without it`;
+});
 t('sound takes: off-topic titles left out, --drop removes a take, closest take instead of silence', () => {
   const cases = [['underwater bubbles', 'Retro, Laser Shot 01.wav', false], ['underwater bubbles', 'Bubbling', true], ['whale song', 'Nemean Roar.wav', false],
     ['whale song', 'LowWhalesong.wav', true], ['underwater ambience', 'motorboat passes underwater sound', false], ['waves on pebble beach', 'footsteps on beach.wav', false],

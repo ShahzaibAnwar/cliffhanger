@@ -523,3 +523,11 @@ html,body{width:1080px;height:1920px;overflow:hidden;background:#000}
 .subs.clean{text-transform:none;font:600 46px/1.25 'Inter','Segoe UI',Arial,sans-serif}
 .subs.clean i{opacity:1;color:#F6F6F2;-webkit-text-stroke:0;text-shadow:0 2px 6px rgba(0,0,0,.85),0 0 22px rgba(0,0,0,.5);margin:0 .06em}
 .ov.meter .track i.up em{top:auto;bottom:100%;margin:0 0 10px}
+
+/* poster thumbnail (cover.style "poster"): the world sinks to near-black, one huge subject cut off by the frame,
+   a tiny one for scale, heavy white + red words top left */
+.scene.poster .world{filter:brightness(.3) saturate(.45) contrast(1.1)}
+.scene.poster .actor-in{filter:contrast(1.06) drop-shadow(0 0 40px rgba(0,0,0,.6))!important}
+.hl.thumb{left:84px;right:auto;max-width:50%;background:none;color:#F6F4EE;font-family:Anton,var(--head);letter-spacing:.01em;line-height:.98;
+  text-shadow:0 6px 28px rgba(0,0,0,.8)}
+.hl.thumb .l2{color:#E8453A}

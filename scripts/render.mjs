@@ -554,9 +554,13 @@ if (reel.mascot) resolveAssets(reel.mascot);
 // canvas size: vertical by default; reel.format.width/height switches it (e.g. 1920x1080 for long-form)
 const W = parseInt(reel.format?.width || 1080, 10), H = parseInt(reel.format?.height || 1920, 10), WIDE = W > H;
 // timeline for analytics.mjs: what was on screen when (written to build/, copied to out/ on the final render)
-const TIMELINE = { total: TOTAL, look: reel.look || ANIM.look || 'case-file', captions: SUBS.burn ? (SUBS.style || 'word') : null,
+// what a scene shows, in words the retention report can group by ("viewers leave at full maps")
+const sceneKind = x => x._coldOf ? 'cold open' : x.footage ? 'real footage' : x.visual?.type === 'map' ? (x.visual.full ? 'full map' : 'map card')
+  : x.visual?.type ? x.visual.type : (x.overlays || []).some(o => o.type === 'suspects') ? 'suspect cards' : x._inkShots || (Array.isArray(x.ink) && x.ink.length) ? 'ink story'
+  : (x.actors || []).length ? ((x.actors || []).some(a => a.act) ? 'actors in action' : 'actors') + (x._world || x.world || reel.world ? '' : ' on paper') : x.theme === 'photo' ? 'photo' : x.headline ? 'headline card' : 'other';
+const TIMELINE = { total: TOTAL, look: reel.world && reel.world !== 'none' ? 'world' : reel.look || ANIM.look || 'case-file', captions: SUBS.burn ? (SUBS.style || 'word') : null,
   hook: (scenes.find(x => x.vo) || {}).vo || '', format: `${W}x${H}`,
-  scenes: scenes.map(x => ({ id: x.id, start: x.start, end: x.end, visual: x.visual?.type || null, beat: !!x._beatOf, theme: x.theme,
+  scenes: scenes.map(x => ({ id: x.id, start: x.start, end: x.end, visual: x.visual?.type || null, kind: sceneKind(x), beat: !!x._beatOf, theme: x.theme,
     headline: [].concat(x.headline || []).join(' ').slice(0, 60) || undefined, vo: x._beatOf ? undefined : String(x.vo || '').slice(0, 140) || undefined })) };
 fs.writeFileSync(path.join(build, 'timeline.json'), JSON.stringify(TIMELINE, null, 1));
 const data = {
@@ -828,12 +832,25 @@ function engagementCheck() {
   const score = out.filter(x => x.ok).length;
   // hook panel (hooks.mjs): advice only, not part of the score; English, Urdu and Hindi hooks
   const hookLine = String(first.vo || '').trim(), hp = HOOKS && (HOOKS.langOf ? HOOKS.langOf(hookLine) : HOOKS.isEnglish(hookLine)) ? (() => { try { return HOOKS.scoreHook(hookLine, { long: WIDE }); } catch { return null; } })() : null;
-  return { score: `${score}/${out.length}`, checks: out, ...(loops ? { loops } : {}), ...(rehooks ? { rehooks } : {}), ...(story ? { story } : {}), ...(hp ? { hook: { line: hookLine, verdict: hp.verdict, band: hp.band, formula: hp.formula, weakest: hp.weakest, fix: hp.fix } } : {}) };
+  // your own numbers (analytics.mjs report → learnings.json in the workspace): the scene kinds your viewers leave
+  // fastest at, and how many this video has. Advice from your data, not a rule; shown once 3+ videos are in.
+  let numbers = null;
+  for (const ws of [path.dirname(proj), SETTINGS.output?.projects_dir].filter(Boolean)) {
+    let L = null; try { L = JSON.parse(fs.readFileSync(path.join(path.resolve(ws), 'learnings.json'), 'utf8')); } catch { continue; }
+    if (!L || (L.videos || 0) < 3) break;
+    const bad = (L.scene_types_worst || []).filter(x => x.n >= 3).slice(0, 2), good = (L.scene_types_best || [])[0];
+    const hits = bad.map(b => ({ ...b, ids: main.filter(x => sceneKind(x) === b.k).map(x => x.id) })).filter(b => b.ids.length);
+    if (hits.length) numbers = { detail: hits.map(b => `viewers leave fastest at "${b.k}" scenes (${b.avg.toFixed(2)}%/s over ${L.videos} videos); this video has ${b.ids.length} (${b.ids.slice(0, 5).join(', ')})`).join('; '),
+      fix: `shorten those scenes, or give them a question or a move${good ? `; "${good.k}" scenes hold best` : ''} (learnings.md)` };
+    break;
+  }
+  return { score: `${score}/${out.length}`, checks: out, ...(loops ? { loops } : {}), ...(rehooks ? { rehooks } : {}), ...(numbers ? { numbers } : {}), ...(story ? { story } : {}), ...(hp ? { hook: { line: hookLine, verdict: hp.verdict, band: hp.band, formula: hp.formula, weakest: hp.weakest, fix: hp.fix } } : {}) };
 }
 function printEngagement(e) {
   console.log(`\nEngagement check: ${e.score}  (rules and sources: references/engagement.md)`);
   for (const c of e.checks) console.log(`  ${c.ok ? '✔' : '✘'} ${c.rule}: ${c.detail}${c.ok ? '' : '\n      → ' + c.fix}`);
   if (e.story) console.log(`  · story shape: ${e.story.detail}\n      → ${e.story.fix}`);
+  if (e.numbers) console.log(`  · your numbers: ${e.numbers.detail}\n      → ${e.numbers.fix}`);
   if (e.rehooks) console.log(`  · re-hooks: ${e.rehooks.detail}${e.rehooks.ok ? '' : '\n      → ' + e.rehooks.fix}`);
   if (e.loops) console.log(`  · question chain: ${e.loops.detail}${e.loops.ok ? '' : '\n      → ' + e.loops.fix}`);
   if (e.hook) console.log(`  · hook panel: ${e.hook.verdict} ${e.hook.band} · ${e.hook.formula}${e.hook.band === 'STRONG' ? '' : ` · weakest ${e.hook.weakest}: ${e.hook.fix}`}  (node scripts/hooks.mjs score "…" tries rewrites)`);
@@ -860,8 +877,9 @@ const ff = (a, quiet = true) => {
 
 // ---------- designed cover: big headline + hero visual + series tag (out/cover.png, out/cover-grid.jpg) ----------
 let coverMade = false;
-async function makeCover() {
-  const cv = reel.cover || {};
+// over: a variant (cover.variants[i]) laid over the cover settings; suffix names its files (cover-2.png, thumbnail-2.jpg)
+async function makeCover(over = {}, suffix = '') {
+  const cv = { ...(reel.cover || {}), ...over }, extra = [];
   const cs = scenes.find(x => x.id === cv.scene) || scenes.find(x => x.visual && x.visual.type !== 'endcard') || scenes[0];
   const sc = JSON.parse(JSON.stringify(cs));
   Object.assign(sc, { id: 'cover', start: 0, end: 3, dur: 3, vo_at: 0, vo_dur: 0, words: [], transition: 'cut', camera: 'none',
@@ -878,21 +896,47 @@ async function makeCover() {
     const b = { ...a, at: 0, from: undefined, exit: undefined, path: undefined, until: undefined, drift: 0, sfx: undefined, x: last.x ?? a.x, y: last.y ?? a.y };
     return Object.assign(b, a.cover || {});
   });
-  const keep = (sc.overlays || []).filter(o => cv.keep_overlays || o.type === 'art' || (o.type === 'spotlight' && !o.on))       // illustrations are part of the picture
+  // poster thumbnail: the biggest cut-out huge and cut off by the right edge, facing the words; the smallest one tiny
+  // for scale with a red arrow to it; the world sunk to near-black. Matches the look of top whale/animal channels.
+  const poster = cv.style === 'poster' && Array.isArray(sc.actors) && sc.actors.length;
+  if (poster) {
+    const size = a => a.m != null ? +a.m * 1e4 : /%$/.test(String(a.w)) ? parseFloat(a.w) / 100 * W : +a.w || 0;
+    const byId = id => sc.actors.find(a => a.id === id);
+    const subj = byId(cv.subject) || [...sc.actors].sort((p, q) => size(q) - size(p))[0];
+    const rest = sc.actors.filter(a => a !== subj), small = cv.small === false ? null : byId(cv.small) || rest.sort((p, q) => size(p) - size(q))[0] || null;
+    const S0 = { m: undefined, far: 0, silhouette: false, blur: 0, glow: undefined, opacity: 1, drift: 0, shadow: false };
+    // placed by its head: the front edge at subject_left (share of the width), the rest runs off the right side
+    const sw = cv.subject_w || Math.round(W * (WIDE ? 1.3 : 1.6)), sx = cv.subject_x ?? Math.round(W * (cv.subject_left ?? (WIDE ? 0.34 : 0.12)) + sw / 2), sy = cv.subject_y ?? Math.round(H * (WIDE ? 0.6 : 0.58));
+    sc.actors = [{ ...subj, ...S0, w: sw, x: sx, y: sy, z: 1, flip: cv.flip ?? (subj.faces !== 'left') }];
+    if (small) {
+      const mw = cv.small_w || Math.round(W * (WIDE ? 0.055 : 0.09)), mx = cv.small_x ?? Math.round(W * (WIDE ? 0.2 : 0.3)), my = cv.small_y ?? Math.round(H * (WIDE ? 0.72 : 0.36));
+      sc.actors.push({ ...small, ...S0, w: mw, x: mx, y: my, z: 2, flip: small.faces === 'left' });
+      // the arrow leaves from under the words (Anton is ~0.45 em a letter) and lands just above the small one
+      const tl = [].concat(cv.text || cs.headline || []).map(String), tsz = cv.size || (WIDE ? 160 : 170), ty = cv.y || Math.round(H * (WIDE ? 0.09 : 0.1));
+      const tw = Math.max(0, ...tl.map(l => l.length)) * tsz * 0.45, ax = Math.round(84 + Math.min(tw, W * 0.45) * 0.7), ay = Math.round(ty + tl.length * tsz * 0.98 + 24);
+      if (cv.arrow !== false) extra.push({ type: 'arrow', x1: ax, y1: ay, x2: mx + Math.round(mw * 0.35), y2: my - Math.round(mw * 0.7), color: '#E8453A', stroke: WIDE ? 10 : 12 });
+    }
+    if (cv.keep_actors) sc.actors.push(...rest.filter(a => a !== small).map(a => ({ ...a, far: 0.6 })));
+    sc.poster = true; sc.headline_style = cv.headline_style || 'thumb';
+    sc.headline_y = cv.y || Math.round(H * (WIDE ? 0.09 : 0.1)); sc.headline_size = cv.size || (WIDE ? 160 : 170);
+  }
+  const keep = (sc.overlays || []).filter(o => !poster && (cv.keep_overlays || o.type === 'art' || (o.type === 'spotlight' && !o.on)))       // illustrations are part of the picture
     .map(o => ({ ...o, at: 0, enter: 'none', reveal_at: 0, mystery: false, sfx: undefined }));
   if (reel.series?.part) keep.push({ type: 'tag', kicker: String(reel.series.name || '').toUpperCase(), text: `PART ${reel.series.part}`, x: cv.tag_x || 270, y: cv.tag_y || (WIDE ? H - 170 : 1560), rot: -4, at: 0, enter: 'none' });
-  sc.overlays = keep.concat((cv.overlays || []).map(o => ({ ...o, at: 0, enter: o.enter || 'none' })));      // e.g. an arrow to the small diver
+  sc.overlays = keep.concat([...(cv.overlays || []), ...extra].map(o => ({ ...o, at: 0, enter: o.enter || 'none' })));      // e.g. an arrow to the small diver
   const d = { ...data, scenes: [sc], total: 3, subs: [], subtitles: null, transition: 'cut', camera: 'none' };
   const cp = path.join(build, 'cover.html'); fs.writeFileSync(cp, pageHtml(d));
   const pg = await browser.newPage({ viewport: { width: W, height: H } });
   await openPage(pg, cp, 'the cover page');
   await pg.evaluate(() => window.__seek(2.95));
-  const png = path.join(outDir, 'cover.png'); await pg.screenshot({ path: png }); await pg.close();
-  if (WIDE) ff(['-i', png, '-vf', 'scale=1280:720', '-frames:v', '1', '-update', '1', '-q:v', '2', path.join(outDir, 'thumbnail.jpg')]);   // YouTube thumbnail (1280x720)
-  else ff(['-i', png, '-vf', 'crop=1080:1440:0:240', '-frames:v', '1', '-update', '1', '-q:v', '3', path.join(outDir, 'cover-grid.jpg')]);   // what the profile grid shows
+  const png = path.join(outDir, `cover${suffix}.png`); await pg.screenshot({ path: png }); await pg.close();
+  if (WIDE) ff(['-i', png, '-vf', 'scale=1280:720', '-frames:v', '1', '-update', '1', '-q:v', '2', path.join(outDir, `thumbnail${suffix}.jpg`)]);   // YouTube thumbnail (1280x720)
+  else ff(['-i', png, '-vf', 'crop=1080:1440:0:240', '-frames:v', '1', '-update', '1', '-q:v', '3', path.join(outDir, `cover-grid${suffix}.jpg`)]);   // what the profile grid shows
   return png;
 }
-if (flag('cover')) { const c = await makeCover(); await browser.close(); FINISHED = true; console.log(JSON.stringify({ cover: c, grid: path.join(outDir, WIDE ? 'thumbnail.jpg' : 'cover-grid.jpg') }, null, 1)); process.exit(0); }
+// cover.variants: up to 2 more thumbnails for YouTube's Test & Compare (same video, different words or subject)
+async function makeVariants() { const out = []; for (const [i, v] of [].concat(reel.cover?.variants || []).slice(0, 2).entries()) out.push(await makeCover(v && typeof v === 'object' && !Array.isArray(v) ? v : { text: [].concat(v) }, '-' + (i + 2))); return out; }
+if (flag('cover')) { const c = await makeCover(); const variants = await makeVariants(); await browser.close(); FINISHED = true; console.log(JSON.stringify({ cover: c, ...(variants.length ? { variants } : {}), grid: path.join(outDir, WIDE ? 'thumbnail.jpg' : 'cover-grid.jpg') }, null, 1)); process.exit(0); }
 
 // the mood's track for this reel: skips tracks the last few reels in this workspace used, and genres in music_avoid
 // the reel's list, plus settings audio.music_avoid, plus the workspace's style.json (shared by language copies and channels)
@@ -1117,7 +1161,7 @@ await writer;
 for (const w of workers.slice(1)) await w.pg.close();
 for (const b of extraBrowsers) await b.close();
 enc.stdin.end(); await once(enc, 'close');
-if (!preview && !coverMade) { try { await makeCover(); } catch (e) { console.warn('! cover failed: ' + e.message); } }
+if (!preview) { try { if (!coverMade) await makeCover(); await makeVariants(); } catch (e) { console.warn('! cover failed: ' + e.message); } }
 await browser.close();
 clearInterval(loadTimer);
 const secs = (Date.now() - t0) / 1000;

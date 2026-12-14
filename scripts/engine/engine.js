@@ -1707,7 +1707,7 @@
   scenes.forEach((s, i) => {
     S = s; s._anims = []; s._conts = []; s._layout = []; s._pencils = []; s._shk = { x: 0, y: 0 }; s._boil = []; s._videos = []; s._ticks = []; s._actors = {};
     const look = s.look || D.look;
-    const sc = h('div', 'scene theme-' + s.theme + (look && look !== 'case-file' ? ' look-' + look : '') + (s.id === 'cover' ? ' is-cover' : ''), stage);
+    const sc = h('div', 'scene theme-' + s.theme + (look && look !== 'case-file' ? ' look-' + look : '') + (s.id === 'cover' ? ' is-cover' : '') + (s.poster ? ' poster' : ''), stage);
     s._el = sc;
     const shaker = h('div', 'shaker', sc); s._shaker = shaker;
     const bg = h('div', 'bg', shaker); s._bg = bg;

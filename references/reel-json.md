@@ -274,6 +274,12 @@ for a marker-scribble wipe anywhere (`transition_color` sets its colour; default
   a talking paper puppet (jaw follows the voice).
 - `"cover": { "scene": "builds", "text": ["SOMEONE'S", "IN THE ROOM"], "size": 150, "theme": "dark", "keep_overlays": false, "overlays": [ … ] }`
   (`overlays` are added to the cover only, e.g. an arrow to the tiny diver; on world scenes actors hold where they end up and the text is a white/red poster line)
+  `"style": "poster"` (world scenes): the big-channel thumbnail. The world sinks to near-black, the biggest actor is
+  drawn huge, facing the words, with most of its body off the right edge; the smallest one is tiny for scale with a red
+  arrow to it; heavy white + red words top left. Pick with `subject` / `small` (actor ids, `small: false` for none),
+  tune with `subject_w`, `subject_left` (0.34), `subject_y`, `small_x`, `small_y`, `small_w`, `arrow: false`, `flip`.
+  `"variants": [ { "text": ["5 METRES", "OF TEETH"] }, { "text": ["DON'T", "MOVE."], "small": false } ]` adds up to two more
+  (`thumbnail-2.jpg`, `thumbnail-3.jpg`) for YouTube's Test & Compare; any cover key can differ.
 - `"world": "deep"` or `{ "preset": "deep", "scale": 210 }`: the world look for every scene (references/world-look.md); `"actor_style"`: image style for actor `image_prompt`s (default `flat`)
 - `"cold_open": { "scene": "a3", "from": "word:thirty", "dur": 2.8, "label": "2017" }` (or `"cold_open": "a3"`, or `true` with
   `"climax": true` on the scene): the video opens on 2–3 s of the climax, its picture, its own words and sounds, then a
