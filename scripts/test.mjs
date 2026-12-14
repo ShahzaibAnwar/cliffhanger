@@ -909,6 +909,36 @@ t('suspect cards crossed out and revealed, actors chase and flee each other, lis
   if (!(fl.n < 50 || fl.x > 520)) throw new Error(`fleeing actor did not bolt away: x ${fl.x.toFixed(0)} (${fl.n} px)`);
   return `cards crossed (${crossed} vs ${plain} red px), hunter ${(pr.x - hu.x).toFixed(0)} px behind its prey, the small one fled, list flagged`;
 });
+t('place sounds under world scenes (one take across cuts), weather and depth layers, a full map zooming in to Antarctica', () => {
+  const proj = path.join(tmpProj, 'places'); fs.mkdirSync(proj, { recursive: true });
+  const reel = { title: 'places', format: { width: 640, height: 360 }, world: 'deep', scenes: [
+    { id: 'a', duration: 2, camera: 'none', world: { preset: 'deep', ground: 'ice', front: true } },
+    { id: 'b', duration: 2, camera: 'none', world: { preset: 'deep', ground: 'ice' } },
+    { id: 'c', duration: 2, camera: 'none', world: { preset: 'deep', ground: 'seabed' } },
+    { id: 'd', duration: 2, camera: 'none', world: { preset: 'deep', ground: 'sea', ambience: false, weather: 'rain' } },
+    { id: 'e', duration: 3, camera: 'none', visual: { type: 'map', full: true, zoom_from: 'world', zoom_at: 0.1, zoom_dur: 1.4, highlight: ['Antarctica'], points: [{ lon: -100, lat: -75.2, label: 'Pine Island' }], bounds: [-140, -82, -60, -62] } }] };
+  fs.writeFileSync(path.join(proj, 'reel.json'), JSON.stringify(reel));
+  const r = spawnSync(process.execPath, [path.join(HERE, 'render.mjs'), proj, '--stills', '--offline'], { encoding: 'utf8', cwd: ROOT, maxBuffer: 64 << 20 });
+  const o = (r.stdout || '') + (r.stderr || '');
+  if (r.status !== 0) throw new Error('render failed:\n' + o.slice(-1200));
+  if (/Antarctica/.test(o) && /isn't in the bundled map|flat maps only/.test(o)) throw new Error('Antarctica wrongly warned about on a full map:\n' + o.slice(-800));
+  const ev = JSON.parse(fs.readFileSync(path.join(proj, 'build', 'sfx.json'), 'utf8')).filter(e => e.find);
+  const n = q => ev.filter(e => e.find === q).length;
+  if (n('arctic wind') !== 1 || n('underwater ambience') !== 1 || n('ocean waves') !== 0 || ev.length !== 2)
+    throw new Error('place sounds wrong (want one wind take for both ice scenes, one underwater, none for the sea with ambience: false, none for the map): ' + JSON.stringify(ev));
+  const frame = f => spawnSync('ffmpeg', ['-v', 'error', '-i', path.join(proj, 'build', 'stills', f), '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1 << 22 }).stdout;
+  const share = (f, test, y0 = 0) => { const b = frame(f); let k = 0, tot = 0; for (let i = y0 * 640 * 3; i < b.length; i += 3) { tot++; if (test(b[i], b[i + 1], b[i + 2])) k++; } return k / tot; };
+  const ice = share('05.png', (r_, g, b) => r_ > 200 && g > 160 && b > 160, 200);         // the zoomed map: pale ice (tinted red) fills the bottom
+  if (!(ice > 0.5)) throw new Error('map did not zoom in on Antarctica (pale share of the bottom ' + ice.toFixed(2) + ')');
+  const front = share('01.png', (r_, g, b) => r_ > 150 && b > 170, 250);                    // ice chunks in front, bottom of the frame
+  if (!(front > 0.1)) throw new Error('no front ice layer: ' + front.toFixed(2));
+  const lv = JSON.parse(spawnSync(process.execPath, ['-e', `import('./scripts/sfx.mjs').then(m => { const out = {}; for (const k of ['waves', 'underwater', 'wind', 'birds']) out[k] = m.presetFile(k, process.argv[1]); console.log(JSON.stringify(out)); })`, path.join(tmpProj, 'amb')], { encoding: 'utf8', cwd: ROOT }).stdout);
+  for (const [k, f] of Object.entries(lv)) {
+    const m = /mean_volume: (-?[\d.]+) dB/.exec(spawnSync('ffmpeg', ['-hide_banner', '-nostdin', '-i', f, '-af', 'volumedetect', '-f', 'null', '-'], { encoding: 'utf8' }).stderr);
+    if (!m || +m[1] < -28 || +m[1] > -16) throw new Error(`built-in "${k}" loop level off: ${m ? m[1] : '?'} dB`);
+  }
+  return `one wind take across two ice scenes, underwater on the seabed, none when off or on a map; map zoomed to Antarctica (${Math.round(ice * 100)}% ice); front ice layer; 4 loops at even levels`;
+});
 t('sound takes: off-topic titles left out, --drop removes a take, closest take instead of silence', () => {
   const cases = [['underwater bubbles', 'Retro, Laser Shot 01.wav', false], ['underwater bubbles', 'Bubbling', true], ['whale song', 'Nemean Roar.wav', false],
     ['whale song', 'LowWhalesong.wav', true], ['underwater ambience', 'motorboat passes underwater sound', false], ['waves on pebble beach', 'footsteps on beach.wav', false],

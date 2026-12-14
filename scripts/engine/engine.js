@@ -96,7 +96,7 @@
   function sfx(type, t, vol, dur, extra) {
     if (CARRY) return;
     const x = extra || {};
-    events.push({ type, t, vol: vol == null ? 0.5 : vol, dur: dur != null ? dur : x.dur, prompt: x.prompt, fallback: x.fallback, loop: !!x.loop, influence: x.influence, find: x.find, file: x.file });
+    events.push({ type, t, vol: vol == null ? 0.5 : vol, dur: dur != null ? dur : x.dur, prompt: x.prompt, fallback: x.fallback, loop: !!x.loop, influence: x.influence, find: x.find, file: x.file, ...(x.auto ? { auto: true } : {}) });
   }
   function cue(c, t, defVol) {
     if (!c) return;
@@ -619,32 +619,56 @@
     },
     // world / region map: highlighted countries, a route that draws itself with a travelling dot, labelled pins
     map(v, sc) {
-      const G = D.geo || { countries: [] }, mw = v.w || (WIDE ? 1000 : 960), mh = v.h || (WIDE ? 640 : 760);
-      const box = h('div', 'mapbox', sc); box.style.left = (v.x != null ? v.x : ART_X) + 'px'; box.style.top = (v.y != null ? v.y : ART_Y) + 'px';
+      // "full": the whole frame (ocean, sand-coloured land, a faint grid); "zoom_from": "world" or [w,s,e,n] starts wide and
+      // zooms in to the place; "projection": "flat" keeps the poles in shape (automatic on full maps near them)
+      const G = D.geo || { countries: [] }, full = !!v.full, mw = full ? W : v.w || (WIDE ? 1000 : 960), mh = full ? H : v.h || (WIDE ? 640 : 760);
+      const box = h('div', 'mapbox' + (full ? ' full' : ''), sc); box.style.left = (full ? W / 2 : v.x != null ? v.x : ART_X) + 'px'; box.style.top = (full ? H / 2 : v.y != null ? v.y : ART_Y) + 'px';
       box.style.width = mw + 'px'; box.style.height = mh + 'px';
       enter(box, v, 'fade', 0.05, 0.5, 'translate(-50%,-50%)', 0);
       const want = new Set([].concat(v.highlight || []).map(x => String(x).toLowerCase()));
       const isHi = c => want.has(String(c.iso).toLowerCase()) || want.has(String(c.n).toLowerCase());
       const pts = [...(v.route || []), ...(v.points || []).map(p => [p.lon, p.lat])];
+      const polar = [...pts.map(p => p[1]), ...(v.bounds ? [v.bounds[1], v.bounds[3]] : [])].some(l => Math.abs(l) > 68 && Math.abs(l) <= 90) || G.countries.filter(isHi).some(c => c.polar || c.r.some(r => r.some(q => Math.abs(q[1]) > 68)));
+      const flat = v.projection === 'flat' || (v.projection !== 'mercator' && full && polar);
+      const WORLD = flat ? [-180, -85, 180, 85] : [-170, -58, 180, 80];
       // fit: given bounds, else highlighted countries + points, else the world
       let b = v.bounds;                              // [west, south, east, north]
       if (!b) {
         const xs = [], ys = [];
-        G.countries.filter(isHi).forEach(c => c.r.forEach(r => r.forEach(([x, y]) => { xs.push(x); ys.push(y); })));
+        G.countries.filter(isHi).forEach(c => c.r.forEach(r => r.forEach(([x, y]) => { if (!(c.polar && y < -88)) { xs.push(x); ys.push(y); } })));
         pts.forEach(([x, y]) => { xs.push(x); ys.push(y); });
-        b = xs.length ? [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] : [-170, -58, 180, 80];
+        b = xs.length ? [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] : WORLD;
         const padX = Math.max(8, (b[2] - b[0]) * 0.25), padY = Math.max(6, (b[3] - b[1]) * 0.25); b = [b[0] - padX, b[1] - padY, b[2] + padX, b[3] + padY];
       }
-      const my = lat => Math.log(Math.tan(Math.PI / 4 + Math.max(-80, Math.min(80, lat)) * Math.PI / 360));          // Mercator
+      const my = flat ? lat => lat * Math.PI / 180 : lat => Math.log(Math.tan(Math.PI / 4 + Math.max(-80, Math.min(80, lat)) * Math.PI / 360));   // flat (equirectangular) or Mercator
       const [x0, x1, y0, y1] = [b[0], b[2], my(b[3]), my(b[1])];
       const k = Math.min(mw / (x1 - x0), mh / ((y0 - y1) * 180 / Math.PI));
       const ox = (mw - (x1 - x0) * k) / 2, oy = (mh - (y0 - y1) * 180 / Math.PI * k) / 2;
       const P = ([lon, lat]) => [ox + (lon - x0) * k, oy + (y0 - my(lat)) * 180 / Math.PI * k];
-      const svg = sv('svg', { class: 'map', viewBox: `0 0 ${mw} ${mh}`, width: mw, height: mh }, box);
+      const svg = sv('svg', { class: 'map' + (full ? ' full' : ''), viewBox: `0 0 ${mw} ${mh}`, width: mw, height: mh }, box);
+      if (full) {
+        sv('rect', { x: -6 * mw, y: -6 * mh, width: 13 * mw, height: 13 * mh, class: 'ocean' }, svg);
+        const gr = sv('g', { class: 'grat' }, svg);
+        for (let lon = -180; lon <= 180; lon += 30) { const a = P([lon, -85]), c = P([lon, 85]); sv('line', { x1: a[0], y1: a[1], x2: c[0], y2: c[1] }, gr); }
+        for (let lat = -60; lat <= 60; lat += 30) { const a = P([-180, lat]), c = P([180, lat]); sv('line', { x1: a[0], y1: a[1], x2: c[0], y2: c[1] }, gr); }
+      }
       const land = sv('g', { class: 'land' }, svg), hiG = sv('g', { class: 'land-hi' }, svg);
+      // zoom: the view starts on the wide box and closes in on the place; pins and the route wait until it lands
+      let zEnd = null;
+      if (v.zoom_from) {
+        const bf = v.zoom_from === 'world' || v.zoom_from === true ? WORLD : v.zoom_from, a = P([bf[0], bf[3]]), c = P([bf[2], bf[1]]);
+        let rw = Math.max(1, c[0] - a[0]), rh = Math.max(1, c[1] - a[1]); const cx = (a[0] + c[0]) / 2, cy = (a[1] + c[1]) / 2;
+        if (rw / rh > mw / mh) rh = rw * mh / mw; else rw = rh * mw / mh;
+        const zt0 = T(v.zoom_at != null ? v.zoom_at : v.at, 0.3), zd = +v.zoom_dur || 2.6; zEnd = zt0 + zd - S.start;
+        S._ticks.push(t => { const q = E.io(clamp((t - zt0) / zd, 0, 1)), w_ = Math.exp(Math.log(rw) + (Math.log(mw) - Math.log(rw)) * q), h_ = w_ * mh / mw;
+          const x_ = cx + (mw / 2 - cx) * q - w_ / 2, y_ = cy + (mh / 2 - cy) * q - h_ / 2;
+          svg.setAttribute('viewBox', `${x_.toFixed(2)} ${y_.toFixed(2)} ${w_.toFixed(2)} ${h_.toFixed(2)}`); });
+        sfx('whoosh_low', zt0, 0.3);
+      }
       G.countries.forEach(c => {
+        if (c.polar && !flat) return;                    // Antarctica: flat maps only (Mercator would stretch it across the frame)
         const d = c.r.map(r => 'M' + r.map(P).map(([x, y]) => x.toFixed(1) + ',' + y.toFixed(1)).join('L') + 'Z').join('');
-        if (!isHi(c)) { sv('path', { d }, land); return; }
+        if (!isHi(c) || full) { const lp = sv('path', { d }, land); if (c.polar) lp.classList.add('ice'); if (!isHi(c)) return; }   // full maps: land under the highlight too
         const p = sv('path', { d }, hiG); p.style.fillOpacity = 0;
         const xy = c.r.flat().map(P), bw = Math.max(...xy.map(q => q[0])) - Math.min(...xy.map(q => q[0])), bh = Math.max(...xy.map(q => q[1])) - Math.min(...xy.map(q => q[1]));
         const soft = v.highlight_style === 'soft' || (v.highlight_style !== 'solid' && bw * bh > mw * mh * 1.5);   // zoomed inside it
@@ -659,7 +683,7 @@
           d += ` Q${(mx - dy * bend).toFixed(1)},${(mY + dx * bend).toFixed(1)} ${bx.toFixed(1)},${by.toFixed(1)}`;
         }
         const path = sv('path', { d, class: 'route' + (v.dashed ? ' dashed' : '') }, svg), dot = sv('circle', { r: 11, class: 'route-dot' }, svg);
-        const t0 = T(v.route_at != null ? v.route_at : v.at, 0.6), dur = v.route_dur || 2.2;
+        const t0 = v.route_at != null ? T(v.route_at) : zEnd != null ? T(zEnd + 0.1) : T(v.at, 0.6), dur = v.route_dur || 2.2;
         S._layout.push(() => {
           const len = path.getTotalLength(); path.style.strokeDasharray = v.dashed ? '' : len; if (!v.dashed) path.style.strokeDashoffset = len;
           if (!v.dashed) A(path, 'draw', t0, dur, { len });
@@ -671,7 +695,7 @@
         const [x, y] = P([p.lon, p.lat]), g = sv('g', { class: 'mpin', transform: `translate(${x.toFixed(1)},${y.toFixed(1)})` }, svg);
         sv('circle', { r: 13 }, g); sv('circle', { r: 26, class: 'ring' }, g);
         if (p.label) { const tx = sv('text', { x: 22, y: -18 }, g); tx.textContent = p.label; }
-        const t = p.at != null ? T(p.at) : T(v.at, 0.6) + i * 0.4;
+        const t = p.at != null ? T(p.at) : (zEnd != null ? T(zEnd + 0.1) : T(v.at, 0.6)) + i * 0.4;
         g.style.opacity = 0; A(g, 'opacity', t, 0.25, { a: 0, b: 1 }); sfx('pop', t, 0.25);
       });
     },
@@ -1409,6 +1433,78 @@
       for (const q of sway) q.el.style.transform = `rotate(${(Math.sin(t * 0.8 + q.ph) * q.a).toFixed(2)}deg)`;
     });
   }
+  // ---------- weather, light and depth over a world ----------
+  // "weather": "snow" | "rain" | "bubbles" | "dust" (or { "kind", "amount" }); on by default: light snow on ice, a few
+  // bubbles on the seabed. "caustics": rippling light (default on the seabed). "front": things passing in front of the
+  // actors for depth ("kelp", "rocks", "trees", "ice", or true for the ground's own).
+  function buildAtmos(o, w, s, k) {
+    const gk = (groundList(o)[0] || {}).kind, sh = s._shaker, cols = (Array.isArray(o.colors) && o.colors.length === 3 ? o.colors : WORLDS[o.preset].c);
+    // caustics: soft bright patches that drift and breathe, screen-blended over the water
+    const cau = o.caustics != null ? o.caustics : gk === 'seabed' || (o.preset === 'shallow' && !gk);
+    if (cau) {
+      const L = h('div', 'w-caustics', w), blobs = [];
+      L.style.opacity = (Math.max(0.15, 1 - k * 1.2) * (typeof cau === 'number' ? cau : 1)).toFixed(2);
+      for (let j = 0; j < 14; j++) { const b = h('i', '', L), r = W * (0.05 + 0.07 * rnd(j * 3.3 + 1));
+        b.style.width = (r * 2.2).toFixed(0) + 'px'; b.style.height = (r * 0.9).toFixed(0) + 'px';
+        blobs.push({ el: b, x: rnd(j * 7.1 + 2) * W, y: H * (0.35 + 0.6 * rnd(j * 5.7 + 3)), ph: rnd(j) * 6, sp: 0.25 + 0.4 * rnd(j * 2.9) }); }
+      s._ticks.push(t => { for (const b of blobs) { const a = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(t * b.sp * 2 + b.ph));
+        b.el.style.transform = `translate(${(b.x + Math.sin(t * b.sp + b.ph) * 40).toFixed(1)}px,${(b.y + Math.cos(t * b.sp * 0.7 + b.ph) * 14).toFixed(1)}px) translate(-50%,-50%) scale(${(0.8 + 0.4 * a).toFixed(2)})`;
+        b.el.style.opacity = a.toFixed(2); } });
+    }
+    // weather: particles in front of everything (snow, rain, bubbles, dust)
+    const wo = o.weather === false || o.weather === 'none' ? null : o.weather != null ? (typeof o.weather === 'string' ? { kind: o.weather } : o.weather) : gk === 'ice' ? { kind: 'snow', amount: 0.6 } : gk === 'seabed' ? { kind: 'bubbles', amount: 0.5 } : null;
+    if (wo && ['snow', 'rain', 'bubbles', 'dust'].includes(wo.kind)) {
+      const L = h('div', 'w-weather w-' + wo.kind, sh), amt = wo.amount != null ? +wo.amount : 1, ps = [];
+      const n = Math.round({ snow: 80, rain: 110, bubbles: 26, dust: 40 }[wo.kind] * amt);
+      for (let j = 0; j < n; j++) {
+        const e = h('i', '', L), sz = wo.kind === 'rain' ? 1 : wo.kind === 'bubbles' ? 5 + 14 * rnd(j * 4.1 + 2) : 2 + 5 * rnd(j * 4.1 + 2);
+        if (wo.kind === 'rain') { e.style.width = '2px'; e.style.height = (18 + 16 * rnd(j)).toFixed(0) + 'px'; }
+        else { e.style.width = e.style.height = sz.toFixed(1) + 'px'; }
+        if (wo.kind === 'snow' && sz > 5) e.style.filter = 'blur(1.5px)';
+        e.style.opacity = (wo.kind === 'rain' ? 0.3 : 0.35 + 0.55 * rnd(j * 6.3)).toFixed(2);
+        ps.push({ el: e, x0: rnd(j * 1.7 + 5), y0: rnd(j * 8.9 + 1), sp: { snow: 40 + 60 * rnd(j * 2.3), rain: 900 + 400 * rnd(j * 2.3), bubbles: -(40 + 70 * rnd(j * 2.3)), dust: 12 + 20 * rnd(j * 2.3) }[wo.kind],
+          wa: wo.kind === 'rain' ? 0 : 10 + 30 * rnd(j * 3.7), wf: 0.3 + 0.8 * rnd(j * 5.1), ph: rnd(j) * 6 });
+      }
+      const wind = wo.kind === 'rain' ? 0.18 : wo.kind === 'dust' ? 2.2 : 0.12;
+      s._ticks.push(t => { const span = H + 60;
+        for (const p of ps) { const y = (((p.y0 * span + t * p.sp) % span) + span) % span - 30;
+          const x = (((p.x0 * W + (y + 30) * wind * (p.sp < 0 ? -1 : 1) + Math.sin(t * p.wf + p.ph) * p.wa) % (W + 40)) + W + 40) % (W + 40) - 20;
+          p.el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)${wo.kind === 'rain' ? ' rotate(10deg)' : ''}`; } });
+    }
+    // front: big dark shapes close to the camera that slide past the actors (parallax depth)
+    const fk = o.front === true ? ({ seabed: 'kelp', forest: 'trees', ice: 'ice', sea: null, beach: 'rocks', desert: 'rocks', grass: 'rocks' }[gk] || (UNDERWATER[o.preset] ? 'kelp' : 'rocks')) : o.front;
+    if (fk && ['kelp', 'rocks', 'trees', 'ice'].includes(fk)) {
+      const L = h('div', 'w-fore', sh), svg = sv('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, overflow: 'visible' }, L);
+      const col = mixHex(mixHex(cols[2], '#000000', 0.55), '#000000', k * 0.5), seed = 41, shapes = [];
+      const spots = [-0.04, 0.93, 1.35];                                   // a corner each side, one more coming in from the right
+      spots.forEach((fx, j) => {
+        const g = sv('g', {}, svg), x = fx * W, base = H + 10, hh = H * (0.38 + 0.2 * rnd(seed + j * 3));
+        if (fk === 'kelp') { const kc = mixHex(mixHex('#2f6a42', cols[2], 0.35), '#000000', 0.3 + k * 0.4);
+          for (let b = 0; b < 5; b++) { const bx = x + b * 34, top = -hh * (0.7 + 0.3 * rnd(seed + b)), sw = (rnd(seed + j + b) - 0.5) * 110;
+            sv('path', { d: `M ${bx} ${base} q ${sw} ${top / 2} ${(rnd(seed + j * 3 + b) - 0.5) * 70} ${top}`, fill: 'none', stroke: kc, 'stroke-width': 44 - b * 6, 'stroke-linecap': 'round' }, g);
+            for (let l = 1; l < 4; l++) sv('ellipse', { cx: bx + sw * 0.35 * (l / 2), cy: base + top * l / 4, rx: 34 - b * 3, ry: 12, fill: kc, transform: `rotate(${l % 2 ? -28 : 28} ${bx + sw * 0.35 * (l / 2)} ${base + top * l / 4})` }, g); } }
+        else if (fk === 'rocks') sv('path', { d: `M ${x - W * 0.12} ${base} Q ${x - W * 0.1} ${base - hh * 0.55} ${x} ${base - hh * 0.6} Q ${x + W * 0.12} ${base - hh * 0.5} ${x + W * 0.14} ${base} Z`, fill: col }, g);
+        else if (fk === 'ice') sv('path', { d: `M ${x - W * 0.1} ${base} L ${x - W * 0.07} ${base - hh * 0.4} L ${x - W * 0.02} ${base - hh * 0.62} L ${x + W * 0.04} ${base - hh * 0.45} L ${x + W * 0.11} ${base} Z`, fill: mixHex('#c8dce8', '#000000', k * 0.6), opacity: 0.92 }, g);
+        else { sv('rect', { x: x - 26, y: base - hh, width: 52, height: hh, fill: col }, g); sv('ellipse', { cx: x, cy: base - hh, rx: W * 0.09, ry: H * 0.2, fill: col }, g); }
+        shapes.push({ el: g, ph: rnd(seed + j) * 6 });
+      });
+      const sp = +o.front_speed || 34;
+      s._ticks.push(t => { const dt = t - s.start; L.style.transform = `translateX(${(-dt * sp).toFixed(1)}px)`;
+        if (fk === 'kelp') for (const q of shapes) { q.el.style.transformOrigin = 'bottom'; q.el.style.transformBox = 'fill-box'; q.el.style.transform = `rotate(${(Math.sin(t * 0.7 + q.ph) * 3).toFixed(2)}deg)`; } });
+    }
+  }
+  // which sound a world scene gets by default: the ground's, else open water for underwater presets. "ambience": false
+  // in the world turns it off; a string or a cue object there replaces it.
+  const AMB = { sea: ['ocean waves', 'waves'], beach: ['waves on a beach', 'waves'], seabed: ['underwater ambience', 'underwater'], ice: ['arctic wind', 'wind'],
+    desert: ['desert wind', 'wind'], forest: ['forest birds', 'birds'], grass: ['meadow birds', 'birds'] };
+  function worldAmbience(o) {
+    if (o.ambience === false || o.ambience === 'none' || D.world_ambience === false) return null;
+    const vol = o.ambience_volume != null ? +o.ambience_volume : D.world_ambience_volume != null ? +D.world_ambience_volume : 0.16;
+    if (o.ambience && typeof o.ambience === 'object') return { key: JSON.stringify(o.ambience), find: o.ambience.find, fallback: o.ambience.fallback || o.ambience.type || 'underwater', vol: o.ambience.vol != null ? +o.ambience.vol : vol };
+    if (typeof o.ambience === 'string') return { key: o.ambience, find: o.ambience, fallback: AMB[o.ambience] ? AMB[o.ambience][1] : 'wind', vol };
+    const g = groundList(o)[0], k = g ? g.kind : UNDERWATER[o.preset] ? 'seabed' : null;
+    return k && AMB[k] ? { key: k, find: AMB[k][0], fallback: AMB[k][1], vol } : null;
+  }
   function buildWorld(o, bg, s) {
     const P = Object.assign({}, WORLDS[o.preset], o);
     const k = clamp(+o.depth || 0, 0, 1) * 0.78;                    // "depth": 0..1, darker the deeper the story goes
@@ -1442,6 +1538,7 @@
       stars.push({ el: st, a: 0.35 + 0.6 * rnd(j * 2.1), f: 0.8 + 2.5 * rnd(j * 7.7), ph: rnd(j * 4.4) * 6 });
     }
     buildGround(o, w, s, k);
+    buildAtmos(o, w, s, k);
     const vig = h('div', 'w-vig', w);
     vig.style.background = `radial-gradient(ellipse 75% 70% at 50% 45%,transparent 40%,rgba(0,0,0,${(+P.vig || 0.5).toFixed(2)}) 100%)`;
     s._ticks.push(t => {
@@ -1508,6 +1605,7 @@
     // "stand": on the ground line (true) or floating at the sea surface ("surface", lower part in the water); "sink" = how much is below the line
     const G = a.stand && S._ground, gy = G && (a.stand === 'surface' ? (G.sea ?? G.y) : (G.y ?? G.sea)), sink = a.sink != null ? +a.sink : a.stand === 'surface' ? 0.3 : 0.04; let hh = 0;
     if (a.group_of) el.dataset.group = a.group_of;
+    const foam = gy != null && a.stand === 'surface' && a.foam !== false ? h('div', 'w-foam', sc) : null;   // white water along the hull at the waterline
     // actors acting on each other, from a cue: "chase" (follow behind it), "approach" (swim up and stop beside it),
     // "circle" (orbit it, passing in front and behind), "flee" (bolt away from it). A string is the other actor's id;
     // an object adds "at", "dur" (how long the turn takes), "gap", "lag" (chase), "r" and "period" (circle), "speed" (flee).
@@ -1563,6 +1661,8 @@
       else if (move === 'hover') { bob = Math.sin(t * 1.5 + ph) * 9; }
       else if (move === 'sway') { rot = Math.sin(t * 0.9 + ph) * 3; }
       if (gy != null) { if (!hh) hh = el.offsetHeight; if (hh) p[1] = gy - hh * (0.5 - sink); }
+      if (foam) { const fw = el.offsetWidth * (1.02 + 0.04 * Math.sin(t * 1.7 + ph)); foam.style.left = p[0].toFixed(1) + 'px'; foam.style.top = (gy + 2).toFixed(1) + 'px'; foam.style.width = fw.toFixed(0) + 'px';
+        const ao = parseFloat(el.style.opacity); foam.style.opacity = ((isNaN(ao) ? 1 : ao) * (0.65 + 0.25 * Math.sin(t * 2.3 + ph))).toFixed(2); }
       el.style.left = p[0].toFixed(1) + 'px'; el.style.top = p[1].toFixed(1) + 'px';
       inner.style.transform = `translateY(${bob.toFixed(1)}px) rotate(${(rot + tilt).toFixed(2)}deg) scaleX(${mirror ? -1 : 1}) skewY(${sk.toFixed(2)}deg)`;
     });
@@ -1669,6 +1769,15 @@
     // scene-level sound cues and ambience
     (s.sfx || []).forEach(c => cue(c, T(c.at, 0), 0.5));
     if (s.ambience) cue(Object.assign({ loop: true, dur: s.dur, vol: 0.22 }, typeof s.ambience === 'string' ? { type: s.ambience } : s.ambience), s.start, 0.22);
+    else if (s.ambience !== false && s._world && !CARRY && !(s.visual && s.visual.full)) {       // the place's own sound under world scenes, one take across scenes in the same place
+      const amb = worldAmbience(s._world);
+      if (amb) {
+        const prev = scenes[i - 1];
+        if (prev && prev._ambKey === amb.key && prev._ambEv && Math.abs(prev.start + prev.dur - s.start) < 0.6) { prev._ambEv.dur = s.start + s.dur - prev._ambEv.t; s._ambEv = prev._ambEv; }
+        else { sfx(amb.fallback, s.start, amb.vol, s.dur, { loop: true, find: amb.find, fallback: amb.fallback, auto: true }); s._ambEv = events[events.length - 1]; }
+        s._ambKey = amb.key;
+      }
+    }
     if (s.bg_ai && s.bg_image && (s.ai_label != null ? s.ai_label : D.ai_label)) { const al = s.ai_label != null ? s.ai_label : D.ai_label; if (!s._aiMark) s._aiMark = h('div', 'ai-label', shaker, esc(al === true ? 'AI illustration' : al)); }
     if (s.theme === 'photo' && s.bg_video) {   // a full-frame clip (an ink story scene): seeked to the exact frame like moving art
       const v = h('video', 'photo bgclip', bg); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = s.bg_video;

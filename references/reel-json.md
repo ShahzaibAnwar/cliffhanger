@@ -71,7 +71,7 @@ reports anything that still runs off the edge.
 | `headline_fx` | punch-word emphasis: `underline` · `marker` · `shake` (default from settings) |
 | `film_fx` | `false` turns off dust/scratch/flicker on a dark scene |
 | `sfx` | list of sound cues: `[{"at": "word:bang", "type": "boom"}, {"at": 1.2, "prompt": "glass shattering on tile", "dur": 1.5, "fallback": "impact", "vol": 0.6}]` |
-| `ambience` | looped background sound for the scene: `"heartbeat"` / `"clock"` / `"buzz"` or `{"prompt": "night crickets, distant dog", "vol": 0.2, "fallback": "buzz"}` |
+| `ambience` | looped background sound for the scene (world scenes get their place's sound by default, see world-look.md; `false` turns it off): `"heartbeat"` / `"clock"` / `"buzz"` or `{"prompt": "night crickets, distant dog", "vol": 0.2, "fallback": "buzz"}` |
 
 Top-level extras: `"animation": {...}` overrides the animation settings for the whole reel;
 `"cover": {"scene": "twist", "at": 1.5}` picks the thumbnail frame saved as `out/cover.png`.
@@ -277,10 +277,13 @@ for a marker-scribble wipe anywhere (`transition_color` sets its colour; default
 
 ## Maps and charts
 
-**map** — `highlight` (ISO-3 codes or country names, as in Natural Earth; unknown names are warned about with close matches; Antarctica isn't included; `highlight_style`: `solid` · `soft`, automatic soft fill when the
+**map** — `highlight` (ISO-3 codes or country names, as in Natural Earth; unknown names are warned about with close matches; Antarctica (`"ATA"`) is a simplified outline drawn on flat maps only; `highlight_style`: `solid` · `soft`, automatic soft fill when the
 view sits inside a highlighted country), `route: [[lon, lat], …]` (`route_at`, `route_dur`, `curve`:
 false for straight lines, `dashed`), `points: [{lon, lat, label, at}]`, `bounds: [west, south, east, north]`, `x`,
-`y`, `w`, `h`, `at`. Outlines: Natural Earth 1:110m (public domain), bundled in `assets/geo/`: right for countries and
+`y`, `w`, `h`, `at`. `full: true` fills the whole frame (ocean, sand-coloured land, a faint grid; good for world-look videos);
+`zoom_from: "world"` (or `[west, south, east, north]`) starts wide and zooms in to the place (`zoom_at`, `zoom_dur`, default 2.6 s),
+and pins and the route then appear once it lands; `projection: "flat"` keeps polar places in shape (full maps switch to it
+by themselves near the poles). Use one map that zooms in rather than the same globe scene after scene. Outlines: Natural Earth 1:110m (public domain), bundled in `assets/geo/`: right for countries and
 regions, too coarse for a city (the render warns; use a photo or illustrated map there).
 
 **chart** — `kind`: `line` (default) · `bar`; data from `csv` + `x_col` + `y_col` (+ `last`: N most recent rows), or

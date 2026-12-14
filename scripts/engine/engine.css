@@ -391,6 +391,15 @@ html,body{width:1080px;height:1920px;overflow:hidden;background:#000}
 /* tape and white boxes always carry dark text, whatever the look's ink colour */
 .end .next{color:#1B1A18}
 /* map: when zoomed inside a highlighted country, fill it lightly so it doesn't become a solid block */
+.mapbox.full svg{-webkit-mask-image:none;mask-image:none}
+.map.full .ocean{fill:#123f52}
+.map.full .grat line{stroke:rgba(220,240,255,.09);stroke-width:1.5;vector-effect:non-scaling-stroke}
+.map.full .land path{fill:#d9c9a0;stroke:#8f7d55;stroke-width:1.2;vector-effect:non-scaling-stroke}
+.map.full .land path.ice{fill:#e9f2f6;stroke:#9fb9c8}
+.map.full .land-hi path.soft{fill-opacity:.3 !important}
+.map.full .land-hi path{fill:#E0412F;stroke:#fff;stroke-width:2;vector-effect:non-scaling-stroke}
+.map.full .route{stroke:#fff;filter:drop-shadow(0 0 4px rgba(0,0,0,.7))}
+.map.full .mpin text{fill:#fff;stroke:#0b2230;font-size:34px}
 .map .land-hi path.soft{fill-opacity:.22 !important;stroke:var(--accent);stroke-width:3}
 
 /* ---- countdown (quiz pause) ---- */
@@ -434,6 +443,16 @@ html,body{width:1080px;height:1920px;overflow:hidden;background:#000}
 .world .w-rays i{position:absolute;top:-8%;height:118%;transform-origin:50% 0;background:linear-gradient(180deg,rgba(214,246,255,.95),rgba(214,246,255,.35) 40%,rgba(214,246,255,0) 85%)}
 .world .w-layer{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none}
 .world .w-layer svg{position:absolute;left:0;top:0;overflow:visible}
+.world .w-caustics{position:absolute;inset:0;mix-blend-mode:screen;pointer-events:none;filter:blur(18px)}
+.world .w-caustics i{position:absolute;left:0;top:0;border-radius:50%;background:radial-gradient(ellipse,rgba(190,245,255,.38),rgba(190,245,255,0) 70%)}
+.w-weather{position:absolute;inset:0;z-index:14;pointer-events:none;overflow:hidden}
+.w-weather i{position:absolute;left:0;top:0;border-radius:50%;background:#fff}
+.w-weather.w-rain i{border-radius:1px;background:rgba(210,225,240,.9)}
+.w-weather.w-bubbles i{background:radial-gradient(circle at 35% 30%,rgba(255,255,255,.75),rgba(255,255,255,.08) 55%,rgba(255,255,255,0) 70%);border:1.5px solid rgba(220,245,255,.55)}
+.w-weather.w-dust i{background:#f3dcb0}
+.w-fore{position:absolute;inset:0;z-index:15;pointer-events:none;filter:blur(3px)}
+.w-fore svg{position:absolute;left:0;top:0;overflow:visible}
+.w-foam{position:absolute;z-index:14;height:16px;pointer-events:none;border-radius:50%;background:radial-gradient(ellipse at 50% 50%,rgba(245,252,255,.85),rgba(245,252,255,.25) 55%,rgba(245,252,255,0) 72%);transform:translate(-50%,-50%)}
 .w-front{position:absolute;left:-12%;right:-12%;z-index:13;opacity:.5;pointer-events:none;border-top:2px solid rgba(230,244,246,.6)}
 .world .w-mote,.world .w-star{position:absolute;left:0;top:0;border-radius:50%;background:#EAF8FF}
 .world .w-star{background:#fff;box-shadow:0 0 6px rgba(255,255,255,.7)}

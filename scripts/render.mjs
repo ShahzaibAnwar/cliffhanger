@@ -332,12 +332,15 @@ if (reel.mascot && (reel.mascot.image || reel.mascot.svg_file)) {
 // maps need the bundled world outlines; charts can read a CSV ("csv": "data/x.csv", "x_col": "year", "y_col": "deaths")
 let GEO = null;
 for (const s of scenes) for (const v of [s.visual, ...(s.beats || []).map(b => b.visual)].filter(Boolean)) {
-  if (v.type === 'map' && !GEO) GEO = JSON.parse(fs.readFileSync(path.join(HERE, '..', 'assets', 'geo', 'world-110m.json'), 'utf8'));
+  if (v.type === 'map' && !GEO) { GEO = JSON.parse(fs.readFileSync(path.join(HERE, '..', 'assets', 'geo', 'world-110m.json'), 'utf8'));
+    try { GEO.countries.push(...JSON.parse(fs.readFileSync(path.join(HERE, '..', 'assets', 'geo', 'antarctica.json'), 'utf8')).countries); } catch { /* optional */ } }
+  if (v.type === 'map' && [].concat(v.highlight || []).some(hn => /^(antarc|ata$)/i.test(String(hn))) && !v.full && v.projection !== 'flat')
+    console.warn(`! scene "${s.id}": Antarctica is drawn on flat maps only (Mercator would stretch it across the frame): add "full": true or "projection": "flat"`);
   if (v.type === 'map') for (const hn of [].concat(v.highlight || [])) {
     const q = String(hn).toLowerCase();
     if (GEO.countries.some(c => String(c.iso).toLowerCase() === q || String(c.n).toLowerCase() === q)) continue;
     const near = GEO.countries.filter(c => String(c.n).toLowerCase().includes(q.slice(0, 4))).slice(0, 3).map(c => `"${c.n}" (${c.iso})`);
-    console.warn(`! scene "${s.id}": map highlight "${hn}" isn't in the bundled map${q.startsWith('antarc') ? ' (Antarctica is left out: Mercator stretches it to fill the frame; use a photo or drawing)' : near.length ? `; did you mean ${near.join(', ')}?` : '; use a country name or ISO code (e.g. "CHL")'}`.replace(/\?$/, '?').replace(/([^?])$/, '$1.'));
+    console.warn(`! scene "${s.id}": map highlight "${hn}" isn't in the bundled map${near.length ? `; did you mean ${near.join(', ')}?` : '; use a country name or ISO code (e.g. "CHL")'}`.replace(/\?$/, '?').replace(/([^?])$/, '$1.'));
   }
   // a region (a mountain range, a province: a few degrees across) draws fine; only city-sized views show how coarse the outlines are
   if (v.type === 'map' && v.bounds && Math.min(v.bounds[2] - v.bounds[0], v.bounds[3] - v.bounds[1]) < 2.5)
@@ -1085,7 +1088,7 @@ if (flag('no-audio') || !voScenes.length) {
         file = await lib(e.find); if (file) natural = 2.5;
         else {                     // say so; an unrelated stand-in (a hiss turning into a buzz) is worse than nothing
           const fb = e.fallback && e.fallback !== 'none' && PRESETS[e.fallback] ? e.fallback : null;
-          findMissed.push(`"${e.find}" at ${e.t.toFixed(1)} s → ${fb ? fb + ' (its fallback)' : 'skipped'}: ${findSound.lastWhy || 'not found'}`);
+          if (!e.auto) findMissed.push(`"${e.find}" at ${e.t.toFixed(1)} s → ${fb ? fb + ' (its fallback)' : 'skipped'}: ${findSound.lastWhy || 'not found'}`);
           if (!fb) continue;
         }
       }

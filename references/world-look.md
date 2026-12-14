@@ -70,6 +70,29 @@ Over an underwater preset, `sea`, `ice`, `forest`, `desert` and `grass` add a sk
 plankton. The engagement check fails "Scenes show a setting" when a ship, tree, animal or person sits in an empty
 field, and names the ground to add.
 
+### Weather, light, depth and sound
+
+| world key | what it adds |
+|---|---|
+| `weather` | `"snow"`, `"rain"`, `"bubbles"`, `"dust"`, or `{ "kind": "snow", "amount": 0.5 }`, drifting in front of everything. On by default: light snow on `ice`, a few bubbles on `seabed`; `false` turns it off |
+| `caustics` | rippling light on the water and the floor (default on `seabed` and `shallow`); `false` or a strength (0–1) |
+| `front` | big, blurred shapes close to the camera sliding past the actors: `"kelp"`, `"rocks"`, `"trees"`, `"ice"`, or `true` for the ground's own (`front_speed`, px/s) |
+| `ambience` | the place's sound under the narration, on by default: waves for `sea` and `beach`, an underwater hum for `seabed` and the underwater presets, wind for `ice` and `desert`, birds for `forest` and `grass`. It tries a real recording first (your library, then free CC0 sounds) and falls back to a built-in loop. Scenes in the same place in a row share one take across the cuts. `false` turns it off; a search (`"ambience": "rain on a tent"`) or a cue object replaces it; `ambience_volume` (default 0.16) |
+
+A ship floating at the waterline (`"stand": "surface"`) gets white water along its hull (`"foam": false` on the actor removes it).
+
+### Maps
+
+For "where is this", use a full-frame map that zooms in instead of a globe, and use it once:
+
+```json
+"visual": { "type": "map", "full": true, "zoom_from": "world", "highlight": ["Antarctica"],
+  "points": [ { "lon": -100, "lat": -75.2, "label": "Pine Island Glacier" } ], "bounds": [-140, -82, -60, -62] }
+```
+
+It starts on the whole world, closes in on `bounds` (or on the highlight and pins), then drops the pins and draws
+the route. Polar places use a flat projection so Antarctica keeps its shape. Keys: reel-json.md, "Maps and charts".
+
 ## Actors
 
 ```json

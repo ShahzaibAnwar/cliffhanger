@@ -40,6 +40,11 @@ export const PRESETS = {
   typing: ['keyboard typing (terminals)', `aevalsrc=exprs='0.6*(random(0)*2-1)*exp(-mod(t,0.085)*420)':s=48000:d=6,highpass=f=1500`],
   scribble: ['pencil scribble (notepad, sketch art)', `anoisesrc=d=6:c=brown:a=0.5:r=48000,highpass=f=1800,lowpass=f=7000,volume='0.55+0.45*sin(2*PI*8*t)':eval=frame`],
   scratch: ['pencil strike-through', `anoisesrc=d=0.45:c=white:a=0.5:r=48000,bandpass=f=3200:t=h:w=2600,afade=t=out:st=0.12:d=0.33`],
+  // place sounds for world scenes (8 s, seamless when looped: every swell divides 8 s); a real recording is tried first
+  waves: ['sea waves rolling in (loop it)', `anoisesrc=d=8:c=brown:a=0.9:r=48000,lowpass=f=900,volume='0.25+0.75*pow(0.5+0.5*sin(2*PI*0.125*t),2)':eval=frame[a];anoisesrc=d=8:c=pink:a=0.25:r=48000,highpass=f=1500,lowpass=f=6000,volume='pow(0.5+0.5*sin(2*PI*0.125*t-0.6),4)':eval=frame[b];[a][b]amix=inputs=2:normalize=0[out0]`],
+  underwater: ['deep underwater hum with bubbles (loop it)', `anoisesrc=d=8:c=brown:a=0.9:r=48000,lowpass=f=320,volume='0.7+0.3*sin(2*PI*0.25*t)':eval=frame[a];aevalsrc=exprs='0.22*sin(2*PI*(500+900*exp(-mod(t,2.667)*40))*t)*exp(-mod(t,2.667)*30)':s=48000:d=8[b];[a][b]amix=inputs=2:normalize=0[out0]`],
+  wind: ['cold wind (ice, desert; loop it)', `anoisesrc=d=8:c=pink:a=0.8:r=48000,bandpass=f=500:t=h:w=700,volume='0.3+0.7*pow(0.5+0.5*sin(2*PI*0.125*t)*sin(2*PI*0.25*t+1),2)':eval=frame,volume=3`],
+  birds: ['forest air with bird calls (loop it)', `anoisesrc=d=8:c=pink:a=0.12:r=48000,lowpass=f=3000[a];aevalsrc=exprs='0.18*sin(2*PI*(3200+900*sin(2*PI*28*t))*t)*exp(-mod(t,1.6)*9)*lt(mod(t,1.6),0.35)+0.12*sin(2*PI*(4300+600*sin(2*PI*40*t))*t)*exp(-mod(t+0.7,2)*12)*lt(mod(t+0.7,2),0.25)':s=48000:d=8[b];[a][b]amix=inputs=2:normalize=0,volume=3[out0]`],
   water: ['water drip / plip', `aevalsrc=exprs='0.6*sin(2*PI*(700+900*exp(-t*30))*t)*exp(-t*18)':s=48000:d=0.35`],
 };
 

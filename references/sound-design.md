@@ -56,6 +56,8 @@ Go scene by scene and add, at most, **one directed cue per scene** where the sto
 sound-shaped moment:
 
 - Literal sounds the viewer imagines: a gunshot, a bite, a heartbeat, water, a door, a scream far away.
+- World scenes get their place's sound automatically (waves, underwater hum, wind, birds; world-look.md). The built-in
+  loops are `waves`, `underwater`, `wind` and `birds`; use them as `ambience` or `fallback` anywhere.
 - Tension: `riser` 2 s before a big reveal, `heartbeat` ambience under a fear beat, `clock` under a countdown.
 - Silence is a cue too: on the biggest reveal, set `cut_sfx: false`, add no other cue, and let the
   voice land with only the drone under it.
