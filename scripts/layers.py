@@ -53,6 +53,13 @@ def have(k):
 def sess(k):
     if k not in _S:
         import onnxruntime as ort
+        # onnxruntime-gpu finds CUDA/cuDNN only on PATH; preload_dlls() also loads the copies pip installed with
+        # nvidia-* packages or PyTorch. Without it the GPU provider quietly fails and everything runs on the CPU.
+        if hasattr(ort, "preload_dlls"):
+            try:
+                ort.preload_dlls()
+            except Exception:
+                pass
         av = ort.get_available_providers()
         prov = [p for p in ("CUDAExecutionProvider", "CPUExecutionProvider") if p in av]
         _S[k] = ort.InferenceSession(mpath(k), providers=prov)
