@@ -737,16 +737,26 @@ function engagementCheck() {
         `add: ${miss.map(b => names[b]).join(', ')} (references/story-engine.md, "The opening recipe")`);
     }
   }
+  // story shape (advice, not scored): a list ("4 lies your brain tells", "LIE 1 OF 4") spreads the viewer's interest over
+  // items they can skip; one question with the items as evidence holds them to the end
+  let story = null;
+  {
+    const LIST = /\b(\d+|three|four|five|six|seven|eight|nine|ten)\s+(lies|reasons|things|ways|facts|signs|secrets|mistakes|myths|strangest|weirdest|biggest|deadliest|craziest|scariest|times|animals|places|tricks)\b|\b(lie|reason|fact|number|myth|sign|secret|mistake)\s*#?\s*\d+\s*(of|\/)\s*\d+\b/i;
+    const hits = [reel.title, ...main.flatMap(x => [].concat(x.headline || [], x.vo || [], (x.overlays || []).map(o => o && o.text).filter(Boolean)))].filter(Boolean).map(String).filter(v => LIST.test(v));
+    if (hits.length >= 2 || (reel.title && LIST.test(String(reel.title))))
+      story = { detail: `built as a list (${hits.slice(0, 3).map(v => '"' + v.slice(0, 40) + '"').join(', ')})`, fix: 'find the one question behind the list ("why does your brain lie about time at all?") and make each item evidence for its answer; see story-engine.md, "The opening recipe"' };
+  }
   // 11. 16:9: end card long enough for YouTube end screens (5–20 s)
   if (WIDE) { const endDur = (main[main.length - 1] || {}).dur || 0; add(endDur >= 8, 'End card covers the end screen', `last scene ${endDur.toFixed(1)} s`, 'give the end card "min": 18 so YouTube end-screen elements fit'); }
   const score = out.filter(x => x.ok).length;
   // hook panel (hooks.mjs): advice only, not part of the score; English hooks only
   const hookLine = String(first.vo || '').trim(), hp = HOOKS && HOOKS.isEnglish(hookLine) ? (() => { try { return HOOKS.scoreHook(hookLine, { long: WIDE }); } catch { return null; } })() : null;
-  return { score: `${score}/${out.length}`, checks: out, ...(loops ? { loops } : {}), ...(hp ? { hook: { line: hookLine, verdict: hp.verdict, band: hp.band, formula: hp.formula, weakest: hp.weakest, fix: hp.fix } } : {}) };
+  return { score: `${score}/${out.length}`, checks: out, ...(loops ? { loops } : {}), ...(story ? { story } : {}), ...(hp ? { hook: { line: hookLine, verdict: hp.verdict, band: hp.band, formula: hp.formula, weakest: hp.weakest, fix: hp.fix } } : {}) };
 }
 function printEngagement(e) {
   console.log(`\nEngagement check: ${e.score}  (rules and sources: references/engagement.md)`);
   for (const c of e.checks) console.log(`  ${c.ok ? '✔' : '✘'} ${c.rule}: ${c.detail}${c.ok ? '' : '\n      → ' + c.fix}`);
+  if (e.story) console.log(`  · story shape: ${e.story.detail}\n      → ${e.story.fix}`);
   if (e.loops) console.log(`  · question chain: ${e.loops.detail}${e.loops.ok ? '' : '\n      → ' + e.loops.fix}`);
   if (e.hook) console.log(`  · hook panel: ${e.hook.verdict} ${e.hook.band} · ${e.hook.formula}${e.hook.band === 'STRONG' ? '' : ` · weakest ${e.hook.weakest}: ${e.hook.fix}`}  (node scripts/hooks.mjs score "…" tries rewrites)`);
 }

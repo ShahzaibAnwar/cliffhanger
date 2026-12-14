@@ -96,10 +96,12 @@ field, and names the ground to add.
 | `far` | 0–1: haze and blur for distance |
 | `stand` | `true`: stands on the ground line (its bottom on the ground, `y` ignored); `"surface"`: floats at the sea's waterline, about a third under water. `sink` (0–1) sets how much is below the line |
 | `group` | a number (3–40): a pod, a school, a herd from one actor. Copies spread around it, smaller and hazier further back, moving with their own timing. `spread` (px or "%" of the width) sets how far apart |
+| `chase` / `approach` / `circle` / `flee` | another actor's `id`, or `{ "who": "seal", "at": "word:hunts", "dur": 1.4 }`: from the cue it follows behind it (`lag`, `gap`), swims up and stops beside it (`gap`), orbits it passing in front and behind (`r`, `period`), or bolts away from it (`speed`). Works with `group` (a pod circling a whale) |
 | `z` | layer among actors: 0 by default, higher is in front (`"z": 1` puts a tumour on the heart it sits on, `-1` behind); actors always stay above the backdrop and below the spotlight and labels |
 | `glow`, `blur`, `opacity`, `shadow: false`, `until`, `fade`, `sfx` | extras |
 
-Prefer one or two actors per scene, and make them big: the subject should fill at least 5 % of a 16:9 frame
+Let the animals do things to each other: a pod circling its prey, a shark chasing a seal, a school
+bolting from a predator says more than one animal drifting across the frame. Prefer one or two actors per scene, and make them big: the subject should fill at least 5 % of a 16:9 frame
 (7 % of 9:16), and the check flags scenes where it doesn't. Big, cut by the frame edge, beats small and centred. When
 the story is about many animals (a pod hunting, a school fleeing), use `group` instead of one lonely animal. Re-use the same actor across scenes (same `image_key`, same `m`) so the viewer
 follows a character, not a series of pictures.
@@ -118,6 +120,7 @@ All take `at` (a time spec: `"word:…"`), and most take `on: "<actor id>"` to r
 | `line` | `text`, `style`: `red`, `size`, `color` | the one big line of a scene, underlined by a red marker stroke: "IT NEVER STOPPED GROWING" |
 | `facts` | `items` (strings or `{text, at, red}`), `gap`, `red_last` | facts stacking one by one; the last one lands red |
 | `checklist` | `items` (`{text, at, mark: "cross"}`) | ticks (or red crosses) drawn in |
+| `suspects` | `title`, `items` (`{text, image \| actor \| image_key, in, out, reveal, answer}`), `gap`, `card_w` | "most people think…" as cards: the usual answers appear one by one, each is crossed out in red at its `out` cue, and a hidden card (`reveal`) shows "?" until its cue, then the real answer (`answer`) with its picture |
 | `rings` | `on` or `x`,`y`, `r`, `n`, `period`, `dir` (`right`/`left`/`up`/`down` or degrees: arcs instead of circles), `spread`, `color`, `until` | sonar pings, sound, a heartbeat, a signal |
 | `reticle` | `on` or `x`,`y`,`w`,`h`, `text`, `color` | red target brackets closing in, with a small label |
 | `spotlight` | `on` or `x`,`y`, `r`, `dark` (0–1), `until` | everything goes dark except a circle of light |

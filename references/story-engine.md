@@ -128,6 +128,15 @@ One question for the whole video beats a list ("4 lies your brain tells you", "5
 the viewer's interest over items they can skip; one mystery holds it to the end. If the topic is a list, find the one
 question behind it ("why is your brain lying about time at all?") and make the items the evidence.
 
+**Build the middle as evidence.** After the question, each section answers one smaller question ("how would
+it even know the orca is there?") and ends on the next one. Each section shows something happening, not a fact on a
+card: the pod circles (`circle`), the shark gives chase (`chase`), the seal bolts (`flee`), the diver sees the scale
+(actors with `m`). The usual answers in step 4 become `suspects` cards that get crossed out on the words that rule them
+out; the last card stays "?" until the reveal. Keep the answer for the last third: the reveal is the payoff.
+
+The engagement report prints "story shape: built as a list" when the title or several lines count items ("4 lies…",
+"LIE 1 OF 4"). That is advice, not a fail: lists can work in reels, but in long videos one question holds better.
+
 The engagement check scores this as "Opening follows the story recipe": 4 of the 5 in the first 50 s of a long video,
 3 of 5 in the first 15 s of a reel. It guesses from cue words (English, Urdu, Hindi); label the lines with
 `"beat": "you" | "rule" | "break" | "myth" | "question"` to tell it exactly.

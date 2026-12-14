@@ -896,6 +896,7 @@
   // ---------- overlays ----------
   function overlay(o, sc, svgLayer) {
     const DEFPOS = { pill: [WIDE ? 80 : 64, WIDE ? Math.round(H * 0.7) : Math.round(H * 0.74), 'left'], facts: [WIDE ? Math.round(W * 0.6) : 70, WIDE ? Math.round(H * 0.3) : Math.round(H * 0.6), 'left'],
+      suspects: [W / 2, WIDE ? Math.round(H * 0.46) : Math.round(H * 0.5)],
       checklist: [WIDE ? Math.round(W * 0.56) : 90, WIDE ? Math.round(H * 0.42) : Math.round(H * 0.62), 'left'], line: [W / 2, WIDE ? Math.round(H * 0.68) : Math.round(H * 0.68)],
       radar: [W / 2, WIDE ? H / 2 : Math.round(H * 0.47)], meter: [W / 2, WIDE ? Math.round(H * 0.6) : Math.round(H * 0.62)], ruler: [W / 2, WIDE ? Math.round(H * 0.78) : Math.round(H * 0.62)],
       rings: [W / 2, H / 2], reticle: [W / 2, H / 2], spotlight: [W / 2, H / 2] };
@@ -952,6 +953,54 @@
           const t = it.at != null ? T(it.at) : a.t0 + i * (+o.gap || 1.1);
           A(r, 'in', t, 0.4, { style: 'wipe', pre: '', rot: 0 });
           sfx(red ? 'impact' : 'swish', t, red ? 0.3 : 0.12);
+        });
+        break;
+      }
+      case 'suspects': {      // "what scares an orca?": the usual answers as cards, crossed out one by one, then the real one revealed
+        const box = h('div', 'ov suspects', sc);
+        if (o.title) h('div', 'sus-t', box, esc(o.title));
+        const row = h('div', 'sus-row', box);
+        const items = [].concat(o.items || []).map(it => (typeof it === 'string' ? { text: it } : it || {}));
+        const picOf = it => {                     // a file, or the picture of an actor (this scene's, or any scene's with that image_key)
+          if (it.image) return { src: it.image }; if (it.svg) return { svg: it.svg };
+          const all = scenes.flatMap(z => z.actors || []);
+          const a = it.actor ? (S.actors || []).find(q => q && q.id === it.actor) || all.find(q => q && q.id === it.actor) : it.image_key ? all.find(q => q && q.image_key === it.image_key && q.image) : null;
+          return a ? (a.image ? { src: a.image } : a.svg ? { svg: a.svg } : null) : null;
+        };
+        const a0 = place(box, 'show', 0.01);
+        const cw = +o.card_w || (WIDE ? Math.min(460, (W * 0.88) / Math.max(1, items.length) - 24) : Math.min(320, (W * 0.94) / Math.max(1, items.length) - 18));
+        items.forEach((it, i) => {
+          const card = h('div', 'sus-card', row); card.style.width = cw.toFixed(0) + 'px';
+          const pic = h('div', 'sus-pic', card), src = picOf(it);
+          const qm = h('b', 'sus-q', pic, '?');
+          let img = null; if (src && src.src) { img = h('img', '', pic); img.src = src.src; img.alt = ''; } else if (src && src.svg) img = h('div', 'sus-svg', pic, src.svg);
+          const lab = h('div', 'sus-l', card, esc(it.text || '?'));
+          const x = sv('svg', { class: 'sus-x' }, card), x1 = sv('path', {}, x), x2 = sv('path', {}, x);
+          const lens = [0, 0];
+          S._layout.push(() => {                 // drawn at the card's real size, so the strokes keep their width and draw in cleanly
+            const cw_ = card.offsetWidth, ch = card.offsetHeight, m = Math.min(cw_, ch) * 0.12;
+            x.setAttribute('viewBox', `0 0 ${cw_} ${ch}`);
+            x1.setAttribute('d', `M${m} ${m} L${cw_ - m} ${ch - m}`); x2.setAttribute('d', `M${cw_ - m} ${m} L${m} ${ch - m}`);
+            [x1, x2].forEach((p, j) => { lens[j] = p.getTotalLength(); p.style.strokeDasharray = lens[j]; p.style.strokeDashoffset = lens[j]; });
+          });
+          const tIn = it.in != null ? T(it.in) : a0.t0 + i * (+o.gap || 0.7);
+          A(card, 'in', tIn, 0.4, { style: 'fadeUp', pre: '', rot: 0 });
+          sfx('pop', tIn, 0.14);
+          const tOut = it.out != null ? T(it.out) : null, tRev = it.reveal != null ? T(it.reveal) : null;
+          if (tOut != null) sfx('scribble', tOut, 0.2);
+          if (tRev != null) { sfx('impact', tRev, 0.3); if (it.answer) lab.dataset.answer = it.answer; }
+          // a crossed-out card fades to grey; a hidden card shows "?" until its reveal, then its picture and name
+          const hidden = tRev != null;
+          S._ticks.push(t => {
+            const out = tOut != null && t >= tOut, rev = hidden && t >= tRev;
+            const k = out ? clamp((t - tOut - 0.2) / 0.4, 0, 1) : 0;
+            const f = k ? `grayscale(${k}) brightness(${(1 - 0.5 * k).toFixed(2)})` : ''; pic.style.filter = f; lab.style.filter = f;
+            [x1, x2].forEach((p, j) => { const d = tOut == null ? 0 : clamp((t - tOut - j * 0.16) / 0.22, 0, 1); p.style.strokeDashoffset = (lens[j] * (1 - E.io(d))).toFixed(1); p.style.opacity = d > 0 ? 1 : 0; });
+            if (img) img.style.opacity = hidden && !rev ? 0 : 1;
+            qm.style.opacity = img && (!hidden || rev) ? 0 : 1;
+            if (hidden) { card.classList.toggle('is-answer', rev); lab.textContent = rev && it.answer ? it.answer : (it.text || '?');
+              const q = rev ? clamp((t - tRev) / 0.35, 0, 1) : 0; card.style.transform = q && q < 1 ? `scale(${(1 + 0.12 * Math.sin(q * Math.PI)).toFixed(3)})` : ''; }
+          });
         });
         break;
       }
@@ -1459,13 +1508,53 @@
     // "stand": on the ground line (true) or floating at the sea surface ("surface", lower part in the water); "sink" = how much is below the line
     const G = a.stand && S._ground, gy = G && (a.stand === 'surface' ? (G.sea ?? G.y) : (G.y ?? G.sea)), sink = a.sink != null ? +a.sink : a.stand === 'surface' ? 0.3 : 0.04; let hh = 0;
     if (a.group_of) el.dataset.group = a.group_of;
-    if (!S._actors) S._actors = {};
-    S._actors[id] = { pos, w: wpx, el };
+    // actors acting on each other, from a cue: "chase" (follow behind it), "approach" (swim up and stop beside it),
+    // "circle" (orbit it, passing in front and behind), "flee" (bolt away from it). A string is the other actor's id;
+    // an object adds "at", "dur" (how long the turn takes), "gap", "lag" (chase), "r" and "period" (circle), "speed" (flee).
+    const ACT = ['chase', 'approach', 'circle', 'flee'].map(k => (a[k] != null && a[k] !== false ? Object.assign({ k }, typeof a[k] === 'string' ? { who: a[k] } : a[k]) : null)).filter(o => o && o.who)[0];
+    const SA = S._actors || (S._actors = {});
+    let P = pos;
+    if (ACT) {
+      el.dataset.act = ACT.k;
+      const tA = T(ACT.at, t0 - S.start + 0.6), dA = ACT.dur != null ? +ACT.dur : ACT.k === 'flee' ? 0.4 : 1.4, off = a._off || [0, 0];
+      let depth = 0, side = null, from = null;
+      P = t => {
+        const p0 = pos(t), tg = SA[ACT.who];
+        if (!tg || tg.el === el || t <= tA || depth > 3) return p0;
+        depth++;
+        try {
+          const k = E.io(clamp((t - tA) / dA, 0, 1)), tw = tg.w;
+          let g;
+          if (ACT.k === 'chase') {
+            const lag = ACT.lag != null ? +ACT.lag : 0.5, q = tg.pos(t - lag), q2 = tg.pos(t - lag - 0.3);
+            let hx = q[0] - q2[0], hy = q[1] - q2[1]; const n = Math.hypot(hx, hy);
+            if (n < 1) { if (side == null) side = Math.sign(pos(tA)[0] - tg.pos(tA)[0]) || -1; hx = -side; hy = 0; } else { hx /= n; hy /= n; }
+            const gap = ACT.gap != null ? PX(ACT.gap, W, 0) : tw * 0.5 + wpx * 0.55;
+            g = [q[0] - hx * gap + off[0], q[1] - hy * gap + off[1]];
+          } else if (ACT.k === 'approach') {
+            if (side == null) side = Math.sign(pos(tA)[0] - tg.pos(tA)[0]) || -1;
+            const q = tg.pos(t), gap = ACT.gap != null ? PX(ACT.gap, W, 0) : 24;
+            g = [q[0] + side * (tw * 0.5 + wpx * 0.5 + gap) + off[0], q[1] + off[1]];
+          } else if (ACT.k === 'circle') {
+            const q = tg.pos(t), rx = ACT.r != null ? PX(ACT.r, W, 0) : tw * 0.62 + wpx * 0.45, per = +ACT.period || 7;
+            const ang = (t - tA) * 2 * Math.PI / per + Math.atan2(off[1], off[0] || 1) + (a.group_of ? 0 : -Math.PI / 2);
+            g = [q[0] + Math.cos(ang) * rx, q[1] + Math.sin(ang) * rx * 0.34];
+            el.style.zIndex = Math.sin(ang) > 0 ? (+tg.el.style.zIndex || 12) + 1 : Math.max(1, (+tg.el.style.zIndex || 12) - 1);
+          } else {                                                                  // flee
+            if (side == null) { side = Math.sign(pos(tA)[0] - tg.pos(tA)[0]) || 1; from = pos(tA); }
+            const u = t - tA, sp = ACT.speed != null ? +ACT.speed : 1;
+            g = [from[0] + side * sp * (160 * u + 220 * u * u), from[1] - 18 * u];
+          }
+          return [p0[0] + (g[0] - p0[0]) * k, p0[1] + (g[1] - p0[1]) * k];
+        } finally { depth--; }
+      };
+    }
+    SA[id] = { pos: P, w: wpx, el };
     A(el, 'show', t0, a.from ? 0 : (a.fade != null ? +a.fade : (a.at == null ? 0 : 0.5)));
     if (a.until != null) A(el, 'out', T(a.until), 0.4);
     if (a.sfx) cue(a.sfx, t0, 0.35);
     S._ticks.push(t => {
-      const p = pos(t), q = base(t + 0.06), r = base(t - 0.06), vx = q[0] - r[0], vy = q[1] - r[1];
+      const p = P(t), q = ACT ? P(t + 0.06) : base(t + 0.06), r = ACT ? P(t - 0.06) : base(t - 0.06), vx = q[0] - r[0], vy = q[1] - r[1];
       if (a.flip == null && Math.abs(vx) > 0.6) face = vx > 0 ? 1 : -1;
       const d = dirOf(), mirror = (artLeft ? -d : d) < 0;
       const tilt = Math.abs(vx) + Math.abs(vy) > 0.6 ? clamp(Math.atan2(vy, Math.abs(vx)) * 180 / Math.PI * 0.55, -24, 24) * d : 0;
@@ -1488,7 +1577,7 @@
       const x0 = PX(a.x, W, W / 2), y0 = PX(a.y, H, H * 0.5);
       for (let j = 1; j < n; j++) {
         const ang = j * 2.39996, r = sp * Math.sqrt(j / n), sc = 0.72 + 0.32 * rnd(k * 31 + j * 7.7), dx = Math.cos(ang) * r * 1.5, dy = Math.sin(ang) * r * 0.55;
-        const c = Object.assign({}, a, { id: id + '-' + (j + 1), group: 0, group_of: id, x: x0 + dx, y: y0 + dy, sfx: undefined,
+        const c = Object.assign({}, a, { id: id + '-' + (j + 1), group: 0, group_of: id, x: x0 + dx, y: y0 + dy, sfx: undefined, _off: [dx, dy],
           at: a.at != null ? a.at : undefined, far: Math.min(1, (+a.far || 0) + (sc < 0.85 ? 0.25 : 0)), z: (+a.z || 0) - (sc < 0.9 ? 1 : 0),
           path: a.path && [].concat(a.path).map(p => p && Object.assign({}, p, p.x != null ? { x: PX(p.x, W, x0) + dx } : {}, p.y != null ? { y: PX(p.y, H, y0) + dy } : {})) });
         if (a.m != null) c.m = +a.m * sc; else c.w = w0 * sc;
@@ -1959,7 +2048,7 @@
         window.__seek(when);
         const els = [...s._el.querySelectorAll('.actor')].filter(e => e.offsetWidth && parseFloat(getComputedStyle(e).opacity) > 0.05);
         els.forEach((a, i) => { const ra = a.getBoundingClientRect(), za = +getComputedStyle(a).zIndex || 0;
-          els.forEach((b, j) => { if (a === b || a.dataset.group || b.dataset.group) return; const rb = b.getBoundingClientRect(), zb = +getComputedStyle(b).zIndex || 0;
+          els.forEach((b, j) => { if (a === b || a.dataset.group || b.dataset.group || a.dataset.act || b.dataset.act) return; const rb = b.getBoundingClientRect(), zb = +getComputedStyle(b).zIndex || 0;
             const inter = Math.max(0, Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left)) * Math.max(0, Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top));
             if ((zb > za || (zb === za && j > i)) && !(+b.dataset.t0 > +a.dataset.t0 + 0.3) && inter >= ra.width * ra.height * 0.9 && !out.some(o => o.scene === s.id && o.what === a.dataset.id + ' behind ' + b.dataset.id))
               out.push({ scene: s.id, zone: `probably hidden: give "${a.dataset.id}" a higher "z" (e.g. "z": 1) to put it in front`, what: a.dataset.id + ' behind ' + b.dataset.id });

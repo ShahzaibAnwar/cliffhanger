@@ -878,6 +878,37 @@ t('ground layers, actors standing at the waterline, groups, and the setting / fr
   if (yellow < 3) throw new Error('group did not spread copies across the frame (' + yellow + ' yellow samples)');
   return 'ship flagged in empty water with a sea hint, hull floats at the waterline under a sky, group spread and counted as one subject, recipe 5/5';
 });
+t('suspect cards crossed out and revealed, actors chase and flee each other, list-shaped stories get advice', () => {
+  const proj = path.join(tmpProj, 'acts'); fs.mkdirSync(path.join(proj, 'art'), { recursive: true });
+  fs.writeFileSync(path.join(proj, 'art', 'red.svg'), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 90 30"><rect width="90" height="30" fill="#E02020"/></svg>');
+  fs.writeFileSync(path.join(proj, 'art', 'grn.svg'), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 20"><rect width="60" height="20" fill="#20E020"/></svg>');
+  const still = { move: 'still', shadow: false, drift: 0 };
+  const cards = out => [{ type: 'suspects', title: 'Who?', items: [{ text: 'Shark', ...(out ? { out: 0.4 } : {}) }, { text: 'Seal', ...(out ? { out: 0.6 } : {}) }, { text: '?', reveal: 0.8, answer: 'Whale' }] }];
+  const reel = { title: '4 lies about sharks', format: { width: 640, height: 360 }, world: 'deep', scenes: [
+    { id: 'a', duration: 2, camera: 'none', vo: 'Lie 1 of 4.', world: { preset: 'deep', rays: false, motes: false }, overlays: cards(true) },
+    { id: 'b', duration: 2, camera: 'none', vo: 'Lie 2 of 4.', world: { preset: 'deep', rays: false, motes: false }, overlays: cards(false) },
+    { id: 'c', duration: 2.4, camera: 'none', world: { preset: 'deep', rays: false, motes: false }, actors: [
+      { id: 'prey', svg_file: 'art/red.svg', w: 90, x: 120, y: 180, path: [{ at: 0.1, x: 480, y: 180, dur: 2, ease: 'linear' }], ...still },
+      { id: 'hunter', svg_file: 'art/grn.svg', w: 60, x: 60, y: 260, chase: { who: 'prey', at: 0.1, dur: 0.6, lag: 0.3 }, ...still }] },
+    { id: 'd', duration: 2.4, camera: 'none', world: { preset: 'deep', rays: false, motes: false }, actors: [
+      { id: 'big', svg_file: 'art/red.svg', w: 120, x: 200, y: 180, ...still },
+      { id: 'small', svg_file: 'art/grn.svg', w: 60, x: 320, y: 180, flee: { who: 'big', at: 0.3 }, ...still }] }] };
+  fs.writeFileSync(path.join(proj, 'reel.json'), JSON.stringify(reel));
+  const r = spawnSync(process.execPath, [path.join(HERE, 'render.mjs'), proj, '--stills', '--offline'], { encoding: 'utf8', cwd: ROOT, maxBuffer: 64 << 20 });
+  const o = (r.stdout || '') + (r.stderr || '');
+  if (r.status !== 0) throw new Error('render failed:\n' + o.slice(-1200));
+  if (!/· story shape: built as a list/.test(o)) throw new Error('list shape not flagged:\n' + o.slice(-1200));
+  const frame = f => spawnSync('ffmpeg', ['-v', 'error', '-i', path.join(proj, 'build', 'stills', f), '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1 << 22 }).stdout;
+  const scan = (f, test) => { const b = frame(f); let n = 0, sx = 0; for (let i = 0; i < b.length; i += 3) if (test(b[i], b[i + 1], b[i + 2])) { n++; sx += (i / 3) % 640; } return { n, x: n ? sx / n : -1 }; };
+  const red = (r_, g, b) => r_ > 170 && g < 100 && b < 90, grn = (r_, g, b) => g > 170 && r_ < 100 && b < 100;
+  const crossed = scan('01.png', red).n, plain = scan('02.png', red).n;
+  if (!(crossed > plain + 400)) throw new Error(`cards not crossed out: ${crossed} red px vs ${plain} without "out"`);
+  const pr = scan('03.png', red), hu = scan('03.png', grn);
+  if (!(hu.n > 200 && pr.n > 200 && hu.x < pr.x && pr.x - hu.x < 200)) throw new Error(`chaser not right behind its prey: hunter x ${hu.x.toFixed(0)}, prey x ${pr.x.toFixed(0)}`);
+  const fl = scan('04.png', grn);
+  if (!(fl.n < 50 || fl.x > 520)) throw new Error(`fleeing actor did not bolt away: x ${fl.x.toFixed(0)} (${fl.n} px)`);
+  return `cards crossed (${crossed} vs ${plain} red px), hunter ${(pr.x - hu.x).toFixed(0)} px behind its prey, the small one fled, list flagged`;
+});
 t('sound takes: off-topic titles left out, --drop removes a take, closest take instead of silence', () => {
   const cases = [['underwater bubbles', 'Retro, Laser Shot 01.wav', false], ['underwater bubbles', 'Bubbling', true], ['whale song', 'Nemean Roar.wav', false],
     ['whale song', 'LowWhalesong.wav', true], ['underwater ambience', 'motorboat passes underwater sound', false], ['waves on pebble beach', 'footsteps on beach.wav', false],

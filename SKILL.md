@@ -395,7 +395,8 @@ seabed, ice, forest, desert, grass, beach): never leave a ship, a tree or an ani
 the `flat` style on local SDXL, or SVG you draw) that glide, swim and turn on spoken words, sized by `m` (metres) so
 comparisons are true to scale (`"stand"` puts them on the ground or the waterline, `"group"` makes a pod or school), big
 enough to fill the frame; text is small and rare (`pill`, `line`, `facts`, `checklist`), with graphics that
-move (`rings`, `reticle`, `spotlight`, `radar`, `meter`, `ruler`). No headline boxes; captions `"style": "clean"`.
+move (`rings`, `reticle`, `spotlight`, `radar`, `meter`, `ruler`, and `suspects`: the usual answers as cards crossed out
+one by one). Actors act on each other (`chase`, `approach`, `circle`, `flee`). No headline boxes; captions `"style": "clean"`.
 Write the script in pictures around one question (not a list): put the viewer in the scene, state a rule and break it,
 concede what people believe then turn it (the opening recipe in story-engine.md; the check scores it), escalate in threes, compare every number to something human-sized, end on the opening image.
 

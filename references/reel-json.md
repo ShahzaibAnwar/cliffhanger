@@ -172,6 +172,7 @@ as the visual is the same (`"carry": 2` = through the next 2 scenes whatever the
 | `line` | `text`, `style` (`red`), `size`, `color` | world look: one big keyword line with a red marker underline |
 | `facts` | `items` (`["…" or {text, at, red}]`), `gap`, `red_last` | world look: facts stacking one by one, the last one red |
 | `checklist` | `items` (`[{text, at, mark}]`) | ticks or red crosses drawn in |
+| `suspects` | `title`, `items` (`[{text, image / actor / image_key, out, reveal, answer}]`) | the usual answers as cards, crossed out one by one, then the real one revealed (world-look.md) |
 | `rings` | `on` or `x,y`, `r`, `n`, `period`, `dir`, `spread`, `color`, `until` | sonar / sound rings, or arcs with `dir` |
 | `reticle` | `on` or `x,y,w,h`, `text`, `color` | red target brackets closing in |
 | `spotlight` | `on` or `x,y`, `r`, `dark`, `until` | everything dark except a circle of light |
