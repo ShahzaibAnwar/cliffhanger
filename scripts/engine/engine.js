@@ -14,6 +14,7 @@
   const TXT_X = SPLIT ? Math.round(W * 0.25) : W / 2;
   const stage = document.getElementById('stage');
   if (SPLIT) stage.classList.add('wide-split');
+  if (WIDE) stage.classList.add('wide');
   const scenes = D.scenes;
   const events = [];             // sound-effect cues, read by render.mjs
   window.__events = events;
@@ -29,6 +30,14 @@
     bounce: p => { const n = 7.5625, d = 2.75; if (p < 1 / d) return n * p * p; if (p < 2 / d) return n * (p -= 1.5 / d) * p + .75; if (p < 2.5 / d) return n * (p -= 2.25 / d) * p + .9375; return n * (p -= 2.625 / d) * p + .984375; },
   };
   // side-view shapes for size line-ups: vw x vh is the drawing's box; size (m) is its length (dim 'l') or height ('h')
+  // unit-grid icons (unitgrid overlay): each in its own small box, drawn upright and filled with one colour
+  const UNIT_SHAPES = {
+    person: { vw: 20, vh: 40, d: 'M10 0a5 5 0 1 1 0 10a5 5 0 1 1 0-10zM4 12h12a3 3 0 0 1 3 3v11h-3.5v14h-4.5v-12h-2v12h-4.5v-14h-3.5v-11a3 3 0 0 1 3-3z' },
+    dot: { vw: 20, vh: 20, d: 'M10 1a9 9 0 1 1 0 18a9 9 0 1 1 0-18z' },
+    bottle: { vw: 16, vh: 40, d: 'M6 0h4v6l3 4v28a2 2 0 0 1-2 2h-6a2 2 0 0 1-2-2v-28l3-4z' },
+    virus: { vw: 24, vh: 24, d: 'M12 5a7 7 0 1 1 0 14a7 7 0 1 1 0-14zM11 0h2v5h-2zM11 19h2v5h-2zM0 11h5v2h-5zM19 11h5v2h-5zM3.5 4.9l1.4-1.4 3.5 3.5-1.4 1.4zM15.6 17l1.4-1.4 3.5 3.5-1.4 1.4zM3.5 19.1l3.5-3.5 1.4 1.4-3.5 3.5zM15.6 7l3.5-3.5 1.4 1.4-3.5 3.5z' },
+    house: { vw: 24, vh: 22, d: 'M12 0l12 10h-3v12h-6v-7h-6v7h-6v-12h-3z' },
+  };
   const LINEUP_SHAPES = {
     person: { dim: 'h', size: 1.75, vw: 50, vh: 175, d: 'M25 2a12 12 0 1 1 0 24a12 12 0 1 1 0-24Z M14 28H36Q42 28 42 34V88H36V44H35V175H27V112H23V175H15V44H14V88H8V34Q8 28 14 28Z' },
     car: { dim: 'l', size: 4.5, vw: 450, vh: 145, d: 'M10 115V82Q10 70 24 68L96 60L150 18Q160 10 176 10H300Q316 10 326 22L366 62L426 70Q440 72 440 86V115Z M160 24L122 58H238V24Z M252 24V58H352L320 26Q314 24 302 24Z M70 115a30 30 0 1 0 60 0a30 30 0 1 0 -60 0Z M320 115a30 30 0 1 0 60 0a30 30 0 1 0 -60 0Z' },
@@ -185,6 +194,9 @@
       case 'draw': el.style.strokeDashoffset = el._rev ? P.len * (t < a.t0 ? 0 : p) : P.len * (1 - (t < a.t0 ? 0 : E.io(p))); break;
       case 'fillo': el.style.fillOpacity = t < a.t0 ? 0 : P.base * E.io(p); break;
       case 'width': { const f = P.from || 0; el.style.width = (t < a.t0 ? f : f + (P.to - f) * E.out(p)) + (P.unit || '%'); break; }
+      case 'fill': if (el._f0 == null) el._f0 = el.getAttribute('fill'); el.setAttribute('fill', t >= a.t0 + a.dur * 0.5 ? P.to : el._f0); break;
+      case 'clipX': { const v = t < a.t0 ? P.from : P.from + (P.to - P.from) * E.io(p); el.style.clipPath = `inset(-20% ${(100 - v).toFixed(1)}% -20% -5%)`; break; }
+      case 'needle': el.setAttribute('transform', `rotate(${(P.from + (P.to - P.from) * (t < a.t0 ? 0 : E.back ? Math.min(1.04, E.back(p)) : E.out(p))).toFixed(2)} ${P.cx} ${P.cy})`); break;
       case 'blink': el.style.opacity = t < a.t0 ? 0 : (Math.floor((t - a.t0) * 2.6) % 2 ? 0 : 1); break;
       case 'shake': if (t >= a.t0 && t <= a.t0 + a.dur) { const k = P.amp * (1 - p); s._shk.x += Math.sin(t * 95) * k; s._shk.y += Math.cos(t * 77) * k; } break;
       case 'flash': el.style.opacity = (t >= a.t0 && p < 1) ? (1 - p) * (P.max || 0.8) : 0; break;
@@ -428,10 +440,12 @@
     const hl = h('div', 'hl ' + (s.headline_style || (s.theme === 'photo' ? 'label' : s._world ? 'poster' : '')), sc);
     if (s.headline_y != null) hl.style.top = s.headline_y + 'px';
     const maxChars = Math.max(...lines.map(l => String(l).length));
-    let size = s.headline_size || Math.min(s.theme === 'photo' ? 96 : 128, Math.floor(910 / (maxChars * 0.47)));
+    const glow = hl.classList.contains('glow');
+    if (glow && s.headline_color) hl.style.setProperty('--gc', s.headline_color);
+    let size = s.headline_size || (glow ? Math.min(WIDE ? 104 : 124, Math.floor((WIDE ? 1500 : 960) / (Math.max(...lines.map((l, i) => String(l).length * (i === (s.accent_line ?? (lines.length === 1 ? 0 : 1)) ? 1 : 0.62))) * 0.47))) : Math.min(s.theme === 'photo' ? 96 : 128, Math.floor(910 / (maxChars * 0.47))));
     hl.style.fontSize = size + 'px';
     if (hl.classList.contains('label')) enter(hl, { at: 0 }, 'wipe', 0, 0.35, '', -1.1);
-    const accentLine = s.accent_line != null ? s.accent_line : 1;
+    const accentLine = s.accent_line != null ? s.accent_line : (glow && lines.length === 1 ? 0 : 1);   // glow: a one-line headline is the big coloured line
     const punchDef = s.punch_at != null ? s.punch_at : null;
     let cursor = 0;                       // search VO words in order
     const ws = s.words || [];
@@ -453,7 +467,7 @@
             const wn = norm(ws[k].w);
             if (wn && (wn === n || (wn.startsWith(n) && n.length >= 3) || (n.startsWith(wn) && wn.length >= 3))) { t = s.start + Math.max(0, ws[k].s - 0.08); cursor = k + 1; break; }
           }
-          if (t == null) t = i === 0 ? s.start + j * 0.07 : T('40%') + j * 0.08;
+          if (t == null) t = i === 0 ? s.start + j * 0.07 : (glow ? Math.min(T('40%'), s.start + 1.1) : T('40%')) + j * 0.08;   // glow: keywords over speech in another language land soon after the setup line
         }
         if (i !== accentLine && !s.headline_static) t = Math.min(t, s.start + 0.9 + j * 0.07);   // setup line is never late
         A(sp, 'in', t, 0.3, { style: i === accentLine ? 'pop' : 'fadeUp', pre: '', rot: 0 });
@@ -937,7 +951,7 @@
 
   // ---------- overlays ----------
   function overlay(o, sc, svgLayer) {
-    const DEFPOS = { lineup: [W / 2, WIDE ? Math.round(H * 0.56) : Math.round(H * 0.5)], pill: [WIDE ? 80 : 64, WIDE ? Math.round(H * 0.7) : Math.round(H * 0.74), 'left'], facts: [WIDE ? Math.round(W * 0.6) : 70, WIDE ? Math.round(H * 0.3) : Math.round(H * 0.6), 'left'],
+    const DEFPOS = { unitgrid: [W / 2, WIDE ? Math.round(H * 0.56) : Math.round(H * 0.55)], gauge: [W / 2, WIDE ? Math.round(H * 0.56) : Math.round(H * 0.55)], strike: [W / 2, WIDE ? Math.round(H * 0.56) : Math.round(H * 0.52)], lineup: [W / 2, WIDE ? Math.round(H * 0.56) : Math.round(H * 0.5)], pill: [WIDE ? 80 : 64, WIDE ? Math.round(H * 0.7) : Math.round(H * 0.74), 'left'], facts: [WIDE ? Math.round(W * 0.6) : 70, WIDE ? Math.round(H * 0.3) : Math.round(H * 0.6), 'left'],
       suspects: [W / 2, WIDE ? Math.round(H * 0.46) : Math.round(H * 0.5)],
       checklist: [WIDE ? Math.round(W * 0.56) : 90, WIDE ? Math.round(H * 0.42) : Math.round(H * 0.62), 'left'], line: [W / 2, WIDE ? Math.round(H * 0.68) : Math.round(H * 0.68)],
       radar: [W / 2, WIDE ? H / 2 : Math.round(H * 0.47)], meter: [W / 2, WIDE ? Math.round(H * 0.6) : Math.round(H * 0.62)], ruler: [W / 2, WIDE ? Math.round(H * 0.78) : Math.round(H * 0.62)],
@@ -1220,6 +1234,58 @@
         sv('path', { d, stroke: col, 'stroke-width': 3, fill: 'none' }, svg);
         h('span', '', e, esc(o.text || (o.m != null ? `${o.m} m` : '')));
         place(e, 'wipe', 0.6);
+        break;
+      }
+      case 'unitgrid': {      // "40 to 75 of every 100": n icons in a grid, the counted ones fill red one after another
+        const n = clamp(Math.round(+o.n || 100), 1, 400), shape0 = UNIT_SHAPES[o.shape] ? o.shape : 'person', tall = UNIT_SHAPES[shape0].vh / UNIT_SHAPES[shape0].vw > 1.5;
+        const cols = +o.cols || (n >= 100 ? (tall ? 20 : 10) : n >= 40 ? (tall ? 10 : 8) : Math.ceil(Math.sqrt(n)));
+        const rng = Array.isArray(o.hl) ? o.hl.map(Number) : [0, +o.hl || 0], [h0, h1] = rng.length > 1 && rng[1] > rng[0] && Array.isArray(o.hl) ? [rng[0], rng[1]] : [rng[1], rng[1]];
+        const shape = UNIT_SHAPES[o.shape] ? o.shape : 'person', S0 = UNIT_SHAPES[shape];
+        const rows = Math.ceil(n / cols), maxH = H * (WIDE ? 0.5 : 0.42), cw = Math.min(PX(o.w, W, WIDE ? 760 : 860) / cols, maxH / rows * S0.vw / S0.vh), wv = cw * cols, ch = cw * S0.vh / S0.vw;
+        const e = h('div', 'ov unitgrid', sc); e.style.width = wv + 'px';
+        if (o.label) h('div', 'ug-l', e, esc(o.label));
+        const grid = sv('svg', { class: 'ug-svg', viewBox: `0 0 ${wv.toFixed(0)} ${(rows * ch).toFixed(0)}`, width: wv.toFixed(0), height: (rows * ch).toFixed(0) }, e);
+        const base = o.color || '#EDE6D6', hot = o.hl_color || '#E0412F', warm = o.range_color || '#F08A5D';
+        const a = place(e, 'fade', 0.3), tin = a.t0 + 0.1, step = Math.min(0.9 / rows, 0.08), thl = o.hl_at != null ? T(o.hl_at) : tin + rows * step + 0.35;
+        const each = Math.min(0.03, 1.6 / Math.max(1, h1));
+        for (let k = 0; k < n; k++) {
+          const r = Math.floor(k / cols), c = k % cols;
+          const g = sv('g', { transform: `translate(${(c * cw + cw * 0.12).toFixed(1)} ${(r * ch + ch * 0.08).toFixed(1)}) scale(${(cw * 0.76 / S0.vw).toFixed(4)})` }, grid);
+          const p = sv('path', { d: S0.d, fill: base }, g);
+          A(g, 'show', tin + r * step, 0.25);
+          if (k < h1) A(p, 'fill', thl + k * each, 0.12, { to: k < h0 ? hot : (h0 ? warm : hot) });
+        }
+        if (h1) { sfx(o.sfx || 'tick', thl, 0.12); if (o.count !== false) { const num = h('b', 'ug-n', e); A(num, 'count', thl, h1 * each + 0.12, { from: 0, to: h1, prefix: h0 && h0 !== h1 ? h0 + '–' : '', suffix: ' / ' + n, dec: 0, fmt: new Intl.NumberFormat('en-US') }); } }
+        break;
+      }
+      case 'gauge': {         // a dial whose needle swings to the value: risk, chances, how bad (labels at both ends)
+        const wv = PX(o.w, W, WIDE ? 620 : 700), val = clamp((+o.value || 0) / (+o.max || 1), 0, 1);
+        const e = h('div', 'ov gauge', sc); e.style.width = wv + 'px';
+        if (o.label) h('div', 'ga-l', e, esc(o.label));
+        const svg = sv('svg', { viewBox: '0 0 200 120', class: 'ga-svg' }, e);
+        const cols = o.colors || ['#3FB66B', '#A8C94A', '#F2C230', '#F08A2E', '#E0412F'];
+        const arc = (a0, a1, r) => { const p = a => [100 + r * Math.cos(Math.PI * (1 - a)), 104 - r * Math.sin(Math.PI * (1 - a))]; const [x0, y0] = p(a0), [x1, y1] = p(a1); return `M ${x0.toFixed(2)} ${y0.toFixed(2)} A ${r} ${r} 0 0 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`; };
+        sv('path', { d: 'M 4 106 A 96 96 0 0 1 196 106 Z', fill: '#F7F2E6', stroke: '#B88A2E', 'stroke-width': 4, 'stroke-linejoin': 'round' }, svg);
+        cols.forEach((c, k) => sv('path', { d: arc(k / cols.length + 0.004, (k + 1) / cols.length - 0.004, 78), stroke: c, 'stroke-width': 16, fill: 'none' }, svg));
+        const nd = sv('g', {}, svg); sv('path', { d: 'M 100 104 L 100 36', stroke: '#1B1A18', 'stroke-width': 4, 'stroke-linecap': 'round' }, nd); sv('circle', { cx: 100, cy: 104, r: 8, fill: '#1B1A18' }, svg);
+        if (o.low || o.high) { const lab = h('div', 'ga-ends', e); h('span', '', lab, esc(o.low || '')); h('span', '', lab, esc(o.high || '')); }
+        const a = place(e, 'pop', 0.35);
+        A(nd, 'needle', a.t0 + 0.35, +o.swing_dur || 1.3, { from: -90, to: -90 + 180 * val, cx: 100, cy: 104 });
+        sfx('riser', a.t0 + 0.35, 0.14);
+        break;
+      }
+      case 'strike': {        // a printed claim with one word struck out in red and the truth written over it ("DEADLIER THAN COVID?" → YES)
+        const e = h('div', 'ov strike ' + (o.style || 'paper'), sc); e.style.width = PX(o.w, W, WIDE ? 760 : 820) + 'px';
+        if (o.kicker) h('small', '', e, esc(o.kicker));
+        const head = h('div', 'st-h', e); const target = norm(o.strike || '');
+        let hit = null;
+        String(o.text || '').split(/\s+/).filter(Boolean).forEach(w => { const sp = h('span', 'w', head, esc(w)); head.appendChild(document.createTextNode(' ')); if (!hit && target && norm(w) === target) hit = sp; });
+        if (o.lines !== false) { const body = h('div', 'st-cols', e); for (let k = 0; k < 9; k++) h('i', '', body); }
+        const a = place(e, 'drop', 0.4), ts = o.strike_at != null ? T(o.strike_at) : a.t0 + 0.9;
+        if (hit) {
+          const ln = h('i', 'st-line', hit); A(ln, 'width', ts, 0.3, { from: 0, to: 112, unit: '%' }); sfx('swish', ts, 0.2);
+          if (o.write) { const wr = h('em', 'st-w', hit, esc(o.write)); A(wr, 'clipX', ts + 0.35, 0.5, { from: 0, to: 100 }); sfx('pop', ts + 0.4, 0.1); }
+        }
         break;
       }
       case 'meter': {         // a level bar that fills to a value, with reference marks ("oldest human 122")
@@ -1815,6 +1881,8 @@
     s._el = sc;
     const shaker = h('div', 'shaker', sc); s._shaker = shaker;
     const bg = h('div', 'bg', shaker); s._bg = bg;
+    if (s.stage) { sc.classList.add('has-stage'); const st = h('div', 'stagebg', bg), C = { gold: ['#F0BE45', '#8A5A12'], blue: ['#3F7FD8', '#0E2350'], red: ['#E2574A', '#5A1210'], teal: ['#3CB8B0', '#0D3D3A'] }[s.stage] || [s.stage, '#151310'];
+      st.style.background = `radial-gradient(ellipse 85% 70% at 50% 46%, ${C[0]} 0%, color-mix(in srgb, ${C[0]} 55%, ${C[1]}) 55%, ${C[1]} 100%)`; }
     s._world = worldOf(s);
     if (s._world) { sc.classList.add('has-world'); buildWorld(s._world, bg, s); }
     // transition into this scene

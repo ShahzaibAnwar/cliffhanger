@@ -160,7 +160,14 @@ const WPS = reel.voice?.words_per_sec || 2.7;
 const scenes = reel.scenes.map((s0, i) => {
   const s = JSON.parse(JSON.stringify(s0));
   s.id = s.id || 's' + (i + 1);
-  s.theme = s.theme || (Array.isArray(s.ink) && s.ink.length ? 'photo' : (s.world || reel.world) && s.world !== false && s.world !== 'none' ? 'dark' : 'paper');
+  s.theme = s.theme || ((Array.isArray(s.ink) && s.ink.length) || s.stage ? 'photo' : (s.world || reel.world) && s.world !== false && s.world !== 'none' ? 'dark' : 'paper');
+  // 3D explainer look: glowing two-line headlines over 3D-render shots and lit stat stages (references/render-look.md)
+  if (reel.look === 'render') {
+    if (!s0.theme && !(Array.isArray(s.ink) && s.ink.length) && !s.stage && !s.visual && !s.world && !reel.world) { s.stage = 'gold'; s.theme = 'photo'; }   // a stat scene: a lit stage
+    if (!s.headline_style && s.headline) s.headline_style = 'glow';
+    if (s.stage) for (const o of s.overlays || []) if (['counter', 'big', 'gauge'].includes(o.type) && o.y == null) {   // stat numbers big and centred on the stage
+      o.y = Math.round(parseInt(reel.format?.height || 1920, 10) * 0.52); if (o.type !== 'gauge' && !o.size) o.size = 260; if (o.type === 'gauge' && !o.w) o.w = 860; }
+  }
   // a reveal waits a beat before its line: the music drops into that silence, then the hit and the voice land together
   if (s.reveal && s.lead == null && +(reel.reveal_pause ?? 0.5) > 0) s.lead = +(reel.reveal_pause ?? 0.5);
   const vo = timings.scenes[s.id];
@@ -311,7 +318,7 @@ function resolveAssets(o) {
 let AI_MISSING = [];
 { // AI illustrations (image_prompt / bg_prompt) → generated files; svg_file stays as fallback
   const { resolveGenerated } = await import('./imagegen.mjs');
-  AI_MISSING = resolveGenerated(scenes, proj, SETTINGS.images || {}, reel.characters || null, reel.format || null);
+  AI_MISSING = resolveGenerated(scenes, proj, SETTINGS.images || {}, reel.characters || null, reel.format || null, { look: reel.look, ink_style: reel.ink_style });
   const { resolvePhotos } = await import('./photos.mjs');
   const { resolveClips } = await import('./inbox.mjs');
   AI_MISSING.push(...resolvePhotos(scenes, proj), ...resolveClips(scenes, proj));
@@ -329,7 +336,7 @@ const SFX_ALIAS = { tick: 'clock', ticking: 'clock', clock_tick: 'clock', bell: 
     motion: ['float', 'hover', 'kenburns', 'kenout', 'drift', 'pulse', 'spin', 'shiver', 'flutter', 'none'],
     transition: ['auto', 'cut', 'whip', 'slide', 'zoom', 'glitch', 'flash', 'page', 'scribble'],
     camera: ['push', 'pull', 'pan', 'tilt', 'drift', 'crash', 'none'],
-    look: ['auto', 'case-file', 'collage', 'chalkboard', 'blueprint', 'comic', 'vhs', 'newsprint'],
+    look: ['auto', 'case-file', 'collage', 'chalkboard', 'blueprint', 'comic', 'vhs', 'newsprint', 'render'],
     finish: ['collage', 'print', 'torn', 'none'],
     theme: ['paper', 'dark', 'photo'],
   };

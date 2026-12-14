@@ -10,7 +10,7 @@ reel.json "voice": {"emphasis": false} (or settings voice.emphasis) turns the pa
 pacing pass.
 Idempotent: each clip records what was done in build/timings.json ("emph") and the clip before emphasis is kept in
 build/vo_pre_emph/, so changing the words or the numbers redoes it from that copy, never on top of itself."""
-import hashlib, json, os, re, shutil, subprocess, sys
+import hashlib, json, os, re, shutil, subprocess, sys, unicodedata
 for _s in (sys.stdout, sys.stderr):
     try:
         _s.reconfigure(encoding="utf-8", errors="replace")
@@ -25,8 +25,23 @@ UNITS = set(("metres meters metre meter m km kilometres kilometers miles feet fo
 DIGIT = re.compile(r"[0-9٠-٩۰-۹०-९]")
 
 
+# Hindi and Urdu number words, shared with hooks.mjs. Ambiguous ones (ek "a", do "give", so "sleep") count only
+# inside a run of numbers ("ek sau", "do hazaar"), never alone.
+try:
+    _NW = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "numwords.json"), encoding="utf-8"))
+except Exception:
+    _NW = {"num": {}, "ambig": {}, "scale": {}, "units": {}}
+_set = lambda k: set(unicodedata.normalize("NFC", w) for l in _NW.get(k, {}).values() for w in l.split())
+NUMW |= _set("num") | _set("scale")
+AMBIG = _set("ambig") | {"one", "half", "zero"}
+NUMW |= AMBIG
+UNITS |= _set("units")
+
+
 def norm(w):
-    return re.sub(r"[^\w%\-]+", "", str(w).lower()).replace("-", " ").strip()
+    # keep Devanagari and Arabic-script vowel signs (\w alone drops them: "पैंतीस" became "पतस")
+    w = unicodedata.normalize("NFC", str(w).lower())
+    return re.sub(r"[^\w\u0900-\u097F\u0600-\u06FF\u0750-\u077F%\-]+", "", w).replace("-", " ").strip()
 
 
 def is_num(w):
@@ -56,7 +71,7 @@ def spans_for(scene, words, first):
                 j += 1
             if j + 1 < len(words) and norm(words[j + 1]["w"]) in UNITS:
                 j += 1
-            if not (i == j and norm(words[i]["w"]) in ("one", "half", "zero")):   # a lone "one" is not a key number
+            if not (i == j and norm(words[i]["w"]) in AMBIG):   # a lone "one" / "ek" / "so" is not a key number
                 out.append((i, j))
             i = j + 1
         else:

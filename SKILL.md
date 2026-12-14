@@ -1,6 +1,6 @@
 ---
 name: cliffhanger
-description: End-to-end faceless explainer video studio for reels AND long YouTube videos. Finds "why/how" ideas (including what beats its own channel in a niche), researches facts, writes suspense scripts with scored hooks and Part-2 cliffhangers, voices them (ElevenLabs or free Edge voices), and renders animated videos on the GPU (9:16 reels/Shorts/TikToks, or 16:9 YouTube videos with chapters and thumbnails) in a "case file" style (notebook paper, stamps, pencil strikes, x-rays, counters), a living "world" look (animals moving through a drawn ocean or space), a paper-collage style, or ink-comic stories filmed by a 3D camera, with free AI art. Writes captions for every platform, checks title + cover as one pair, and reads retention exports to name the one fix. Use for reel/short ideas, a script, hook, voiceover, animated explainer reel or long YouTube explainer, a faceless series, chapters, titles or thumbnail text, captions, or why a posted video lost viewers. Any language (English, Hindi/Hinglish, Urdu, ...).
+description: End-to-end faceless explainer video studio for reels AND long YouTube videos. Finds "why/how" ideas (including what beats its own channel in a niche), researches facts, writes suspense scripts with scored hooks and Part-2 cliffhangers, voices them (ElevenLabs or free Edge voices), and renders animated videos on the GPU (9:16 reels/Shorts/TikToks, or 16:9 YouTube videos with chapters and thumbnails) in a "case file" style (notebook paper, stamps, x-rays), a living "world" look (animals moving through a drawn ocean or space), a paper-collage style, or ink-comic stories and glossy 3D-render health explainers filmed by a 3D camera, with free AI art. Writes captions, checks title + cover as one pair, and reads retention exports to name the one fix. Use for reel/short ideas, a script, hook, voiceover, animated explainer reel or long YouTube explainer, a faceless series, chapters, titles or thumbnail text, captions, or why a posted video lost viewers. Any language (English, Hindi/Hinglish, Urdu, ...).
 ---
 
 # Cliffhanger — curiosity reel studio
@@ -408,6 +408,16 @@ each into a cut-out, a painted-in set and a depth map (`layers.py`, GPU) and fil
 `"subtitles": {"burn": true, "style": "ink", "max_words": 3}`. The models (about 480 MB) come from
 `node "$SKILL_DIR/scripts/ink-models.mjs" --install`, only after the user says yes; without them scenes move flatter.
 Show a contact sheet (`--stills`) before the full render.
+
+## 7.5755 3D explainer Shorts: health myths over photoreal 3D pictures
+
+When the user wants short health or science explainers in the glossy 3D-render style (everyday home scenes, close-ups
+inside the body, a glowing two-line headline top left, numbers on lit stages), read `references/render-look.md`.
+`"look": "render"` on the reel; scenes are ink shots with `image_style` `render` (places, people, things) or `macro`
+(inside the body), cut one picture per line; stat scenes use `"stage": "gold"` with `unitgrid`, `gauge`, `strike` or
+`counter`. Script: a two-question hook naming the myth, "let's understand", plain facts with one home comparison, the
+number, the twist, what to do, and a "next time someone says…" callback on the first picture. Hindi, Urdu or English.
+Cloudflare draws the pictures best (10–14 for a 2-minute Short).
 
 ## 7.576 World look: the picture is the frame
 

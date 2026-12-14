@@ -545,3 +545,28 @@ html,body{width:1080px;height:1920px;overflow:hidden;background:#000}
 .hl.thumb{left:84px;right:auto;max-width:50%;background:none;color:#F6F4EE;font-family:Anton,var(--head);letter-spacing:.01em;line-height:.98;
   text-shadow:0 6px 28px rgba(0,0,0,.8)}
 .hl.thumb .l2{color:#E8453A}
+
+/* glow headline (3D explainer look): small white setup line, big coloured line that glows, top left over the picture */
+.hl.glow{left:58px;right:58px;top:150px;color:#F4F1EA;line-height:.98;letter-spacing:.01em;--gc:#F6C445;text-shadow:0 2px 12px rgba(0,0,0,.55)}
+.wide .hl.glow{top:96px;left:84px}
+.hl.glow .ln{font-size:.62em}
+.hl.glow .ln.l2{font-size:1em;color:var(--gc);text-shadow:0 0 14px color-mix(in srgb,var(--gc) 75%,transparent),0 0 40px color-mix(in srgb,var(--gc) 45%,transparent),0 3px 8px rgba(0,0,0,.55)}
+/* 3D explainer stat scenes: a lit backdrop, icon grids, a dial, a printed claim struck out */
+.stagebg{position:absolute;inset:0}
+.ov.unitgrid{color:#FFF7E6;text-align:center;filter:drop-shadow(0 10px 22px rgba(0,0,0,.35))}
+.ov.unitgrid .ug-l{font:400 64px/1 var(--head);text-transform:uppercase;margin-bottom:26px;text-shadow:0 3px 14px rgba(0,0,0,.45)}
+.ov.unitgrid .ug-svg{display:block;overflow:visible}
+.ov.unitgrid .ug-n{display:block;margin-top:22px;font:400 74px/1 var(--head);color:#FFF7E6;text-shadow:0 3px 14px rgba(0,0,0,.45)}
+.ov.gauge{text-align:center;color:#FFF7E6;filter:drop-shadow(0 14px 26px rgba(0,0,0,.35))}
+.ov.gauge .ga-l{font:400 60px/1 var(--head);text-transform:uppercase;margin-bottom:20px;text-shadow:0 3px 14px rgba(0,0,0,.45)}
+.ov.gauge .ga-svg{display:block;width:100%;height:auto;overflow:visible}
+.ov.gauge .ga-ends{display:flex;justify-content:space-between;margin-top:14px;font:700 54px/1 var(--hand);color:#FFF7E6;text-shadow:0 2px 10px rgba(0,0,0,.45)}
+.ov.strike{background:#F1E9D6;color:#1B1A18;padding:44px 46px 40px;box-shadow:0 26px 50px rgba(0,0,0,.4),inset 0 0 60px rgba(120,90,40,.18)}
+.ov.strike small{display:block;font:700 24px/1 var(--mono);letter-spacing:.14em;text-transform:uppercase;border-bottom:3px solid #1B1A18;padding-bottom:12px;margin-bottom:22px;opacity:.8}
+.ov.strike .st-h{font:400 104px/1.02 var(--head);text-transform:uppercase}
+.ov.strike .st-h .w{position:relative;display:inline-block}
+.ov.strike .st-line{position:absolute;left:-6%;top:50%;height:11px;width:0;background:#D7261E;border-radius:6px;transform:rotate(-4deg);box-shadow:0 0 0 1px rgba(150,20,10,.3)}
+.ov.strike .st-w{position:absolute;right:-18%;top:62%;font:700 92px/1 'Caveat',cursive;font-style:normal;color:#D7261E;transform:rotate(-10deg);white-space:nowrap;text-transform:none}
+.ov.strike .st-cols{display:grid;grid-template-columns:1fr 1fr;gap:14px 30px;margin-top:30px}
+.ov.strike .st-cols i{display:block;height:12px;background:rgba(27,26,24,.22);border-radius:2px}
+.scene.has-stage .ov.big{color:#FFF7E6;text-shadow:0 6px 26px rgba(0,0,0,.45)}

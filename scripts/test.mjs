@@ -1192,6 +1192,42 @@ t('comments: questions grouped and ranked, requests and Part 2 counted, channel 
   if (CM.videoIdOf('https://youtu.be/dQw4w9WgXcQ?t=3') !== 'dQw4w9WgXcQ' || CM.videoIdOf('https://www.youtube.com/shorts/abcdefghijk') !== 'abcdefghijk') throw new Error('video id parsing');
   return `${r.questions.length} question groups, top asked twice; request "${r.requests[0].topic}"; Part 2 ×${r.part2.n}`;
 });
+t('3D explainer look: glow headline, lit stage, icon grid, gauge and struck-out claim render in frame', () => {
+  const proj = path.join(tmpProj, 'renderlook'); fs.rmSync(proj, { recursive: true, force: true }); fs.mkdirSync(path.join(proj, 'build', 'vo'), { recursive: true });
+  const T = { scenes: {} };
+  for (const id of ['a', 'b', 'c']) {
+    const r = spawnSync('ffmpeg', ['-nostdin', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=mono', '-t', '3', path.join(proj, 'build', 'vo', id + '.wav')]); if (r.status !== 0) throw new Error(String(r.stderr));
+    T.scenes[id] = { file: `build/vo/${id}.wav`, duration: 3, words: [{ w: 'x', s: 0.1, e: 0.3 }] };
+  }
+  fs.writeFileSync(path.join(proj, 'build', 'timings.json'), JSON.stringify(T));
+  fs.writeFileSync(path.join(proj, 'reel.json'), JSON.stringify({ title: 'render look', look: 'render', audio: { bed: 'none' }, scenes: [
+    { id: 'a', vo: 'For every hundred patients, forty to seventy five die.', headline: ['FOR EVERY', '100 PATIENTS'], overlays: [{ type: 'unitgrid', n: 100, hl: [40, 75], at: 0.1, hl_at: 0.3 }] },
+    { id: 'b', vo: 'How strong is the evidence?', stage: 'blue', headline: ['THE', 'EVIDENCE'], headline_color: '#7FD3FF', overlays: [{ type: 'gauge', value: 0.3, low: 'weak', high: 'strong', at: 0.1 }] },
+    { id: 'c', vo: 'Is it deadlier than covid? Yes.', headline: ['REMEMBER'], headline_color: '#FF5A4E', overlays: [{ type: 'strike', text: 'DEADLIER THAN COVID?', strike: 'covid?', write: 'YES', at: 0.1, strike_at: 0.4 }] }] }));
+  const r = spawnSync(process.execPath, [path.join(HERE, 'render.mjs'), proj, '--stills', '--offline'], { encoding: 'utf8', cwd: ROOT, maxBuffer: 64 << 20 });
+  const o = (r.stdout || '') + (r.stderr || '');
+  if (r.status !== 0) throw new Error('render failed:\n' + o.slice(-1500));
+  if (/off canvas|Unknown look|unknown look/i.test(o)) throw new Error('layout or look warning:\n' + o.slice(-1200));
+  const px = f => { const b = spawnSync('ffmpeg', ['-v', 'error', '-i', path.join(proj, 'build', 'stills', f), '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1 << 24 }).stdout; return b; };
+  const share = (b, test, y0 = 0, y1 = 1920) => { let n = 0, all = 0; for (let y = y0; y < y1; y += 2) for (let x = 0; x < 1080; x += 2) { const i = (y * 1080 + x) * 3; all++; if (test(b[i], b[i + 1], b[i + 2])) n++; } return n / all; };
+  const A = px('01.png'), B = px('02.png'), C = px('03.png');
+  const red = (r, g, b) => r > 190 && g < 90 && b < 80, gold = (r, g, b) => r > 220 && g > 170 && b < 140;
+  if (share(A, red, 700, 1500) < 0.004) throw new Error('icon grid: no red icons counted');
+  if (share(A, gold, 120, 330) < 0.01) throw new Error('glow headline: the big gold line is not at the top');
+  if (share(B, (r, g, b) => b > 150 && r < 110, 0, 1920) < 0.3) throw new Error('blue stage backdrop missing');
+  if (share(C, red, 120, 330) < 0.01) throw new Error('one-line headline should be the big coloured line');
+  if (share(C, (r, g, b) => r > 225 && g > 215 && b > 190, 600, 1300) < 0.05) throw new Error('struck-out claim card missing');
+  return 'grid counted in red, gold glow headline on top, blue stage, red one-line headline, claim card';
+});
+t('Hindi and Urdu: numbers like पैंतीस / اڑسٹھ found by hooks and emphasis, imperatives count as speaking to the viewer', () => {
+  const H0 = spawnSync(process.execPath, ['-e', `import('./scripts/hooks.mjs').then(m => console.log(JSON.stringify([m.numbersIn('पैंतीस मिलीसेकंड', 'hi').n, m.numbersIn('\u0905\u095C\u0938\u0920 साल', 'hi').n, m.talksToYou('देखो, हमारे फेफड़ों के नीचे', 'hi'), m.talksToYou('سوچو، یہ کیسے ہوا', 'ur'), m.talksToYou('हमारे फेफड़ों के नीचे', 'hi')])))`], { encoding: 'utf8', cwd: ROOT });
+  const h = JSON.parse(H0.stdout); if (h.join() !== '1,1,true,true,false') throw new Error('hooks: ' + H0.stdout + H0.stderr);
+  const py = pythonCmd(); if (!py) return 'hooks ok; emphasis skipped (no Python)';
+  const r = spawnSync(py, ['-I', '-c', `import sys, json; sys.path.insert(0, ${JSON.stringify(HERE)}); import emphasis as e; ws = [{"w": w} for w in sys.argv[1:]]; print(json.dumps(e.spans_for({"reveal": True}, ws, False)))`, 'सिर्फ़', 'पैंतीस', 'मिलीसेकंड', 'बाद', 'एक', 'बात'], { encoding: 'utf8', env: { ...process.env, PYTHONIOENCODING: 'utf-8' } });
+  if (r.status !== 0) throw new Error(r.stderr.slice(-400));
+  if (r.stdout.trim() !== '[[1, 1]]') throw new Error('emphasis spans: ' + r.stdout + ' (expected पैंतीस alone; a lone एक is not a number)');
+  return 'पैंतीस and अड़सठ counted; देखो / سوچو speak to the viewer; emphasis stresses पैंतीस, not a lone एक';
+});
 t('sound takes: off-topic titles left out, --drop removes a take, closest take instead of silence', () => {
   const cases = [['underwater bubbles', 'Retro, Laser Shot 01.wav', false], ['underwater bubbles', 'Bubbling', true], ['whale song', 'Nemean Roar.wav', false],
     ['whale song', 'LowWhalesong.wav', true], ['underwater ambience', 'motorboat passes underwater sound', false], ['waves on pebble beach', 'footsteps on beach.wav', false],

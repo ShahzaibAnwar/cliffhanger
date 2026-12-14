@@ -41,6 +41,12 @@ async function netFetch(url, opts) {
 
 const NO_TEXT = 'Absolutely no text, letters, numbers, captions, labels, signatures or watermark. No border, no frame, no plate lines, no box around the subject.';
 // bg: what the image background will be → how it blends into the reel (multiply on paper, screen on dark)
+const RENDER_NEG = 'cartoon, anime, flat illustration, vector, sketch, ink outlines, comic, painting, text, letters, watermark, logo, lowres, blurry, deformed hands, extra fingers, cluttered';
+const RENDER_P = s => `Hyper-detailed photorealistic 3D render, cinematic still: ${s}. Warm saturated colours, soft directional light, rich real textures, shallow depth of field, one clear subject in the lower two thirds, calm uncluttered space in the top third. Full bleed. ${NO_TEXT}`;
+const MACRO_P = s => `Hyper-detailed 3D medical illustration, microscopic close-up inside the human body: ${s}. Glossy organic textures, vivid orange and red tissue against deep blue, soft volumetric light, shallow depth of field, calm space in the top third. Full bleed. ${NO_TEXT}`;
+const WIDE_OF = { ink: 'ink-wide', render: 'render-wide', macro: 'macro-wide' };
+// a 16:9 reel draws its pictures wide: ink → ink-wide, render → render-wide, macro → macro-wide
+export const wideOf = (st, reel) => ((+reel?.format?.width || 1080) > (+reel?.format?.height || 1920) && WIDE_OF[st]) || st;
 export const STYLES = {
   archival: { bg: 'light', cut: 'flood', d: 'black-and-white 1950s documentary photo, plain grey backdrop (collage cut-outs)',
     p: s => `Authentic 1950s black-and-white documentary photograph of ${s}. Plain light grey studio backdrop, even soft studio light, silver gelatin print, strong film grain, slightly faded contrast. One subject, centred, the whole subject inside the frame with space around it. ${NO_TEXT}` },
@@ -64,6 +70,12 @@ export const STYLES = {
     p: s => `Graphic novel ink illustration, adult animated film still: ${s}. Bold uneven black ink outlines, scratchy hatching, flat cel colours, painted cinematic background, warm orange light, deep blue shadows. Full bleed. ${NO_TEXT}` },
   'ink-wide': { bg: 'full', aspect: '16:9', prefer: ['sdxl', 'cloudflare', 'gemini'], d: 'the ink comic frame, wide (16:9 videos)', neg: 'anime, manga screentone, 3d render, cgi, photograph, photorealistic, glossy, plastic skin, speech bubble, panel borders, comic page',
     p: s => `Graphic novel ink illustration, adult animated film still: ${s}. Bold uneven black ink outlines, scratchy hatching, flat cel colours, painted cinematic background, warm orange light, deep blue shadows. Full bleed. ${NO_TEXT}` },
+  // 3D explainer look ("look": "render"): glossy photoreal 3D renders of everyday places and things, and medical close-ups
+  // inside the body. The top third stays calm for the glowing headline; the 3D camera films them like ink shots.
+  render: { bg: 'full', aspect: '9:16', prefer: ['cloudflare', 'sdxl', 'gemini'], d: 'photoreal 3D render of an everyday scene, tall (3D explainer look)', neg: RENDER_NEG, p: RENDER_P },
+  'render-wide': { bg: 'full', aspect: '16:9', prefer: ['cloudflare', 'sdxl', 'gemini'], d: 'the 3D render, wide (16:9 videos)', neg: RENDER_NEG, p: RENDER_P },
+  macro: { bg: 'full', aspect: '9:16', prefer: ['cloudflare', 'sdxl', 'gemini'], d: '3D medical close-up inside the body: cells, DNA, vessels, germs (3D explainer look)', neg: RENDER_NEG, p: MACRO_P },
+  'macro-wide': { bg: 'full', aspect: '16:9', prefer: ['cloudflare', 'sdxl', 'gemini'], d: 'the 3D medical close-up, wide (16:9 videos)', neg: RENDER_NEG, p: MACRO_P },
   // world actors: flat side-view cut-outs (animals, people, machines) that move across a code-drawn world
   flat: { bg: 'light', cut: 'flood', single: true, noShadow: true, prefer: ['sdxl', 'cloudflare', 'gemini'], d: 'flat vector side-view cut-out (world actors)',
     neg: 'grey background, gradient background, coloured background, scenery, landscape, ground, floor, floor shadow, cast shadow, drop shadow, shadow under it, water, multiple, duplicate, group, two, three, photograph, photorealistic, 3d render, sketch, hatching, text',
@@ -139,7 +151,7 @@ export function collect(reel) {
     }
     if (Array.isArray(s.ink)) {          // ink story shots: their pictures default to the ink style; no hand-drawn fallback
       const n = out.length;
-      for (const sh of s.ink) if (sh && typeof sh === 'object' && sh.image_prompt && !sh.image_style) sh.image_style = s.ink_style || reel.ink_style || ((+reel.format?.width || 1080) > (+reel.format?.height || 1920) ? 'ink-wide' : 'ink');
+      for (const sh of s.ink) if (sh && typeof sh === 'object' && sh.image_prompt) sh.image_style = wideOf(sh.image_style || s.ink_style || reel.ink_style || (reel.look === 'render' ? 'render' : 'ink'), reel);
       visit(s.ink);
       for (let i = n; i < out.length; i++) out[i].ink = true;
     }
@@ -188,9 +200,10 @@ export function makeCharacterResolver(characters, proj, cfg) {
 
 // Used by render.mjs: point objects at their generated files; returns the list still missing.
 // Fallback chain, always: generated image → the object's svg_file → a matching library drawing → nothing (warned).
-export function resolveGenerated(scenes, proj, cfg = {}, characters = null, format = null) {
+export function resolveGenerated(scenes, proj, cfg = {}, characters = null, format = null, reelOpts = {}) {
   const missing = [], who = makeCharacterResolver(characters, proj, cfg);
-  for (const it of collect({ scenes, format })) {
+  // reelOpts: the reel's look and ink_style, so shots pick the same picture style here as when imagegen drew them
+  for (const it of collect({ scenes, format, look: reelOpts.look, ink_style: reelOpts.ink_style })) {
     it.spec = who(it);
     const k = genKey(it.spec, it.theme, cfg, proj), f = findGenerated(k.base);
     const o = it.target;
@@ -665,7 +678,7 @@ export async function generate(spec, theme, cfg, proj, { provider } = {}) {
       let file, q, attempt = 0;
       for (; attempt < tries; attempt++) {      // automatic re-roll when the quality check fails
         if (p === 'sdxl' && k.ref && attempt === 0) console.warn(`  ! sdxl can't follow the character reference: ${spec.image_prompt.slice(0, 50)} may not match the first image`);
-        const res = p === 'cloudflare' ? await cfSteady(() => cloudflare(prompt, cfg, seed + attempt * 7919, k.ref, st.prefer ? st.aspect : undefined), !!k.ref)
+        const res = p === 'cloudflare' ? await cfSteady(() => cloudflare(prompt, cfg, seed + attempt * 7919, k.ref, st.prefer ? st.aspect : undefined), !!k.ref || st.prefer?.[0] === 'cloudflare')   // retried when a reference must be followed, or the style needs Cloudflare's realism
           : p === 'sdxl' ? await sdxl(sdxlPrompt(spec, k.style), cfg, seed + attempt * 7919, st.aspect, SDXL_NEGATIVE + (st.neg ? ', ' + st.neg : ''))
           : await gemini(prompt, cfg, st.aspect, k.ref);
         fs.mkdirSync(path.dirname(k.base), { recursive: true });

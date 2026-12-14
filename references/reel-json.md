@@ -57,7 +57,7 @@ reports anything that still runs off the edge.
 | `hold` | `true`: an intentional still (play-along test, "stare at the dot"). No camera move or art drift; between consecutive hold scenes a hard cut with no cut sound, and an unchanged visual stays put instead of entering again. Not counted by "no visual held over 5 s" (scenes with a `countdown` aren't either) |
 | `punch_at` | when the red line appears. Default: when its first word is spoken (`--stills` warns when that's over 3 s in, 5.5 s on 16:9) |
 | `headline_at` | force line-1 time (default: each word appears as it is spoken) |
-| `headline_style` | `""` · `label` (white tape label, default on photo) · `center` · `slide` (giant words one at a time as they're spoken; the line slides so the newest word sits in the middle: a kinetic hook for scene 1; `headline_y`, `headline_size`) |
+| `headline_style` | `""` · `label` (white tape label, default on photo) · `glow` (small white setup line, big glowing line, top left: the 3D explainer look) · `center` · `slide` (giant words one at a time as they're spoken; the line slides so the newest word sits in the middle: a kinetic hook for scene 1; `headline_y`, `headline_size`) |
 | `headline_size`, `headline_y` | override auto-fit size / top position |
 | `bg_image`, `bg_motion` | photo theme background (`kenburns` / `kenout` / `drift`); `photo_shade: false` drops the dark top/bottom shade |
 | `ink` | an ink story scene: shots of an ink-style picture filmed by a 3D camera, cut on spoken words (`[{ "image_prompt": "…", "move": "push", "at": "word:x" }, …]`), instead of `visual`. Full-frame (theme `photo`). `ink_style`, `ink_grade` per scene or reel. See ink-stories.md |
@@ -75,6 +75,8 @@ reports anything that still runs off the edge.
 | `sfx` | list of sound cues: `[{"at": "word:bang", "type": "boom"}, {"at": 1.2, "prompt": "glass shattering on tile", "dur": 1.5, "fallback": "impact", "vol": 0.6}]` |
 | `footage` | a few seconds of real video, full-frame, at a cue: `{"find": "humpback whale breaching", "at": "word:breach", "dur": 3, "from": 12, "pick": 1, "label": "Real footage"}` (Wikimedia Commons, free licences only; `node scripts/footage.mjs search "…"` lists the clips, `pick` chooses one, `from` is the second in that clip) or `{"file": "clips/mine.mp4", "credit": "…"}` for your own. CC BY clips show their author while they play; all go to credits.txt. Fetched once into `footage/` and reused offline |
 | `climax` | `true` on the scene the cold open flashes forward to (with `"cold_open": true`) |
+| `stage` | `"gold"`, `"blue"`, `"red"`, `"teal"` or a colour: a lit backdrop with a soft vignette for a stat scene (photo theme) |
+| `headline_color` | the glow colour of a `glow` headline: gold (default), `#7FD3FF` blue, `#FF5A4E` red |
 | `stress` | words to say a little slower, after a short breath (`["1875"]`; any language); `false` leaves the scene alone. Without it, the hook and every reveal, climax and re-hook stress their numbers by themselves (emphasis.py, after the voiceover) |
 | `reveal` | `true` on the scene where an answer lands (the line waits half a second first: `reveal_pause` on the reel, 0 for none, `lead` on the scene): the music swells for ~6 s before it, cuts to near-silence for the last ¾ s, and comes back under a deep hit as it lands. `reveal_at`: seconds into the scene or `"word:x"` (default the scene start); `reveal_sfx`: the hit (`"braam"` default, `false` for none). Scenes marked `climax` or `rehook` get the same swell and drop (no extra hit) |
 | `rehook` | a line that pulls the viewer on mid-video ("but that's not the strangest part"): `true` adds a hit, a string adds a stamp with those words (`rehook_at`) |
@@ -182,6 +184,9 @@ as the visual is the same (`"carry": 2` = through the next 2 scenes whatever the
 | `facts` | `items` (`["…" or {text, at, red}]`), `gap`, `red_last` | world look: facts stacking one by one, the last one red |
 | `checklist` | `items` (`[{text, at, mark}]`) | ticks or red crosses drawn in |
 | `suspects` | `title`, `items` (`[{text, image / actor / image_key, out, reveal, answer}]`) | the usual answers as cards, crossed out one by one, then the real one revealed (world-look.md) |
+| `unitgrid` | `n` (100), `hl` (a count, or `[from, to]` for a range), `shape` (person, dot, bottle, virus, house), `cols`, `label`, `color`, `hl_color`, `range_color`, `hl_at`, `count` (false hides the number) | "40 to 75 of every 100": icons in a grid, the counted ones turn red one after another and the count shows under them (3D explainer look, references/render-look.md) |
+| `gauge` | `value` (0..1, or with `max`), `low`, `high`, `label`, `colors`, `swing_dur` | a dial whose needle swings to the value: risk, chances, how strong the evidence is |
+| `strike` | `text`, `strike` (the word to cross out), `write` (the truth, handwritten in red), `kicker`, `strike_at`, `lines` (false: no column lines) | a printed claim, one word struck out and corrected |
 | `echo` | `on` (the actor that pings), `to` (the one it finds), `pings` (cues, or `at`), `travel` (0.9 s), `color`, `sfx` / `echo_sfx` (`false` for none) | echolocation: a ring spreads from one actor to the other, which glows, and a fainter dashed echo comes back, each with a ping |
 | `lineup` | `subject` (`{text, shape, size}`: size in metres, or left out to read it from the narration: "eighteen metres long", "60 feet"), or `items` (`[{text, shape, size, subject}]`), `title`, `unit` (`m`/`ft`), `gap` | a size line-up: the subject in red next to things viewers know, all to one scale on a ground line, smallest first; with only a subject it adds a person and the nearest references below and above it, measured the same way (long things with long things: car, bus, blue whale, jumbo jet; tall with tall: house, tree, Big Ben, Eiffel Tower, Burj Khalifa). Shapes: person (diver, you), car, bus, whale, shark (megalodon), dino (T. rex), plane, house, tree, tower, box. Render points at scenes that say a size without one |
 | `rings` | `on` or `x,y`, `r`, `n`, `period`, `dir`, `spread`, `color`, `until` | sonar / sound rings, or arcs with `dir` |
@@ -276,7 +281,8 @@ for a marker-scribble wipe anywhere (`transition_color` sets its colour; default
   spoken word in an accent box; captions take the accent of the scene's look, kept readable on the tape and in the box). See them all in `gallery/index.html`. `y` defaults to 1500 on 9:16 and just above
   the player bar on 16:9; a `y` that doesn't fit the canvas is ignored. Stills are taken while a caption is showing, and the stills report lists each frame's caption text.
 - `"look": "case-file"|"collage"|"chalkboard"|"blueprint"|"comic"|"vhs"|"newsprint"`: the visual world (any scene can
-  override with its own `look`). Each works on paper and dark scenes. `"look": "auto"` (+ `"topic": "…"`) picks look,
+  override with its own `look`). Each works on paper and dark scenes. `"look": "render"` is the 3D explainer look
+  (glossy photoreal 3D pictures filmed by the 3D camera, glow headlines, lit stat stages): references/render-look.md. `"look": "auto"` (+ `"topic": "…"`) picks look,
   caption style and music mood from the topic with the style map (`style.mjs`); values set in the reel are kept.
 - `"mascot": { "image": "art/me.png", "mouth": [0.5, 0.62], "chin": 0.7, "jaw_w": 0.22, "mouth_style": "stretch"|"gap", "scenes": "all", "x", "y", "w" }`:
   a talking paper puppet (jaw follows the voice).
