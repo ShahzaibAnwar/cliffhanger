@@ -393,7 +393,9 @@ box on every scene, a small picture beside it). Read references/world-look.md fi
 (or space, night, abyss, void…) draws a living backdrop in code, and `"ground"` draws where the scene is (sea surface,
 seabed, ice, forest, desert, grass, beach): never leave a ship, a tree or an animal floating in an empty field; each
 place brings its own sound, weather (snow, rain, bubbles) and depth (`"front"`: kelp, rocks, trees passing close to the
-camera); for "where is this" use one full-frame map that zooms in (`"full": true, "zoom_from": "world"`), not a globe scene after scene; `actors` are flat cut-outs (`image_prompt` →
+camera); for "where is this" use one full-frame map that zooms in (`"full": true, "zoom_from": "world"`), not a globe scene after scene;
+long videos can open on 2–3 s of the climax (`"cold_open"`), re-hook about every 90 s (`"rehook"`), and cut to a few
+seconds of real, free-licence video at peak moments (`"footage"`, `scripts/footage.mjs`); `actors` are flat cut-outs (`image_prompt` →
 the `flat` style on local SDXL, or SVG you draw) that glide, swim and turn on spoken words, sized by `m` (metres) so
 comparisons are true to scale (`"stand"` puts them on the ground or the waterline, `"group"` makes a pod or school), big
 enough to fill the frame; text is small and rare (`pill`, `line`, `facts`, `checklist`), with graphics that

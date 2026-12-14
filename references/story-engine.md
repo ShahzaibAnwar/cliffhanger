@@ -43,7 +43,7 @@ After, Origin, List, Clock, Direct Address), each with an example and the way it
 BREVITY and PULL (stakes, or "you" early), weighted toward the weakest, and names the formula. Write **five**
 hooks off different formulas, score them, keep the top two: the best is the hook, the runner-up becomes
 `hook_variants` "b". A heuristic: it catches flat, vague and self-answering lines; it can't pick between two good
-ones (the 3-second hold does). English only: score the English draft of an Urdu/Hindi hook. Vary the formula
+ones (the 3-second hold does). It reads English, Urdu and Hindi (numbers spelled out, آپ / आप, polite commands like دیکھیں); for another language, score an English draft. Vary the formula
 across episodes (repeating one shape every day is what makes a series feel templated).
 
 **Score each idea /25** (5 each): Relatability (has the viewer felt this?) · Stakes (death, pain,
@@ -140,6 +140,23 @@ The engagement report prints "story shape: built as a list" when the title or se
 The engagement check scores this as "Opening follows the story recipe": 4 of the 5 in the first 50 s of a long video,
 3 of 5 in the first 15 s of a reel. It guesses from cue words (English, Urdu, Hindi); label the lines with
 `"beat": "you" | "rule" | "break" | "myth" | "question"` to tell it exactly.
+
+### Flash the climax first, then re-hook
+
+**Cold open.** Before "Picture this…", show 2–3 seconds of the most dramatic moment: the core turning dark, the orcas
+scattering. The viewer sees where this is going and stays to find out how it got there. Set `"cold_open"` in
+reel.json (reel-json.md): it plays that scene's own picture, words and sounds, flashes white, and starts the story.
+Pick a moment that raises a question rather than answers it ("thirty metres down, the core changed colour", not "it
+was a rainforest"), and keep the answer for the last third. One sentence, 2–4 seconds.
+
+**Re-hooks.** In a long video, every 60–90 seconds give the viewer a fresh reason to stay: "but that's not the strangest
+part", "and that's when it went wrong", a new open question, a new chapter. Mark the line with '"rehook": "BUT…"'
+to stamp it on screen (or `true` for a hit). The engagement report prints "re-hooks: N · longest gap m:ss" for 16:9
+videos and names where to add one when a gap runs past two minutes.
+
+**Real footage at the peak.** Two or three times in a long video, cut to a few seconds of real video at the moment the
+animation builds to (the real whale breaching after the drawn one dives): `"footage"` on the scene (reel-json.md).
+It proves the drawing is true. Keep each cut 2–4 seconds and land it on the word that names it.
 
 ## Story shapes from long explainers that hold viewers
 

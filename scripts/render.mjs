@@ -116,6 +116,43 @@ if (!fs.existsSync(timingsPath)) console.warn('! No build/timings.json — run v
     }
   }));
 }
+// cold open: 2–3 s of the climax first (its picture, its own words and sounds), a white flash, then the story from the
+// start. "cold_open": { "scene": "<id>", "from": 3.2 | "word:drill", "dur": 2.8, "label": "3 hours later", "voice": true },
+// or "cold_open": true with "climax": true on the scene it flashes forward to.
+let COLD = null;
+if (reel.cold_open) {
+  const co = reel.cold_open, spec = typeof co === 'string' ? { scene: co } : co === true ? {} : co;
+  const X = (reel.scenes || []).find(x => (spec.scene ? x.id === spec.scene : x.climax));
+  const nz = x => String(x).toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, '');
+  if (!X) console.warn(`! cold_open: ${spec.scene ? `no scene "${spec.scene}"` : 'no scene has "climax": true'}: no cold open`);
+  else if (reel.scenes.indexOf(X) === 0) console.warn('! cold_open: the climax is already the first scene: no cold open');
+  else {
+    const vo = timings.scenes[X.id], lead = X.lead != null ? X.lead : 0;
+    const ws = vo && vo.words ? vo.words.map(w => ({ ...w, s: w.s + lead, e: w.e + lead })) : [];
+    let from = typeof spec.from === 'number' ? spec.from : null;
+    if (typeof spec.from === 'string') {
+      const q = nz(spec.from.replace(/^word:/, '')), w = q && ws.find(x => nz(x.w).includes(q));
+      if (w) from = Math.max(0, w.s - 0.12); else console.warn(`! cold_open: "${spec.from}" isn't spoken in scene "${X.id}"${ws.length ? '' : ' (no voice yet)'}: starting at its first word`);
+    }
+    if (from == null) from = ws.length ? Math.max(0, ws[0].s - 0.12) : 0;
+    let dur = +spec.dur || 2.8, inWin = [];
+    if (spec.voice !== false && ws.length && vo.file) {          // end on a word, not mid-word
+      inWin = ws.filter(w => w.s >= from - 0.05 && w.e <= from + dur + 0.6);
+      // run on to the end of the sentence (a full stop, or the pause the voice makes there), up to 5 s
+      const done = w => /[.!?؟۔।]$/.test(w.w);
+      for (let i = ws.indexOf(inWin[inWin.length - 1]); inWin.length && i >= 0 && i + 1 < ws.length && !done(ws[i]) && ws[i + 1].s - ws[i].e < 0.28 && ws[i + 1].e - from <= 5; i++) inWin.push(ws[i + 1]);
+      if (inWin.length) dur = Math.min(5, Math.max(1.5, inWin[inWin.length - 1].e + 0.22 - from));
+    }
+    dur = +dur.toFixed(3);
+    const coLead = inWin.length ? Math.max(0, lead - from) : 0;
+    if (inWin.length) timings.scenes._cold = { file: vo.file, duration: dur - coLead, trim: [Math.max(0, from - lead), from + dur - lead],
+      words: inWin.map(w => ({ w: w.w, s: w.s - from - coLead, e: w.e - from - coLead })) };
+    COLD = { x: X.id, from, dur, voice: inWin.length > 0 };
+    reel.scenes = [{ id: '_cold', duration: dur, lead: coLead, vo: inWin.map(w => w.w).join(' '), chrome: false, world: false, ambience: false,
+      transition: 'cut', _coldOf: X.id, _coldFrom: from, _coldLabel: spec.label || null }, ...reel.scenes];
+    if (!inWin.length && spec.voice !== false) console.warn('! cold_open: no voice in that window yet (run voiceover.py first): the cold open is silent apart from its sounds');
+  }
+}
 let t = 0, fig = 0;
 const WPS = reel.voice?.words_per_sec || 2.7;
 const scenes = reel.scenes.map((s0, i) => {
@@ -131,6 +168,10 @@ const scenes = reel.scenes.map((s0, i) => {
   s.start = +t.toFixed(3); s.end = +(t + s.dur).toFixed(3); t += s.dur;
   s.vo_at = s.start + lead;
   s.words = vo && vo.words ? vo.words.map(w => ({ w: w.w, s: w.s + lead, e: w.e + lead })) : [];
+  if (s.rehook) {          // a re-hook line ("but that's not the strangest part"): a hit, and a stamp when it has words
+    if (typeof s.rehook === 'string') s.overlays = [...(s.overlays || []), { type: 'stamp', text: s.rehook, at: s.rehook_at != null ? s.rehook_at : 0.15 }];
+    else s.sfx = [...(s.sfx || []), { type: 'impact', at: 0.05, vol: 0.4 }];
+  }
   if (s.chrome !== false && s.theme !== 'photo' && s.visual?.type !== 'endcard') s.fig = ++fig;
   return s;
 });
@@ -142,6 +183,9 @@ scenes[scenes.length - 1].end = TOTAL;
 // word and the end of its last; several vo tokens on one spoken word share its time.
 const nzw = x => String(x).toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, '');
 for (const s of scenes) if (s.words.length && s.vo) s.words = alignWords(s.vo, s.words);
+if (COLD) { const c = scenes[0], X = scenes.find(x => x.id === COLD.x);
+  if (c && X && COLD.voice) { const win = X.words.filter(w => w.s >= COLD.from - 0.05 && w.e <= COLD.from + COLD.dur + 0.05).map(w => ({ ...w, s: w.s - COLD.from, e: w.e - COLD.from }));
+    if (win.length) { c.words = win; c.vo = win.map(w => w.w).join(' '); } } }
 
 // time spec in Node (same rules as the engine): number | "40%" | "word:x(+0.2)" | "vo:0.4" | "end-0.5"
 function atTime(s, spec, def = 0) {
@@ -487,6 +531,23 @@ for (const s of scenes) for (const a of [].concat(s.actors || [])) if (a && a.sv
 { const MICRO = /\b(cells?|bacteri\w*|virus(es)?|viral|molecules?|proteins?|neurons?|dna|rna|chromosomes?|mitochondri\w*|microb\w*|enzymes?|antibod\w*|sperm|plankton|amoeba)\b/i;
   const hit = scenes.flatMap(s => [].concat(s.actors || []).filter(a => a && a.image_prompt && !a.image_provider && MICRO.test(a.image_prompt)).map(a => `${s.id}/${a.id || 'actor'}`));
   if (hit.length) console.warn(`! ${hit.length} actor(s) ask AI for something microscopic (${hit.slice(0, 4).join(', ')}): local SDXL often draws these as the wrong thing. Draw them as SVG ("svg_file"), or set "image_provider": "cloudflare"`); }
+// footage: a few seconds of real video cut in at a cue (footage.mjs: Wikimedia Commons, free licences only, or your own clip)
+{
+  const want = scenes.filter(s => s.footage && !s._beatOf && (s.footage.find || s.footage.file)), keep = [];
+  const LIB_ = await import('./library.mjs');
+  if (want.length) {
+    const FT = await import('./footage.mjs');
+    for (const s of want) {
+      const f = s.footage;
+      const r = await FT.fetchFootage(f, { proj, allowNetwork: !flag('offline'), licence: f.licence || SETTINGS.footage?.licence || 'safe' }).catch(e => ({ why: String(e.message || e).split('\n')[0] }));
+      if (!r.file) { console.warn(`! scene "${s.id}": footage "${f.find || f.file}" left out: ${r.why}`); delete s.footage; continue; }
+      const rel = path.relative(proj, r.file).replace(/\\/g, '/'); keep.push(rel);
+      if (r.credit && r.credit.page) LIB_.addCredit(proj, 'video', rel, r.credit);
+      f.video = rel; f._credit = FT.creditText(r.credit);          // resolveAssets turns the path into a file URL
+    }
+  }
+  LIB_.pruneCredits(proj, 'video', keep);
+}
 resolveAssets(scenes);
 if (reel.mascot) resolveAssets(reel.mascot);
 
@@ -652,8 +713,8 @@ function engagementCheck() {
   else if (hookWords) add(hookWords <= 14, 'Short hook line', `${hookWords} words in the first line`, 'cut the first line to a 6–12 word question or surprising claim');
   // 3. headline on screen within 1 s
   const hl = first.headline && (Array.isArray(first.headline) ? first.headline.length : 1);
-  const picOpen = !!first._inkShots || ((first.actors || []).length > 0 && (first.overlays || []).some(o => ['pill', 'line', 'facts', 'stamp', 'chip', 'tag', 'big'].includes(o.type)));
-  add(!!hl || picOpen, 'Headline on screen at once', hl ? 'first scene has a headline' : first._inkShots ? 'ink story opening: the picture and captions carry it' : picOpen ? 'world opening: the moving picture and a label carry it' : 'first scene has no headline', 'give scene 1 a headline that states the question (works on mute)');
+  const picOpen = !!first._inkShots || !!first._coldOf || ((first.actors || []).length > 0 && (first.overlays || []).some(o => ['pill', 'line', 'facts', 'stamp', 'chip', 'tag', 'big'].includes(o.type)));
+  add(!!hl || picOpen, 'Headline on screen at once', hl ? 'first scene has a headline' : first._coldOf ? 'cold open: a flash of the climax carries it' : first._inkShots ? 'ink story opening: the picture and captions carry it' : picOpen ? 'world opening: the moving picture and a label carry it' : 'first scene has no headline', 'give scene 1 a headline that states the question (works on mute)');
   // 4. pacing: a new visual every 2.5–4 s, nothing held longer than 5 s (8 s on 16:9 long-form)
   const ordered = [...scenes].sort((a, b) => a.start - b.start);
   const isHold = x => x.hold === true || (x.overlays || []).some(o => o.type === 'countdown');        // play-along stills and "think" pauses are held on purpose
@@ -694,6 +755,19 @@ function engagementCheck() {
       const fix = `long stretch with no open question: give one of those lines a detail that makes viewers ask "wait, why?" (node scripts/hooks.mjs loops ${path.basename(proj)})`;
       loops = { ok, detail: detail + (labelled ? '' : ' (a rough guess from cue words)'), fix };
     }
+  }
+  // re-hooks (advice, 16:9): about every 90 s, a line that pulls the viewer on ("but that's not the strangest part"),
+  // a new open question, a chapter, or a scene marked "rehook". Long gaps are where long videos lose viewers.
+  let rehooks = null;
+  if (WIDE && TOTAL > 180) {
+    const RH = /\b(but that'?s not|that'?s not (even )?the (strangest|weirdest|worst|best|craziest)|it gets (worse|stranger|weirder)|here'?s where it gets|and that'?s when|but there'?s a (problem|catch)|the real (story|question|answer)|what happened next|nobody expected|wait)\b|کہانی یہیں ختم نہیں|اصل کہانی|یہ تو (صرف )?شروعات|اس سے بھی (عجیب|بڑا|خطرناک)|لیکن اصل سوال|مگر یہاں سے|कहानी यहीं खत्म नहीं|असली कहानी|ये तो (बस )?शुरुआत|इससे भी (अजीब|बड़ा|खतरनाक)|लेकिन असली सवाल/i;
+    const marks = main.filter(x => x.start > 20 && x.visual?.type !== 'endcard' && (x.rehook || x.chapter || RH.test(String(x.vo || '')) || /[?\u061F]\s*$/.test(String(x.vo || '').trim()))).map(x => x.start);
+    const pts = [0, ...marks, Math.max(0, TOTAL - 20)];
+    let gap = { secs: 0, from: 0 };
+    for (let i = 1; i < pts.length; i++) if (pts[i] - pts[i - 1] > gap.secs) gap = { secs: pts[i] - pts[i - 1], from: pts[i - 1] };
+    const mm = x => `${Math.floor(x / 60)}:${String(Math.floor(x % 60)).padStart(2, '0')}`;
+    rehooks = { ok: gap.secs <= 120, detail: `${marks.length} re-hook(s) · longest gap ${mm(gap.secs)} (from ${mm(gap.from)})`,
+      fix: `add a re-hook around ${mm(gap.from + Math.min(90, gap.secs / 2))}: a line that pulls the viewer on ("but that's not the strangest part", a new question), and "rehook": "…" on that scene for a stamp (references/story-engine.md)` };
   }
   // 9. world scenes: the subject fills the frame, and the scene shows where it is (WORLDCHK is measured in the page)
   const WC = (WORLDCHK || []).filter(c => main.some(x => x.id === c.id));
@@ -752,14 +826,15 @@ function engagementCheck() {
   // 11. 16:9: end card long enough for YouTube end screens (5–20 s)
   if (WIDE) { const endDur = (main[main.length - 1] || {}).dur || 0; add(endDur >= 8, 'End card covers the end screen', `last scene ${endDur.toFixed(1)} s`, 'give the end card "min": 18 so YouTube end-screen elements fit'); }
   const score = out.filter(x => x.ok).length;
-  // hook panel (hooks.mjs): advice only, not part of the score; English hooks only
-  const hookLine = String(first.vo || '').trim(), hp = HOOKS && HOOKS.isEnglish(hookLine) ? (() => { try { return HOOKS.scoreHook(hookLine, { long: WIDE }); } catch { return null; } })() : null;
-  return { score: `${score}/${out.length}`, checks: out, ...(loops ? { loops } : {}), ...(story ? { story } : {}), ...(hp ? { hook: { line: hookLine, verdict: hp.verdict, band: hp.band, formula: hp.formula, weakest: hp.weakest, fix: hp.fix } } : {}) };
+  // hook panel (hooks.mjs): advice only, not part of the score; English, Urdu and Hindi hooks
+  const hookLine = String(first.vo || '').trim(), hp = HOOKS && (HOOKS.langOf ? HOOKS.langOf(hookLine) : HOOKS.isEnglish(hookLine)) ? (() => { try { return HOOKS.scoreHook(hookLine, { long: WIDE }); } catch { return null; } })() : null;
+  return { score: `${score}/${out.length}`, checks: out, ...(loops ? { loops } : {}), ...(rehooks ? { rehooks } : {}), ...(story ? { story } : {}), ...(hp ? { hook: { line: hookLine, verdict: hp.verdict, band: hp.band, formula: hp.formula, weakest: hp.weakest, fix: hp.fix } } : {}) };
 }
 function printEngagement(e) {
   console.log(`\nEngagement check: ${e.score}  (rules and sources: references/engagement.md)`);
   for (const c of e.checks) console.log(`  ${c.ok ? '✔' : '✘'} ${c.rule}: ${c.detail}${c.ok ? '' : '\n      → ' + c.fix}`);
   if (e.story) console.log(`  · story shape: ${e.story.detail}\n      → ${e.story.fix}`);
+  if (e.rehooks) console.log(`  · re-hooks: ${e.rehooks.detail}${e.rehooks.ok ? '' : '\n      → ' + e.rehooks.fix}`);
   if (e.loops) console.log(`  · question chain: ${e.loops.detail}${e.loops.ok ? '' : '\n      → ' + e.loops.fix}`);
   if (e.hook) console.log(`  · hook panel: ${e.hook.verdict} ${e.hook.band} · ${e.hook.formula}${e.hook.band === 'STRONG' ? '' : ` · weakest ${e.hook.weakest}: ${e.hook.fix}`}  (node scripts/hooks.mjs score "…" tries rewrites)`);
 }
@@ -767,6 +842,7 @@ function printEngagement(e) {
 function chaptersText() {
   const ch = scenes.filter(s => s.chapter && !s._beatOf).map(s => ({ t: s.start, title: String(s.chapter) }));
   if (!ch.length) return null;
+  if (COLD && ch[0].t <= COLD.dur + 0.6) ch[0].t = 0;
   if (ch[0].t > 0.5) ch.unshift({ t: 0, title: reel.chapter_intro || 'Intro' });
   ch[0].t = 0;
   const fmt = t => { t = Math.floor(t); const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), sec = String(t % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`; };
@@ -1069,7 +1145,8 @@ if (flag('no-audio') || !voScenes.length) {
   const ms = x => Math.max(0, Math.round(x * 1000));
   for (const s of voScenes) {
     const k = add(path.resolve(proj, timings.scenes[s.id].file));
-    chains.push(`[${k}:a]aformat=sample_rates=48000:channel_layouts=stereo,adelay=${ms(s.vo_at)}:all=1[v${k}]`); voLabels.push(`[v${k}]`);
+    const tm = timings.scenes[s.id].trim, cut = tm ? `atrim=start=${tm[0].toFixed(3)}:end=${tm[1].toFixed(3)},asetpts=PTS-STARTPTS,afade=t=out:st=${Math.max(0, tm[1] - tm[0] - 0.08).toFixed(3)}:d=0.08,` : '';
+    chains.push(`[${k}:a]aformat=sample_rates=48000:channel_layouts=stereo,${cut}adelay=${ms(s.vo_at)}:all=1[v${k}]`); voLabels.push(`[v${k}]`);
   }
   if (audioCfg.sfx !== false) {
     let aiOk = audioCfg.ai_sfx === true, aiUsed = 0, aiFell = 0;

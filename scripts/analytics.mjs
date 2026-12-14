@@ -16,7 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadSettings } from './settings-lib.mjs';
-import { classify, isEnglish } from './hooks.mjs';
+import { classify, langOf } from './hooks.mjs';
 
 const readJson = p => { try { return JSON.parse(fs.readFileSync(p, 'utf8').replace(/^﻿/, '')); } catch { return null; } };
 const A = proj => path.join(proj, 'analytics.json');
@@ -109,7 +109,7 @@ function report(ws) {
   const mean = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null, fmt = x => x == null ? '–' : x.toFixed(1);
   const group = (keyFn, valFn) => { const g = {}; for (const v of vids) { const k = keyFn(v), val = valFn(v); if (k == null || val == null) continue; (g[k] ||= []).push(val); } return Object.entries(g).map(([k, a]) => ({ k, n: a.length, avg: mean(a) })).sort((a, b) => b.avg - a.avg); };
   // hook formula (hooks.mjs) for English hooks; a rough shape for other languages
-  const hookKind = v => { const l = String(v.tl.hook || ''); if (isEnglish(l)) { const f = classify(l); if (f.hits) return f.formula; }
+  const hookKind = v => { const l = String(v.tl.hook || ''); if (langOf(l)) { const f = classify(l); if (f.hits) return f.formula; }
     return /[?؟？]\s*$/.test(l) ? 'question' : /\d/.test(l) ? 'number/stat' : /\b(you|your|aap|tum)\b/i.test(l) ? 'talks to "you"' : 'statement'; };
   const lenBand = v => v.tl.total < 40 ? 'under 40 s' : v.tl.total <= 60 ? '40–60 s' : v.tl.total <= 90 ? '60–90 s' : 'over 90 s';
   const hook = vids.map(v => v.p?.hook3).filter(x => x != null), endR = vids.map(v => v.p?.end).filter(x => x != null);

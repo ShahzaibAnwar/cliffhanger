@@ -71,6 +71,9 @@ reports anything that still runs off the edge.
 | `headline_fx` | punch-word emphasis: `underline` · `marker` · `shake` (default from settings) |
 | `film_fx` | `false` turns off dust/scratch/flicker on a dark scene |
 | `sfx` | list of sound cues: `[{"at": "word:bang", "type": "boom"}, {"at": 1.2, "prompt": "glass shattering on tile", "dur": 1.5, "fallback": "impact", "vol": 0.6}]` |
+| `footage` | a few seconds of real video, full-frame, at a cue: `{"find": "humpback whale breaching", "at": "word:breach", "dur": 3, "from": 12, "pick": 1, "label": "Real footage"}` (Wikimedia Commons, free licences only; `node scripts/footage.mjs search "…"` lists the clips, `pick` chooses one, `from` is the second in that clip) or `{"file": "clips/mine.mp4", "credit": "…"}` for your own. CC BY clips show their author while they play; all go to credits.txt. Fetched once into `footage/` and reused offline |
+| `climax` | `true` on the scene the cold open flashes forward to (with `"cold_open": true`) |
+| `rehook` | a line that pulls the viewer on mid-video ("but that's not the strangest part"): `true` adds a hit, a string adds a stamp with those words (`rehook_at`) |
 | `ambience` | looped background sound for the scene (world scenes get their place's sound by default, see world-look.md; `false` turns it off): `"heartbeat"` / `"clock"` / `"buzz"` or `{"prompt": "night crickets, distant dog", "vol": 0.2, "fallback": "buzz"}` |
 
 Top-level extras: `"animation": {...}` overrides the animation settings for the whole reel;
@@ -272,6 +275,11 @@ for a marker-scribble wipe anywhere (`transition_color` sets its colour; default
 - `"cover": { "scene": "builds", "text": ["SOMEONE'S", "IN THE ROOM"], "size": 150, "theme": "dark", "keep_overlays": false, "overlays": [ … ] }`
   (`overlays` are added to the cover only, e.g. an arrow to the tiny diver; on world scenes actors hold where they end up and the text is a white/red poster line)
 - `"world": "deep"` or `{ "preset": "deep", "scale": 210 }`: the world look for every scene (references/world-look.md); `"actor_style"`: image style for actor `image_prompt`s (default `flat`)
+- `"cold_open": { "scene": "a3", "from": "word:thirty", "dur": 2.8, "label": "2017" }` (or `"cold_open": "a3"`, or `true` with
+  `"climax": true` on the scene): the video opens on 2–3 s of the climax, its picture, its own words and sounds, then a
+  white flash and the story from the start. `from` is seconds into that scene or a spoken word; the window runs on to the
+  end of the sentence (5 s at most); `"voice": false` keeps only the picture and sounds. A chapter that starts right
+  after it starts at 0:00.
 - `"hook_variants": [ { "id": "b", "vo": "...", "headline": [...], "visual": {...} } ]` → `variants.mjs`
 - `"audio": { "bed": "drone|tension|mystery|pulse|calm|none", "ai_music": false, "music_prompt": "..." }`
 

@@ -1717,7 +1717,7 @@
     const prev = scenes[i - 1];
     let tr = s.transition || D.transition || 'auto';
     if (tr === 'auto') tr = !prev ? 'cut' : prev.theme !== s.theme ? (D.finish === 'collage' ? 'scribble' : s.theme === 'dark' ? 'glitch' : 'whip') : 'cut';
-    s._tr = TD[tr] != null ? tr : 'cut'; s._td = prev ? TD[s._tr] : 0;
+    s._tr = TD[tr] != null ? tr : 'cut'; s._td = prev && !prev._coldOf ? TD[s._tr] : 0;
     if (s._tr === 'scribble' && prev) {      // marker scribble that covers the old scene, then wipes off
       const rows = 7, bh = H / rows; let d = `M ${-80} ${bh * 0.4}`;
       for (let k = 0; k < rows; k++) {
@@ -1779,6 +1779,15 @@
       }
     }
     if (s.bg_ai && s.bg_image && (s.ai_label != null ? s.ai_label : D.ai_label)) { const al = s.ai_label != null ? s.ai_label : D.ai_label; if (!s._aiMark) s._aiMark = h('div', 'ai-label', shaker, esc(al === true ? 'AI illustration' : al)); }
+    if (s.footage && s.footage.video) {     // real footage cut in full-frame at its cue, then back to the drawn scene
+      const f = s.footage, box = h('div', 'footage', sc), v = h('video', '', box); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = f.video;
+      if (f.label) h('div', 'f-label', box, esc(f.label));
+      if (f._credit) h('div', 'f-credit', box, esc(f._credit));
+      const t0 = T(f.at, 0.3), d = Math.min(+f.dur || 3, s.end - t0);
+      S._videos.push({ el: v, at: t0, rate: +f.rate || 1, from: 0, loop: false });
+      box.style.display = 'none'; S._ticks.push(t => { box.style.display = t >= t0 && t < t0 + d ? 'block' : 'none'; });
+      if (f.sound !== false) { sfx('whoosh', Math.max(s.start, t0 - 0.12), 0.22); }
+    }
     if (s.theme === 'photo' && s.bg_video) {   // a full-frame clip (an ink story scene): seeked to the exact frame like moving art
       const v = h('video', 'photo bgclip', bg); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = s.bg_video;
       S._videos.push({ el: v, at: s.start, rate: 1, from: 0, loop: false });
@@ -1870,6 +1879,18 @@
         s._subY = cands.find(y => clear(rects)(y) && clear(art)(y)) ?? base;
       }
       for (const s of scenes) s._el.style.display = 'none';
+    }
+    const CO = scenes[0] && scenes[0]._coldOf ? scenes[0] : null, CX = CO && scenes.find(x => x.id === CO._coldOf);
+    if (CO && CX) {
+      const a = CX.start + CO._coldFrom, b = a + CO.dur;
+      for (const e of events.slice()) {           // the climax's own sounds, on the cold open's clock (loops trimmed to the window)
+        const len = e.loop ? (e.dur || 0) : (e.dur || 0.6);
+        if (e.t >= b || e.t + len <= a || (!e.loop && e.t < a)) continue;
+        const t0 = Math.max(e.t, a); events.push({ ...e, t: CO.start + (t0 - a), dur: e.loop ? Math.min(e.t + len, b) - t0 : e.dur });
+      }
+      events.push({ type: 'whoosh', t: Math.max(0, CO.end - 0.3), vol: 0.45 });
+      CO._subY = CX._subY; CO._fx = h('div', 'coldfx', stage); CO._flash = h('div', 'cold-flash', CO._fx);
+      if (CO._coldLabel) h('div', 'cold-label', CO._fx, esc(CO._coldLabel));
     }
     events.sort((a, b) => a.t - b.t);
     return true;
@@ -2011,7 +2032,7 @@
     if (c !== subCur) {
       subCur = c;
       if (c) {
-        const sc = scenes.find(x => c.t0 + 0.06 >= x.start && c.t0 + 0.06 < x.end) || scenes[0]; subsEl.style.top = (sc._subY || SUBY) + 'px';
+        let sc = scenes.find(x => c.t0 + 0.06 >= x.start && c.t0 + 0.06 < x.end) || scenes[0]; if (sc._coldOf) sc = scenes.find(x => x.id === sc._coldOf) || sc; subsEl.style.top = (sc._subY || SUBY) + 'px';
         if (!sc._subVars) {              // the caption box sits outside the scene, so the look's colours are copied onto it
           const cs = getComputedStyle(sc._el); let acc = cs.getPropertyValue('--accent').trim();
           const aL = lumCss(acc), tL = lumCss(cs.getPropertyValue('--tape').trim()) ?? 0.88;
@@ -2172,7 +2193,8 @@
   window.__seek = function (t) {
     let idx = scenes.findIndex(x => t >= x.start && t < x.end);
     if (idx < 0) idx = t < 0 ? 0 : scenes.length - 1;
-    const s = scenes[idx], prev = scenes[idx - 1];
+    const CO = scenes[0]._coldOf ? scenes[0] : null, inCold = !!CO && idx === 0, CX = inCold && scenes.find(x => x.id === CO._coldOf);
+    const s = CX || scenes[idx], prev = CX ? null : scenes[idx - 1], tt = CX ? CX.start + CO._coldFrom + (t - CO.start) : t;
     const inTr = !!(prev && s._td > 0 && t < s.start + s._td);
     for (const x of scenes) {
       const vis = x === s || (inTr && x === prev);
@@ -2180,14 +2202,21 @@
       if (vis) { const st = x._el.style; st.transform = st.filter = st.opacity = st.clipPath = st.boxShadow = ''; st.zIndex = x === s ? 2 : 1; }
       if (x._el._scrib) { x._el._scrib.svg.style.clipPath = 'inset(0 0 0 101%)'; const sh = x._el.querySelector('.shaker'); if (sh) sh.style.visibility = ''; }
     }
-    frame(s, t);
+    frame(s, tt);
     if (inTr) { frame(prev, t); transition(s._tr, prev._el, s._el, (t - s.start) / s._td, t); }
+    if (CO && CO._fx) {                  // white flash in, a punchier grade, a flash back to the start of the story
+      const u = t - CO.start, after = t - CO.end;
+      const fl = inCold ? Math.max(u < 0.2 ? 1 - u / 0.2 : 0, CO.end - t < 0.15 ? 1 - (CO.end - t) / 0.15 : 0) : after >= 0 && after < 0.35 ? 1 - after / 0.35 : 0;
+      CO._flash.style.opacity = fl.toFixed(3); CO._fx.style.display = fl > 0.001 || inCold ? 'block' : 'none';
+      CO._fx.classList.toggle('on', inCold);
+      if (inCold) s._el.style.filter = 'saturate(1.2) contrast(1.08)';
+    }
     drawSubs(t);
     const vids = [];
     for (const x of inTr ? [s, prev] : [s]) for (const v of x._videos || []) {
       const d = v.el.duration;
       if (!d || isNaN(d)) continue;
-      let ct = Math.max(0, (t - v.at) * v.rate) + v.from;
+      let ct = Math.max(0, ((x === s ? tt : t) - v.at) * v.rate) + v.from;
       ct = v.loop ? ct % d : Math.min(ct, d - 0.04);
       if (Math.abs(v.el.currentTime - ct) > 0.001) vids.push(new Promise(res => {
         const done = () => { v.el.removeEventListener('seeked', done); res(); };

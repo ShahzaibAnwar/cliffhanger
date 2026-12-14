@@ -56,6 +56,11 @@ Research summary dated November 2026; packaging rules added December 2026.
     (world-look.md, Ground). [C]
 26. ✓ The opening follows the recipe of the long-form hits: put the viewer there, state a rule, break it, knock down
     the usual answer, ask the one question (story-engine.md, "The opening recipe"). [C]
+27. ◆ Long videos re-hook about every 90 s: a line that pulls the viewer on, a new question or a chapter. The report
+    prints the longest gap and where to add one when it runs past 2:00 (advice, not scored). A cold open (2–3 s of the
+    climax first) counts as the opening picture. [C]
+28. ◆ The hook panel scores English, Urdu and Hindi openings, each with its own words (Urdu numbers spelled out,
+    آپ / आप, polite commands). A heuristic: it catches flat, vague or self-answering lines, not which good hook wins. [C]
 
 **Long-form YouTube (16:9)**
 16. Deliver the title's promise in the first 30 s (YouTube shows the share still watching at 0:30). [P] (YT4)

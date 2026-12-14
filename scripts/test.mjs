@@ -939,6 +939,68 @@ t('place sounds under world scenes (one take across cuts), weather and depth lay
   }
   return `one wind take across two ice scenes, underwater on the seabed, none when off or on a map; map zoomed to Antarctica (${Math.round(ice * 100)}% ice); front ice layer; 4 loops at even levels`;
 });
+// footage search runs before the (synchronous) test: a recorded-shape Commons answer, no network
+const ftPage = (id, title, license, cats = '') => ({ pageid: id, index: id, title: 'File:' + title + '.webm', videoinfo: [{ duration: 40, width: 1920, height: 1080, mime: 'video/webm', url: 'https://upload.wikimedia.org/x.webm', descriptionurl: 'https://commons.wikimedia.org/wiki/File:' + id,
+  extmetadata: { ObjectName: { value: title }, Artist: { value: '<a href="#">Jo Diver</a>' }, License: { value: license }, Categories: { value: cats } },
+  derivatives: [{ src: 'https://upload.wikimedia.org/t/' + id + '.720p.vp9.webm', type: 'video/webm; codecs="vp9"', height: 720, width: 1280 }, { src: 'https://upload.wikimedia.org/t/' + id + '.2160p.vp9.webm', type: 'video/webm', height: 2160, width: 3840 }] }] });
+const ftFake = async () => ({ query: { pages: { 1: ftPage(1, 'Humpback whale breaching', 'cc-by-nc-4.0'), 2: ftPage(2, 'Humpback whale breaching off Maui', 'cc-by-4.0', 'License review needed (video)'),
+  3: ftPage(3, 'Traffic in Lahore', 'cc0'), 4: ftPage(4, 'Humpback whale breaching near Tonga', 'cc-by-4.0'), 5: ftPage(5, 'Whale breaching', 'cc-by-sa-4.0') } } });
+const HK456 = await import('./hooks.mjs'), FT456 = await import('./footage.mjs');
+const ftGot = await FT456.searchFootage('humpback whale breaching', { fetchJson: ftFake }).catch(e => e), ftSa = await FT456.searchFootage('humpback whale breaching', { fetchJson: ftFake, licence: 'sa' }).catch(e => e);
+t('Urdu and Hindi hooks are scored with their own words; footage keeps to free licences', () => {
+  const H = HK456;
+  const weak = H.scoreHook('السلام علیکم دوستو، آج ہم بات کریں گے دل کے بارے میں۔'), strong = H.scoreHook('آپ زہرہ پر اترتے ہیں۔ چار سو پینسٹھ ڈگری۔ سب سے پہلے کیا مارے گا؟');
+  const hi = H.scoreHook('आप रोज़ लगभग छह सौ बार निगलते हैं। हर बार सांस रुक जाती है। क्यों?'), fut = H.scoreHook('آج کی ویڈیو میں ہم ایک چیز دیکھیں گے۔');
+  if (weak.lang !== 'ur' || weak.band !== 'WEAK') throw new Error('flat Urdu greeting not WEAK: ' + JSON.stringify(weak));
+  if (strong.band !== 'STRONG' || hi.band !== 'STRONG' || hi.lang !== 'hi') throw new Error(`strong Urdu/Hindi hooks scored ${strong.verdict}/${hi.verdict}`);
+  if (fut.props.ADDRESS > 30) throw new Error('"دیکھیں گے" (we will see) counted as talking to the viewer');
+  if (H.classify('چار ہزار تحریریں۔ کوئی زندہ انسان انہیں نہیں پڑھ سکتا۔').id !== 'mystery') throw new Error('Urdu mystery not classified');
+  const q = H.questionChain([{ id: 'a', vo: 'یہ انٹارکٹکا ہے۔', dur: 3 }, { id: 'b', vo: 'لیکن یہاں کبھی جنگل تھا۔', dur: 3 }, { id: 'c', vo: 'آخر میں جواب۔', dur: 3 }]);
+  if (!q.judged || q.rows[1].open !== true) throw new Error('Urdu question chain not read');
+  const F = FT456, got = ftGot, sa = ftSa; if (got instanceof Error || sa instanceof Error) throw got instanceof Error ? got : sa;
+  const lic = ['cc0', 'pd-usgov-nasa', 'cc-by-3.0', 'cc-by-sa-4.0', 'cc-by-nc-4.0', 'cc-by-nd-4.0', 'gfdl'].map(l => (F.licenceOf({ License: { value: l } }) || { licence: null }).licence);
+  if (lic.join() !== 'cc0,public-domain,by,by-sa,,,') throw new Error('licences read as ' + lic.join());
+  if (got.map(c => c.id).join() !== 'wc-4' || got[0].creator !== 'Jo Diver' || !/720p/.test(got[0].src)) throw new Error('footage search kept ' + JSON.stringify(got.map(c => [c.id, c.creator, c.src])));
+  if (sa.map(c => c.id).join() !== 'wc-4,wc-5') throw new Error('"sa" licence kept ' + sa.map(c => c.id).join());
+  if (!/Jo Diver · CC BY 4\.0/.test(F.creditText({ creator: 'Jo Diver', licence: 'by', licence_version: '4.0', source: 'Wikimedia Commons' })) || F.creditText({ licence: 'cc0' }) !== null) throw new Error('on-screen credit wrong');
+  return `Urdu ${weak.verdict} → ${strong.verdict}, Hindi ${hi.verdict}; NC, ND, unreviewed and off-topic clips refused; 720p copy picked; BY-SA only on request`;
+});
+t('cold open plays the climax (picture, words, voice) first; footage cuts in on cue; a re-hook stamps', () => {
+  const proj = path.join(tmpProj, 'coldopen'); fs.mkdirSync(path.join(proj, 'build', 'vo'), { recursive: true }); fs.mkdirSync(path.join(proj, 'clips'), { recursive: true });
+  const ff = a => { const r = spawnSync('ffmpeg', ['-nostdin', '-v', 'error', '-y', ...a]); if (r.status !== 0) throw new Error('ffmpeg: ' + String(r.stderr)); };
+  ff(['-f', 'lavfi', '-i', 'testsrc=size=640x360:rate=25', '-t', '6', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', path.join(proj, 'clips', 'bars.mp4')]);
+  ff(['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=mono', '-t', '1.6', path.join(proj, 'build', 'vo', 'a.wav')]);
+  ff(['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=mono', '-t', '1.6', path.join(proj, 'build', 'vo', 'b.wav')]);
+  ff(['-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', '2.4', path.join(proj, 'build', 'vo', 'c.wav')]);
+  const W = (txt, t0, step) => txt.split(' ').map((w, i) => ({ w, s: +(t0 + i * step).toFixed(2), e: +(t0 + i * step + step * 0.8).toFixed(2) }));
+  fs.writeFileSync(path.join(proj, 'build', 'timings.json'), JSON.stringify({ scenes: {
+    a: { file: 'build/vo/a.wav', duration: 1.6, words: W('Here is the start.', 0.1, 0.35) }, b: { file: 'build/vo/b.wav', duration: 1.6, words: W('But wait, look.', 0.1, 0.4) },
+    c: { file: 'build/vo/c.wav', duration: 2.4, words: W('The core turned dark.', 0.2, 0.5) } } }));
+  fs.writeFileSync(path.join(proj, 'reel.json'), JSON.stringify({ title: 'cold', format: { width: 640, height: 360 }, cold_open: { scene: 'c', label: '2017' }, scenes: [
+    { id: 'a', vo: 'Here is the start.', camera: 'none', headline: ['START'], footage: { file: 'clips/bars.mp4', from: 2, at: 0.3, dur: 1.0, credit: 'Test bars' } },
+    { id: 'b', vo: 'But wait, look.', camera: 'none', headline: ['WAIT'], rehook: 'BUT…' },
+    { id: 'c', vo: 'The core turned dark.', camera: 'none', theme: 'dark', headline: ['DARK CORE'], climax: true }] }));
+  const r = spawnSync(process.execPath, [path.join(HERE, 'render.mjs'), proj, '--offline'], { encoding: 'utf8', cwd: ROOT, maxBuffer: 64 << 20 });
+  const o = (r.stdout || '') + (r.stderr || '');
+  if (r.status !== 0) throw new Error('render failed:\n' + o.slice(-1500));
+  const tl = JSON.parse(fs.readFileSync(path.join(proj, 'out', 'timeline.json'), 'utf8')), sc = tl.scenes || tl;
+  if (sc[0].id !== '_cold' || !/core turned dark/i.test(sc[0].vo || '')) throw new Error('cold open missing or without the climax words: ' + JSON.stringify(sc[0]));
+  const srt = fs.readFileSync(fs.readdirSync(path.join(proj, 'out')).filter(f => f.endsWith('.srt')).map(f => path.join(proj, 'out', f))[0], 'utf8');
+  if (!/^1\r?\n00:00:00,[0-9]{3} --> [^\n]+\r?\nThe core/m.test(srt)) throw new Error('captions do not open on the climax words:\n' + srt.slice(0, 200));
+  const vid = path.join(proj, 'out', 'cold.mp4');
+  const vol = (ss, d) => +((/mean_volume: (-?[\d.]+) dB/.exec(spawnSync('ffmpeg', ['-hide_banner', '-nostdin', '-ss', String(ss), '-t', String(d), '-i', vid, '-af', 'bandpass=f=440:width_type=h:w=40,bandpass=f=440:width_type=h:w=40,volumedetect', '-vn', '-f', 'null', '-'], { encoding: 'utf8' }).stderr) || [])[1] ?? -99);   // the climax voice is a 440 Hz tone
+  const coldDur = sc[1].start, aStart = coldDur, cStart = sc.find(x => x.id === 'c').start;
+  const vCold = vol(0.4, 0.8), vMid = vol(aStart + 0.8, 0.6), vC = vol(cStart + 0.4, 1.0);
+  if (!(vCold > -30 && vC > -30)) throw new Error(`climax voice missing (cold open ${vCold} dB, its own scene ${vC} dB)`);
+  if (!(vMid < -45)) throw new Error('the climax voice also plays outside its slice: ' + vMid + ' dB in scene a');
+  const px = ss => spawnSync('ffmpeg', ['-v', 'error', '-ss', String(ss), '-i', vid, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1 << 23 }).stdout;
+  const share = (b, f) => { let k = 0; for (let i = 0; i < b.length; i += 3) if (f(b[i], b[i + 1], b[i + 2])) k++; return k / (b.length / 3); };
+  const bars = share(px(aStart + 0.8), (R, G, B) => R > 190 && G > 190 && B < 70), before = share(px(aStart + 0.1), (R, G, B) => R > 190 && G > 190 && B < 70);
+  if (!(bars > 0.05 && before < 0.02)) throw new Error(`footage not cut in on cue (yellow bar share ${before.toFixed(3)} before, ${bars.toFixed(3)} during)`);
+  const ev = JSON.parse(fs.readFileSync(path.join(proj, 'build', 'sfx.json'), 'utf8')), bStart = sc.find(x => x.id === 'b').start;
+  if (!ev.some(e => e.t >= bStart && e.t <= bStart + 0.8 && !/whoosh/.test(e.type))) throw new Error('no re-hook hit in scene b: ' + JSON.stringify(ev.filter(e => e.t >= bStart - 0.5 && e.t < bStart + 1)));
+  return `cold open ${coldDur.toFixed(2)} s with the climax words and voice; bars from ${(aStart + 0.3).toFixed(1)} s; re-hook stamp sounded`;
+});
 t('sound takes: off-topic titles left out, --drop removes a take, closest take instead of silence', () => {
   const cases = [['underwater bubbles', 'Retro, Laser Shot 01.wav', false], ['underwater bubbles', 'Bubbling', true], ['whale song', 'Nemean Roar.wav', false],
     ['whale song', 'LowWhalesong.wav', true], ['underwater ambience', 'motorboat passes underwater sound', false], ['waves on pebble beach', 'footsteps on beach.wav', false],
