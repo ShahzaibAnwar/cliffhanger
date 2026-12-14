@@ -14,7 +14,7 @@ import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { loadSettings, saveSettings, parseVoiceId, keyStatus, writeKey, verifyVoice, addLibraryVoice, SETTINGS_PATH, envStatus, writeEnv } from './settings-lib.mjs';
-const envAll = () => Object.fromEntries(['CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_API_TOKEN', 'GEMINI_API_KEY'].map(n => [n, envStatus(n)]));
+const envAll = () => Object.fromEntries(['CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_API_TOKEN', 'GEMINI_API_KEY', 'YOUTUBE_API_KEY'].map(n => [n, envStatus(n)]));
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const argv = process.argv.slice(2);
@@ -74,7 +74,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && url.pathname === '/api/settings') return send(res, 200, { settings: loadSettings(), key: keyStatus(), env: envAll(), path: SETTINGS_PATH });
     if (req.method === 'POST' && url.pathname === '/api/env') {
       const b = await readBody(req); const v = String(b.value || '').trim();
-      if (!['CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_API_TOKEN', 'GEMINI_API_KEY'].includes(b.name)) return send(res, 400, { error: 'unknown key' });
+      if (!['CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_API_TOKEN', 'GEMINI_API_KEY', 'YOUTUBE_API_KEY'].includes(b.name)) return send(res, 400, { error: 'unknown key' });
       if (v && !/^[A-Za-z0-9_\-.]{16,200}$/.test(v)) return send(res, 400, { error: "That doesn't look like a valid key or ID." });
       writeEnv(b.name, v); return send(res, 200, { env: envAll() });
     }

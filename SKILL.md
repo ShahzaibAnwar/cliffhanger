@@ -96,6 +96,10 @@ first: videos ranked by how far they beat their own channel's median, with the h
 Read `references/story-engine.md` → "Idea engine". Produce an **idea slate** of 8–10 ideas in a table:
 title · hook line (first 2 s, spoken) · the twist · the Part-2 cliffhanger · score /25
 (relatability, stakes/shock, visual-ability, series potential, fact-checkability).
+**Ask the audience:** `node "$SKILL_DIR/scripts/comments.mjs" <video links…>` (YouTube key in settings) or
+`--file comments.txt` (pasted comments) groups the questions viewers asked under their videos, ranks them by how many
+asked and liked, and lists "make a video about…" and Part 2 requests. A question many people asked is a proven idea:
+put the top ones on the slate.
 Save it as `<project>/ideas.md`. Recommend the top pick and ask the user to choose
 (skip the question if they already gave a topic).
 
@@ -224,6 +228,11 @@ shortens pauses to `keep` seconds and speeds speech up by `tempo` without changi
 timings so animation stays synced. 1.10–1.16 with 0.22–0.28 is the usual range; re-running with new numbers
 starts again from the original clips (kept in `build/vo_raw/`). ElevenLabs voiceovers get `[1.14, 0.24]` automatically
 when neither reel.json nor settings sets `voice.tighten`; set your own numbers there, or `false` to skip it.
+
+**Emphasis (automatic):** after pacing, `emphasis.py` gives the key numbers of the hook and of every reveal a short
+breath before them and says them a little slower (0.87×), on the finished clips, for any voice. A scene's `"stress"`
+picks the words itself; `voice.emphasis: false` turns it off. Reveal scenes also wait half a second before their line
+(`reveal_pause`), so the music drop, the hit and the voice land together.
 
 Settings, voice picks per language and delivery tips: `references/voiceover.md`.
 Use `vo_tts` on a scene to change pronunciation without changing the on-screen text logic.

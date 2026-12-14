@@ -36,6 +36,8 @@ settings, `voiceover.py` retries automatically with a simpler request.
 | `voice.only_my_voices` | refuse ElevenLabs voices that aren't in `voice.elevenlabs.voices` |
 | `voice.require_diacritics` | languages whose voice lines must carry aerab, e.g. `["ur"]`: voiceover.py stops before voicing a line without zer/zabar/pesh (otherwise it only warns; `--force-bare` voices them anyway) |
 | `voice.tighten` | `[tempo, keep]`, e.g. `[1.14, 0.24]`: run `tighten.py` after every voiceover (faster delivery, shorter pauses, pitch kept). Empty = `[1.14, 0.24]` on ElevenLabs, off on Edge; `false` = off. reel.json's `voice.tighten` wins |
+| `voice.emphasis` | `true` (default): a short breath before the key numbers of the hook and the reveals, said at 0.87× (emphasis.py, after tighten). `false` off; `[pause, slow]` e.g. `[0.25, 0.85]` |
+| `channel.guide` | the small stand-in character in world videos (world-look.md → The channel guide): `"auto"` (diver / astronaut), `false`, or `{ "ocean": "…svg", "space": "…", "m", "x", "y", "every": "all" }` |
 | `voice.elevenlabs.voices` | `[{voice_id, name, language, notes}]` |
 | `voice.elevenlabs.default_voice_id` | used when not asking / only one voice |
 | `voice.elevenlabs.model_id, stability, similarity_boost, style, speed` | delivery defaults |

@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 170">
+  <!-- side-view scuba diver, swimming to the right: the channel guide for ocean worlds -->
+  <defs>
+    <linearGradient id="suit" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3A424A"/><stop offset="1" stop-color="#16191C"/></linearGradient>
+    <linearGradient id="tank" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#B9C1C8"/></linearGradient>
+  </defs>
+  <g>
+    <!-- fins -->
+    <path d="M96 78 L18 52 Q6 50 8 62 L14 74 L92 96 Z" fill="#F2C230"/>
+    <path d="M96 100 L22 112 Q10 116 14 126 L22 136 L98 116 Z" fill="#E0AE1E"/>
+    <!-- legs -->
+    <path d="M92 74 Q140 66 200 72 L204 98 Q150 102 96 98 Z" fill="#23282D"/>
+    <path d="M96 96 Q150 104 206 96 L206 118 Q150 124 98 118 Z" fill="#1B1F23"/>
+    <!-- torso -->
+    <path d="M196 64 Q270 50 352 62 Q380 68 384 92 Q380 116 350 120 Q270 128 198 118 Z" fill="url(#suit)"/>
+    <path d="M214 108 Q280 114 350 108" stroke="#3E95B8" stroke-width="5" fill="none" stroke-linecap="round"/>
+    <!-- air tank -->
+    <rect x="226" y="34" width="132" height="34" rx="17" fill="url(#tank)"/>
+    <rect x="226" y="34" width="132" height="12" rx="6" fill="#FFFFFF" opacity=".6"/>
+    <rect x="352" y="42" width="14" height="18" rx="3" fill="#9AA3AB"/>
+    <!-- arm reaching forward -->
+    <path d="M330 84 Q390 90 446 100 L444 114 Q388 108 328 104 Z" fill="#23282D"/>
+    <ellipse cx="452" cy="108" rx="12" ry="9" fill="#23282D"/>
+    <!-- head, hood, mask -->
+    <circle cx="404" cy="78" r="26" fill="#23282D"/>
+    <rect x="406" y="64" width="30" height="20" rx="6" fill="#6FD3FF" stroke="#15191C" stroke-width="4"/>
+    <rect x="412" y="68" width="10" height="6" rx="2" fill="#E6F8FF" opacity=".8"/>
+    <!-- regulator and hose -->
+    <circle cx="430" cy="96" r="7" fill="#9AA3AB"/>
+    <path d="M362 52 Q420 40 430 92" stroke="#15191C" stroke-width="5" fill="none"/>
+    <!-- bubbles -->
+    <circle cx="446" cy="66" r="5" fill="none" stroke="#DFF6FF" stroke-width="2.5" opacity=".8"/>
+    <circle cx="458" cy="48" r="7" fill="none" stroke="#DFF6FF" stroke-width="2.5" opacity=".6"/>
+    <circle cx="452" cy="26" r="4" fill="none" stroke="#DFF6FF" stroke-width="2.5" opacity=".5"/>
+  </g>
+</svg>

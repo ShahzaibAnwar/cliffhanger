@@ -17,6 +17,8 @@ import { alignWords } from './align.mjs';
 import { lintSvg, overflowProbe, overflowMessage } from './artlint.mjs';
 // the hook panel is advice only: if hooks.mjs fails to load (e.g. mid-edit), skip the panel, never the render
 import { gpuClaim, gpuOthers } from './gpu-share.mjs';
+import { lineupItems, sizeFromText } from './lineup.mjs';
+const SIZE_TIPS = [];                      // scenes that say a size but show no line-up (printed once, with the stills/render notes)
 const HOOKS = await import('./hooks.mjs').catch(e => { console.warn(`  (hook panel skipped: hooks.mjs did not load: ${String(e.message || e).split('\n')[0]})`); return null; });
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -159,6 +161,8 @@ const scenes = reel.scenes.map((s0, i) => {
   const s = JSON.parse(JSON.stringify(s0));
   s.id = s.id || 's' + (i + 1);
   s.theme = s.theme || (Array.isArray(s.ink) && s.ink.length ? 'photo' : (s.world || reel.world) && s.world !== false && s.world !== 'none' ? 'dark' : 'paper');
+  // a reveal waits a beat before its line: the music drops into that silence, then the hit and the voice land together
+  if (s.reveal && s.lead == null && +(reel.reveal_pause ?? 0.5) > 0) s.lead = +(reel.reveal_pause ?? 0.5);
   const vo = timings.scenes[s.id];
   const words = String(s.vo || '').trim().split(/\s+/).filter(Boolean).length;
   const voDur = vo ? vo.duration : (s.vo ? words / WPS : 0);
@@ -172,8 +176,14 @@ const scenes = reel.scenes.map((s0, i) => {
     if (typeof s.rehook === 'string') s.overlays = [...(s.overlays || []), { type: 'stamp', text: s.rehook, at: s.rehook_at != null ? s.rehook_at : 0.15 }];
     else s.sfx = [...(s.sfx || []), { type: 'impact', at: 0.05, vol: 0.4 }];
   }
+  { const z = sizeFromText(s.vo); if (z && !(s.overlays || []).some(o => o && o.type === 'lineup') && s.lineup_tip !== false) SIZE_TIPS.push(`${s.id} ("${z.said}")`); }
+  for (const o of s.overlays || []) if (o && o.type === 'lineup') {    // size from the narration, comparisons picked to bracket it
+    o._items = lineupItems(o, s.vo);
+    if (!o._items.length) console.warn(`! ${s.id}: lineup needs "subject" or "items"`);
+    else if (o._items.some(x => x.subject && !(+x.size))) console.warn(`! ${s.id}: lineup subject has no size (none found in the narration either): add "size" in metres`);
+  }
   if (s.reveal && s.reveal_sfx !== false)        // the answer lands: a deep hit under it (the music drops just before, see the mix)
-    s.sfx = [...(s.sfx || []), { type: s.reveal_sfx || 'braam', at: s.reveal_at ?? 0.02, vol: 0.5 }];
+    s.sfx = [...(s.sfx || []), { type: s.reveal_sfx || 'braam', at: s.reveal_at ?? +(s.lead || 0) + 0.02, vol: 0.5 }];
   if (s.chrome !== false && s.theme !== 'photo' && s.visual?.type !== 'endcard') s.fig = ++fig;
   return s;
 });
@@ -550,6 +560,32 @@ for (const s of scenes) for (const a of [].concat(s.actors || [])) if (a && a.sv
   }
   LIB_.pruneCredits(proj, 'video', keep);
 }
+// ---------- the channel guide: one small character, the viewer's stand-in, in every world video ----------
+// When a world scene speaks to the viewer ("you", آپ, आप) and has no stand-in of its own, the guide joins it: the same
+// diver (ocean worlds) or astronaut (space) in every video, so the channel is known at a glance. settings channel.guide
+// or reel "guide": false (off), true/"auto" (default drawings), or { "svg_file"|"image", "m", "x", "y", "ocean", "space", "land", "every": "you"|"all" }.
+{
+  const G0 = reel.guide ?? SETTINGS.channel?.guide ?? 'auto';
+  const G = G0 === true || G0 === 'auto' ? {} : G0 && typeof G0 === 'object' ? G0 : null;
+  const KIND = { deep: 'ocean', shallow: 'ocean', abyss: 'ocean', space: 'space', night: 'land', dusk: 'land', desert: 'land' };
+  const DEF = { ocean: { svg_file: '@lib/guide-diver.svg', m: 1.8, move: 'swim' }, space: { svg_file: '@lib/guide-astronaut.svg', m: 1.8, move: 'hover' } };
+  const you = HOOKS ? (t => HOOKS.talksToYou(t)) : (t => /\byou(r|'re)?\b/i.test(t));
+  let added = 0;
+  if (G) for (const s of scenes) {
+    const w = s.world ?? reel.world; if (!w || w === 'none' || s.world === false || s.guide === false || Array.isArray(s.ink) || s._beatOf) continue;
+    const kind = KIND[typeof w === 'string' ? w : w.preset] || 'land';
+    const look = G[kind] !== undefined ? G[kind] : (G.svg_file || G.image ? G : DEF[kind]);
+    if (!look) continue;
+    const draw = typeof look === 'string' ? (/\.(png|jpe?g|webp)$/i.test(look) ? { image: look } : { svg_file: look }) : look;
+    if ((s.actors || []).some(a => a && (a.guide || /^(you|guide|diver|astronaut|viewer)$/i.test(String(a.id || ''))))) continue;
+    if ((G.every || 'you') !== 'all' && !(you(s.vo || '') || s.guide === true)) continue;
+    s.actors = [...(s.actors || []), { id: 'guide', guide: true, ...(draw.image ? { image: draw.image } : { svg_file: draw.svg_file }),
+      m: +(G.m || draw.m || 1.8), x: G.x || '64%', y: G.y || '34%', move: draw.move || (kind === 'space' ? 'hover' : 'swim'), z: 2, rim: G.rim ?? true }];
+    added++;
+  }
+  if (added) console.log(`guide: the channel's stand-in joins ${added} scene(s) that speak to the viewer (settings channel.guide or reel "guide": false turns it off)`);
+}
+
 resolveAssets(scenes);
 if (reel.mascot) resolveAssets(reel.mascot);
 
@@ -1020,6 +1056,7 @@ if (flag('stills') || opt('at')) {
   }
   if (!frame0 && (reel.first_frame ?? SETTINGS.video?.first_frame) !== 'cover')
     console.warn('! frame 0 is the empty page (headline and art are still entering): WhatsApp, X and LinkedIn previews show it. "first_frame": "cover" in reel.json (or settings video.first_frame) puts the cover there');
+  if (SIZE_TIPS.length) console.log(`tip: sizes said in ${SIZE_TIPS.slice(0, 4).join(', ')}${SIZE_TIPS.length > 4 ? ` and ${SIZE_TIPS.length - 4} more` : ''}: a size line-up shows them next to things viewers know ({"type": "lineup", "subject": {"text": "…", "shape": "shark"}} takes the size from the narration)`);
   const maxScene = reel.max_scene_seconds || (WIDE ? Math.max(8, SETTINGS.content?.max_scene_seconds || 0) : SETTINGS.content?.max_scene_seconds || 5);
   const long = scenes.filter(x => !x._beatOf && x.visual?.type !== 'endcard' && x.hold !== true && !(x.overlays || []).some(o => o.type === 'countdown') && longestStretch(x) > maxScene && !scenes.some(y => y._beatOf === x.id));
   if (safe.length) { console.warn(`! ${safe.length} layout warning(s): platform UI zones (covered by buttons/captions on Instagram/TikTok), cut-off, overlapping or low-contrast elements:`); for (const w of safe) console.warn(`   - ${w.scene}: "${w.what}" → ${w.zone}`); }
@@ -1268,7 +1305,7 @@ if (flag('no-audio') || !voScenes.length) {
   const DROPS = (() => {
     if (!bedLabel || audioCfg.story === false) return [];
     const at = x => { const r = x.reveal_at; if (typeof r === 'number') return x.start + r;
-      const m = /^word:(.+)$/.exec(String(r || '')); if (m) { const nw = v => String(v).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ''); const w = (x.words || []).find(q => nw(q.w) === nw(m[1])); if (w) return w.s; } return x.start; };
+      const m = /^word:(.+)$/.exec(String(r || '')); if (m) { const nw = v => String(v).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ''); const w = (x.words || []).find(q => nw(q.w) === nw(m[1])); if (w) return w.s; } return x.start + (x.reveal ? +(x.lead || 0) : 0); };
     const ts = [];
     for (const x of scenes) if (!x._coldOf && !x._beatOf && (x.reveal || x.climax || x.rehook)) ts.push(at(x));
     for (const d of [].concat(audioCfg.drops || [])) { const x = scenes.find(q => q.id === d); ts.push(x ? at(x) : +d); }

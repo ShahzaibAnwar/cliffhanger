@@ -31,7 +31,7 @@ export function parseVoiceId(input) {
 }
 
 // Secrets live in <skill>/.env (git-ignored) or real environment variables (which win).
-export const SECRET_NAMES = ['ELEVENLABS_API_KEY', 'CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_API_TOKEN', 'GEMINI_API_KEY'];
+export const SECRET_NAMES = ['ELEVENLABS_API_KEY', 'CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_API_TOKEN', 'GEMINI_API_KEY', 'YOUTUBE_API_KEY'];
 export function readEnv(name) {
   if (process.env[name]) return process.env[name];
   if (!fs.existsSync(ENV_PATH)) return null;

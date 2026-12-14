@@ -259,6 +259,18 @@ async function cloudflareFlux2(prompt, cfg, refPath, aspect) {
   if (!img) throw new Error('Cloudflare: ' + JSON.stringify(j.errors || j).slice(0, 300));
   return { buf: Buffer.from(img, 'base64'), ext: '.png' };
 }
+// a dropped connection is not a refusal: a picture that has to follow a character reference tries Cloudflare twice more
+// (only Cloudflare and Gemini follow a reference; falling through to SDXL gives a different face)
+async function cfSteady(fn, hasRef) {
+  for (let k = 0; ; k++) {
+    try { return await fn(); }
+    catch (e) {
+      if (!hasRef || k >= 2 || !/fetch failed|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|socket|timed? ?out|aborted/i.test(String(e.message || e) + String(e.cause?.code || ''))) throw e;
+      console.warn(`  ! Cloudflare connection dropped (${e.cause?.code || e.message}); trying again in ${5 * (k + 1)} s so the face stays the same`);
+      await new Promise(r => setTimeout(r, 5000 * (k + 1)));
+    }
+  }
+}
 async function cloudflare(prompt, cfg, seed, refPath, aspect) {
   const acct = readEnv('CLOUDFLARE_ACCOUNT_ID'), tok = readEnv('CLOUDFLARE_API_TOKEN');
   if (!acct || !tok) throw new Error('Cloudflare account ID / API token not set');
@@ -653,7 +665,7 @@ export async function generate(spec, theme, cfg, proj, { provider } = {}) {
       let file, q, attempt = 0;
       for (; attempt < tries; attempt++) {      // automatic re-roll when the quality check fails
         if (p === 'sdxl' && k.ref && attempt === 0) console.warn(`  ! sdxl can't follow the character reference: ${spec.image_prompt.slice(0, 50)} may not match the first image`);
-        const res = p === 'cloudflare' ? await cloudflare(prompt, cfg, seed + attempt * 7919, k.ref, st.prefer ? st.aspect : undefined)
+        const res = p === 'cloudflare' ? await cfSteady(() => cloudflare(prompt, cfg, seed + attempt * 7919, k.ref, st.prefer ? st.aspect : undefined), !!k.ref)
           : p === 'sdxl' ? await sdxl(sdxlPrompt(spec, k.style), cfg, seed + attempt * 7919, st.aspect, SDXL_NEGATIVE + (st.neg ? ', ' + st.neg : ''))
           : await gemini(prompt, cfg, st.aspect, k.ref);
         fs.mkdirSync(path.dirname(k.base), { recursive: true });

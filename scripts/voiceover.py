@@ -347,6 +347,12 @@ def main():
         from tighten import tighten
         t = tight if isinstance(tight, (list, tuple)) else [tight]
         tighten(proj, float(t[0]), float(t[1]) if len(t) > 1 else 0.24, quiet=True)
+    # emphasis: a breath before the key numbers of the hook and the reveals, said a little slower (emphasis.py)
+    emph = vcfg.get("emphasis", svoice.get("emphasis", True))
+    if emph is not False and "--no-emphasis" not in a:
+        from emphasis import emphasize
+        e = emph if isinstance(emph, (list, tuple)) else []
+        emphasize(proj, float(e[0]) if len(e) > 0 else 0.2, float(e[1]) if len(e) > 1 else 0.87, quiet=False)
 
 
 if __name__ == "__main__":

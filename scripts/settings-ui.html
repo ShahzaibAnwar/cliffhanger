@@ -188,6 +188,12 @@ code{font:500 12px 'JetBrains Mono',monospace;background:#EAE4D8;padding:1px 5px
       <div class="msg" id="envMsg"></div>
     </div>
     <div class="card">
+      <h2>YouTube comments <span class="chip" style="vertical-align:middle">free</span></h2>
+      <p class="hint">Lets <code>comments.mjs</code> read the public comments on your videos and turn viewers' questions into next-video ideas. In <code>console.cloud.google.com</code>: create a project, enable <b>YouTube Data API v3</b>, then Credentials → Create credentials → <b>API key</b> (restrict it to that API). Free quota: about 10,000 requests a day. Without a key, paste comments into a text file instead.</p>
+      <div class="keyst" id="st-YOUTUBE_API_KEY"></div>
+      <div class="add" style="grid-template-columns:1fr auto"><input type="password" data-env="YOUTUBE_API_KEY" placeholder="YouTube Data API key" autocomplete="off"><button class="btn dark" data-envsave="YOUTUBE_API_KEY">Save</button></div>
+    </div>
+    <div class="card">
       <h2>Try it</h2>
       <div class="add" style="grid-template-columns:2fr 1fr 1fr auto">
         <input type="text" id="tiPrompt" value="a human heart, anatomical">
@@ -412,7 +418,7 @@ window.onbeforeunload = e => { if (dirty) { e.preventDefault(); e.returnValue = 
 function showEnv(env) {
   for (const [n, s] of Object.entries(env || {})) {
     const el = $('#st-' + n); if (!el) continue;
-    const label = { CLOUDFLARE_ACCOUNT_ID: 'Account ID', CLOUDFLARE_API_TOKEN: 'API token', GEMINI_API_KEY: 'Gemini key' }[n];
+    const label = { CLOUDFLARE_ACCOUNT_ID: 'Account ID', CLOUDFLARE_API_TOKEN: 'API token', GEMINI_API_KEY: 'Gemini key', YOUTUBE_API_KEY: 'YouTube key' }[n];
     el.innerHTML = s.has_key ? `<span style="color:var(--ok)">● ${label} set</span> (${esc(s.source)})` : `<span style="color:var(--muted)">● ${label} not set</span>`;
   }
 }

@@ -76,7 +76,12 @@ Camera values: `z` dolly, `x` truck, `y` crane, `yaw` / `pitch` orbit (degrees),
   <doing what>, <where>, <light>`. Mix sizes like a film: wide, medium, close-up, extreme close-up (eyes, hands).
 - Keep people the same by describing them the same way every time (age, hair, the same 3 or 4 clothes), and fix
   `image_seed` once a picture is right. With a provider that follows a reference (Cloudflare FLUX.2, Gemini),
-  `characters` + `image_ref` keep a face (see reel-json.md).
+  `characters` + `image_ref` keep a face (see reel-json.md). What works: describe each person once in `characters`
+  (a real person: their real look, `"Annie Oakley: small, slim, fair skin, long wavy light-brown hair worn loose"`), put
+  `"character"` on every shot of them and describe only the pose and place in the prompt. The first shot (local SDXL)
+  becomes the reference; Cloudflare FLUX.2 draws every later shot from it, so the face, hair and clothes carry over.
+  Get the first shot right (period clothes, one rifle, no modern details) before the rest: they copy it. A dropped
+  connection is retried twice before falling back to SDXL, which cannot follow the reference (it warns when it does).
 - One clear subject with room around it (the camera crops in), light from one side, no text in the picture.
 - Local SDXL is tried first for ink pictures: it draws true 9:16 (16:9) frames and the closer ink look. FLUX schnell
   returns squares, which a tall video crops by almost half.

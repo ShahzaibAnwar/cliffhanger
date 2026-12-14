@@ -484,6 +484,20 @@ html,body{width:1080px;height:1920px;overflow:hidden;background:#000}
 .ov.facts{display:flex;flex-direction:column;gap:12px;width:max-content;max-width:820px}
 .ov.facts .fact{padding:14px 22px;background:rgba(10,18,24,.8);border-left:6px solid rgba(255,255,255,.5);color:#F4F6F5;font:800 30px/1.15 var(--mono);letter-spacing:.04em;text-transform:uppercase}
 .ov.facts .fact.red{background:rgba(170,30,22,.9);border-left-color:#fff}
+.ov-echo{position:absolute;left:0;top:0;pointer-events:none;overflow:visible;filter:drop-shadow(0 0 6px rgba(150,230,255,.6))}
+.echo-glow{position:absolute;transform:translate(-50%,-50%);border-radius:50%;pointer-events:none;background:radial-gradient(circle,rgba(170,240,255,.55) 0%,rgba(170,240,255,.18) 45%,rgba(170,240,255,0) 70%);mix-blend-mode:screen}
+.ov.lineup{display:flex;flex-direction:column;align-items:center;gap:18px;color:#F4F6F5}
+.theme-paper .ov.lineup{color:var(--ink)}
+.ov.lineup .lu-t{font:900 70px/1 var(--head);letter-spacing:.02em;text-transform:uppercase;text-shadow:0 4px 18px rgba(0,0,0,.35);border-bottom:6px solid #E0412F;padding-bottom:8px}
+.ov.lineup .lu-stage{position:relative;width:100%}
+.ov.lineup .lu-svg{display:block;overflow:visible}
+.ov.lineup .lu-item path{fill:currentColor;opacity:.92;filter:drop-shadow(0 4px 10px rgba(0,0,0,.35))}
+.ov.lineup .lu-item.is-subject path{fill:#E0412F;opacity:1}
+.ov.lineup .lu-ground{stroke:currentColor;stroke-width:4;opacity:.6}
+.ov.lineup .lu-l{position:absolute;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;white-space:nowrap;font:800 26px/1.1 var(--mono);letter-spacing:.03em;text-transform:uppercase;text-shadow:0 2px 8px rgba(0,0,0,.4)}
+.ov.lineup .lu-l span{font-weight:600;opacity:.8}
+.ov.lineup .lu-l.is-subject{color:#E0412F;font-size:32px}
+.ov.lineup .lu-ptr{position:absolute;transform:translateX(-50%);font:900 30px/1 var(--head);color:#FFD23F;text-shadow:0 2px 6px rgba(0,0,0,.6)}
 .ov.suspects{display:flex;flex-direction:column;align-items:center;gap:26px;width:max-content}
 .ov.suspects .sus-t{color:#fff;font:900 76px/1 var(--head);letter-spacing:.02em;text-transform:uppercase;text-shadow:0 4px 18px rgba(0,0,0,.55);border-bottom:6px solid #E0412F;padding-bottom:8px}
 .ov.suspects .sus-row{display:flex;gap:24px;align-items:stretch}

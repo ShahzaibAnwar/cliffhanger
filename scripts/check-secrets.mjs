@@ -26,7 +26,7 @@ for (const f of ['.env']) {
     if (m && m[2].length >= 8) secrets[m[1]] = m[2];
   }
 }
-for (const [k, v] of Object.entries(process.env)) if (/KEY|TOKEN|SECRET|PASSWORD/i.test(k) && v && v.length >= 16 && /ELEVEN|CLOUDFLARE|GEMINI|GOOGLE|OPENAI|FAL|REPLICATE/i.test(k)) secrets['env:' + k] = v;
+for (const [k, v] of Object.entries(process.env)) if (/KEY|TOKEN|SECRET|PASSWORD/i.test(k) && v && v.length >= 16 && /ELEVEN|CLOUDFLARE|GEMINI|GOOGLE|YOUTUBE|OPENAI|FAL|REPLICATE/i.test(k)) secrets['env:' + k] = v;
 const PATTERNS = {
   'Google API key': /AIza[0-9A-Za-z_\-]{35}/, 'ElevenLabs key': /\bsk_[0-9a-f]{40,}\b/, 'OpenAI key': /\bsk-(proj-)?[A-Za-z0-9]{32,}/,
   'Bearer token': /Bearer\s+[A-Za-z0-9_\-.]{30,}/, 'private key block': /-----BEGIN [A-Z ]*PRIVATE KEY-----/,

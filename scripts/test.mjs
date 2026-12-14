@@ -31,7 +31,7 @@ t('scripts parse', () => {
   for (const f of files) sh(process.execPath, ['--check', path.join(HERE, f)]);
   sh(process.execPath, ['--check', path.join(HERE, 'engine', 'engine.js')]);
   const py = pythonCmd();
-  if (py) for (const f of ['voiceover.py', 'sdxl.py']) sh(py, ['-c', `import ast,sys; ast.parse(open(sys.argv[1], encoding='utf-8').read())`, path.join(HERE, f)]);
+  if (py) for (const f of ['voiceover.py', 'sdxl.py', 'emphasis.py']) sh(py, ['-c', `import ast,sys; ast.parse(open(sys.argv[1], encoding='utf-8').read())`, path.join(HERE, f)]);
   return `${files.length} node scripts + engine${py ? ' + voiceover.py, sdxl.py' : ''}`;
 });
 
@@ -1064,16 +1064,16 @@ t('music swells, drops to near-silence just before a reveal, and comes back', ()
   for (const [id, d] of [['a', 8], ['b', 8], ['c', 6]]) { const r = spawnSync('ffmpeg', ['-nostdin', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=mono', '-t', String(d), path.join(proj, 'build', 'vo', id + '.wav')]); if (r.status !== 0) throw new Error(String(r.stderr)); }
   const W = w => [{ w, s: 0.1, e: 0.5 }];
   fs.writeFileSync(path.join(proj, 'build', 'timings.json'), JSON.stringify({ scenes: { a: { file: 'build/vo/a.wav', duration: 8, words: W('one') }, b: { file: 'build/vo/b.wav', duration: 8, words: W('two') }, c: { file: 'build/vo/c.wav', duration: 6, words: W('three') } } }));
-  fs.writeFileSync(path.join(proj, 'reel.json'), JSON.stringify({ title: 'music', format: { width: 640, height: 360 }, audio: { bed: 'tension', bed_volume: 0.1 }, scenes: [
+  fs.writeFileSync(path.join(proj, 'reel.json'), JSON.stringify({ title: 'music', format: { width: 640, height: 360 }, reveal_pause: 0.5, audio: { bed: 'tension', bed_volume: 0.1 }, scenes: [
     { id: 'a', vo: 'one', camera: 'none', headline: ['A'] }, { id: 'b', vo: 'two', camera: 'none', headline: ['B'], reveal: true, reveal_sfx: false }, { id: 'c', vo: 'three', camera: 'none', headline: ['C'] }] }));
   const r = spawnSync(process.execPath, [path.join(HERE, 'render.mjs'), proj, '--offline'], { encoding: 'utf8', cwd: ROOT, maxBuffer: 64 << 20 });
   const o = (r.stdout || '') + (r.stderr || '');
   if (r.status !== 0) throw new Error('render failed:\n' + o.slice(-1500));
   if (!/swells and drops before 1 reveal/.test(o)) throw new Error('no music-drop line in the render output');
   const vid = path.join(proj, 'out', fs.readdirSync(path.join(proj, 'out')).find(f => f.endsWith('.mp4')));
-  const rev = JSON.parse(fs.readFileSync(path.join(proj, 'out', 'timeline.json'), 'utf8')).scenes.find(x => x.id === 'b').start;
+  const rev = JSON.parse(fs.readFileSync(path.join(proj, 'out', 'timeline.json'), 'utf8')).scenes.find(x => x.id === 'b').start + 0.5;   // after the reveal's half-second pause
   const vol = (ss, d) => +((/mean_volume: (-?[\d.]+) dB/.exec(spawnSync('ffmpeg', ['-hide_banner', '-nostdin', '-ss', String(ss), '-t', String(d), '-i', vid, '-vn', '-af', 'volumedetect', '-f', 'null', '-'], { encoding: 'utf8' }).stderr) || [])[1] ?? -99);
-  const before = vol(rev - 3, 1), drop = vol(rev - 0.55, 0.45), after = vol(rev + 3, 1.5);
+  const before = vol(rev - 3.5, 1), drop = vol(rev - 0.38, 0.3), after = vol(rev + 3, 1.5);   // the drop window starts after the scene-change whoosh
   if (!(before - drop >= 25)) throw new Error(`no drop before the reveal: ${before} dB, then ${drop} dB just before it`);
   if (!(after - drop >= 20)) throw new Error(`music did not come back: ${after} dB after vs ${drop} dB in the drop`);
   return `music ${before} dB → ${drop} dB just before the reveal at ${rev.toFixed(1)} s → ${after} dB after`;
@@ -1122,6 +1122,75 @@ t('shorts: picks stretches that start on a scene and end on a sentence, renders 
   const md = fs.readFileSync(path.join(sd, 'shorts.md'), 'utf8');
   if (!/#shorts/.test(md) || !/The Ear Bone/.test(md)) throw new Error('shorts.md missing titles or the full-video name:\n' + md);
   return `2 shorts at 1080x1920 with end cards; picks: ${o.split('\n').filter(l => /^\s+\d\./.test(l)).map(l => l.trim().slice(3, 13)).join(', ')}`;
+});
+const LU = await import('./lineup.mjs'), CM = await import('./comments.mjs');
+t('size line-up: sizes read from narration, comparisons bracket the subject the same way it is measured', () => {
+  const cases = [['It grew eighteen metres long.', 18], ['about 60 feet from nose to tail', 18.288], ['a wave 2.5 km tall', 2500], ['twenty-five metres', 25], ['no size', null]];
+  for (const [txt, m] of cases) { const z = LU.sizeFromText(txt); if ((z ? z.m : null) !== m) throw new Error(`"${txt}" → ${JSON.stringify(z)}, expected ${m}`); }
+  const shark = LU.lineupItems({ subject: { text: 'Megalodon', shape: 'shark' } }, 'It grew eighteen metres long.').map(x => x.text).join(',');
+  if (shark !== 'Person,Bus,Megalodon,Blue whale') throw new Error('megalodon line-up: ' + shark);
+  const wave = LU.lineupItems({ subject: { text: 'Wave', shape: 'tower', size: 524 } }, '').map(x => x.text).join(',');
+  if (wave !== 'Person,Eiffel Tower,Wave,Burj Khalifa') throw new Error('tall subject compared with long things: ' + wave);
+  const ft = LU.lineupItems({ subject: { text: 'Whale', shape: 'whale' } }, 'nearly 100 feet long');
+  if (!ft.every(x => x.unit === 'ft')) throw new Error('feet not carried to the comparisons: ' + JSON.stringify(ft));
+  return `${shark} · ${wave}`;
+});
+t('world render: line-up drawn to scale, echo pings and glows, the guide joins a "you" scene, swim strokes sound', () => {
+  const proj = path.join(tmpProj, 'worldbits'); fs.rmSync(proj, { recursive: true, force: true }); fs.mkdirSync(path.join(proj, 'build', 'vo'), { recursive: true });
+  for (const id of ['a', 'b']) { const r = spawnSync('ffmpeg', ['-nostdin', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=mono', '-t', '4', path.join(proj, 'build', 'vo', id + '.wav')]); if (r.status !== 0) throw new Error(String(r.stderr)); }
+  fs.writeFileSync(path.join(proj, 'build', 'timings.json'), JSON.stringify({ scenes: { a: { file: 'build/vo/a.wav', duration: 4, words: [{ w: 'you', s: 0.1, e: 0.4 }] }, b: { file: 'build/vo/b.wav', duration: 4, words: [{ w: 'big', s: 0.1, e: 0.4 }] } } }));
+  fs.writeFileSync(path.join(proj, 'reel.json'), JSON.stringify({ title: 'bits', format: { width: 960, height: 540 }, world: 'deep', audio: { bed: 'none' }, scenes: [
+    { id: 'a', vo: 'Could you hear it coming?', camera: 'none', actors: [{ id: 'orca', svg_file: '@lib/guide-diver.svg', m: 6, x: '30%', y: '60%', strokes: true }],
+      overlays: [{ type: 'echo', on: 'orca', to: 'guide', pings: [0.5] }] },
+    { id: 'b', vo: 'The megalodon grew eighteen metres long.', camera: 'none', overlays: [{ type: 'lineup', subject: { text: 'Megalodon', shape: 'shark' } }] }] }));
+  const r = spawnSync(process.execPath, [path.join(HERE, 'render.mjs'), proj, '--offline'], { encoding: 'utf8', cwd: ROOT, maxBuffer: 64 << 20 });
+  const o = (r.stdout || '') + (r.stderr || '');
+  if (r.status !== 0) throw new Error('render failed:\n' + o.slice(-1500));
+  if (!/guide: the channel's stand-in joins 1 scene/.test(o)) throw new Error('guide not added to the "you" scene:\n' + o.slice(-800));
+  if (/echo: needs/.test(o)) throw new Error('echo could not find its actors (the guide should be one of them)');
+  const ev = JSON.parse(fs.readFileSync(path.join(proj, 'build', 'sfx.json'), 'utf8'));
+  const near = (t0, re) => ev.some(e => Math.abs(e.t - t0) < 0.12 && re.test(JSON.stringify(e)));
+  if (!near(0.5, /sonar|ding/) || !near(0.5 + 1.8, /sonar|ding/)) throw new Error('no ping and echo sounds at 0.5 s and 2.3 s: ' + JSON.stringify(ev.filter(e => e.t < 4)).slice(0, 600));
+  const strokes = ev.filter(e => e.t < 4 && /swim|whoosh/.test(JSON.stringify(e)));
+  if (strokes.length < 1) throw new Error('no swim-stroke sounds in scene a');
+  const tl = JSON.parse(fs.readFileSync(path.join(proj, 'out', 'timeline.json'), 'utf8')), bs = tl.scenes.find(x => x.id === 'b').start;
+  const vid = path.join(proj, 'out', fs.readdirSync(path.join(proj, 'out')).find(f => f.endsWith('.mp4')));
+  const px = spawnSync('ffmpeg', ['-v', 'error', '-ss', String(bs + 3.5), '-i', vid, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1 << 23 }).stdout;
+  let red = 0; for (let i = 0; i < px.length; i += 3) if (px[i] > 190 && px[i + 1] < 90 && px[i + 2] < 80) red++;
+  if (red / (px.length / 3) < 0.004) throw new Error('the red subject of the line-up is not on screen (' + (red / (px.length / 3)).toFixed(4) + ' red share)');
+  return `guide joined; ping + echo sounded; ${strokes.length} stroke sound(s); line-up subject on screen`;
+});
+t('emphasis: a breath before the hook number, said slower; re-running changes nothing', () => {
+  const py = pythonCmd(); if (!py) return 'skipped (no Python)';
+  const proj = path.join(tmpProj, 'emph'); fs.rmSync(proj, { recursive: true, force: true }); fs.mkdirSync(path.join(proj, 'build', 'vo'), { recursive: true });
+  const mp3 = path.join(proj, 'build', 'vo', 'a.mp3');
+  const r0 = spawnSync('ffmpeg', ['-nostdin', '-v', 'error', '-y', '-f', 'lavfi', '-i', "aevalsrc='if(lt(mod(t,0.5),0.35),0.3*sin(2*PI*440*t),0)':s=44100:d=2.2", '-c:a', 'libmp3lame', mp3]);
+  if (r0.status !== 0) throw new Error(String(r0.stderr));
+  const W = ['In', '1875', 'she', 'won'].map((w, i) => ({ w, s: i * 0.5, e: i * 0.5 + 0.35 }));
+  fs.writeFileSync(path.join(proj, 'build', 'timings.json'), JSON.stringify({ scenes: { a: { file: 'build/vo/a.mp3', duration: 2.2, words: W } } }));
+  fs.writeFileSync(path.join(proj, 'reel.json'), JSON.stringify({ scenes: [{ id: 'a', vo: 'In 1875 she won.' }] }));
+  const run = () => sh(py, ['-I', path.join(HERE, 'emphasis.py'), proj]);
+  const o1 = run(); if (!/stressed 1875/.test(o1)) throw new Error('1875 not stressed:\n' + o1);
+  const T1 = JSON.parse(fs.readFileSync(path.join(proj, 'build', 'timings.json'), 'utf8')).scenes.a;
+  const she = T1.words.find(w => w.w === 'she'), n = T1.words.find(w => w.w === '1875');
+  if (!(she.s - 1.0 > 0.2 && she.s - 1.0 < 0.4)) throw new Error(`"she" should move ~0.26 s later, moved ${(she.s - 1).toFixed(3)} s`);
+  if (!(n.s >= 0.65 && n.e - n.s > 0.38)) throw new Error('the number did not get its breath or its slower delivery: ' + JSON.stringify(n));
+  if (!(T1.duration > 2.35)) throw new Error('clip did not get longer: ' + T1.duration);
+  const o2 = run(); if (!/0 clip\(s\) changed/.test(o2)) throw new Error('second run changed the clip again:\n' + o2);
+  return `"she" ${(she.s - 1).toFixed(2)} s later, number ${(n.e - n.s).toFixed(2)} s long; second run left it alone`;
+});
+t('comments: questions grouped and ranked, requests and Part 2 counted, channel remarks kept apart', () => {
+  const r = CM.ideasFromComments([
+    { text: 'Wait, why did Antarctica freeze so fast?', likes: 52 }, { text: 'Why did Antarctica freeze in the first place?', likes: 12 },
+    { text: 'How did the trees survive months of darkness? Crazy video.', likes: 31 }, { text: 'What voice do you use for these videos?', likes: 40 },
+    { text: 'Please make a video about the Mariana Trench next!', likes: 25 }, { text: 'Part 2 please!!!', likes: 18 }, { text: 'Great video', likes: 3 },
+    { text: 'انٹارکٹکا کیوں جم گیا؟', likes: 7 }]);
+  if (r.questions[0].asked !== 2 || !/Antarctica freeze/.test(r.questions[0].question)) throw new Error('top question wrong: ' + JSON.stringify(r.questions[0]));
+  if (r.questions.some(q => /voice/i.test(q.question))) throw new Error('a channel remark was listed as a topic');
+  if (!r.channel.length || r.part2.n !== 1 || r.requests[0]?.topic !== 'the Mariana Trench') throw new Error('requests / part 2 / channel: ' + JSON.stringify({ req: r.requests, p2: r.part2, ch: r.channel.length }));
+  if (!r.questions.some(q => /انٹارکٹکا/.test(q.question))) throw new Error('Urdu question missed');
+  if (CM.videoIdOf('https://youtu.be/dQw4w9WgXcQ?t=3') !== 'dQw4w9WgXcQ' || CM.videoIdOf('https://www.youtube.com/shorts/abcdefghijk') !== 'abcdefghijk') throw new Error('video id parsing');
+  return `${r.questions.length} question groups, top asked twice; request "${r.requests[0].topic}"; Part 2 ×${r.part2.n}`;
 });
 t('sound takes: off-topic titles left out, --drop removes a take, closest take instead of silence', () => {
   const cases = [['underwater bubbles', 'Retro, Laser Shot 01.wav', false], ['underwater bubbles', 'Bubbling', true], ['whale song', 'Nemean Roar.wav', false],

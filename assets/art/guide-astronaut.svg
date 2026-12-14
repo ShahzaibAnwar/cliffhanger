@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 330">
+  <!-- side-view astronaut, floating, facing right (the channel guide for space worlds) -->
+  <defs>
+    <linearGradient id="suit" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#C3CAD1"/></linearGradient>
+    <radialGradient id="visor" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#FFD36B"/><stop offset="1" stop-color="#B8761E"/></radialGradient>
+  </defs>
+  <g>
+    <!-- backpack -->
+    <rect x="40" y="92" width="74" height="116" rx="18" fill="#C9CED4"/>
+    <rect x="48" y="104" width="22" height="40" rx="6" fill="#9AA3AB"/>
+    <!-- legs -->
+    <path d="M104 214 Q108 262 98 300 L128 306 Q142 262 138 216 Z" fill="#E9ECEF"/>
+    <path d="M140 210 Q160 254 176 290 L204 280 Q188 238 170 204 Z" fill="#DDE1E5"/>
+    <rect x="88" y="296" width="46" height="24" rx="10" fill="#7A838C"/>
+    <rect x="170" y="276" width="44" height="24" rx="10" fill="#7A838C" transform="rotate(-18 192 288)"/>
+    <!-- body -->
+    <path d="M96 96 Q150 80 196 100 Q210 160 190 220 Q144 236 100 222 Q84 160 96 96 Z" fill="url(#suit)"/>
+    <rect x="128" y="140" width="46" height="30" rx="6" fill="#3E95B8"/>
+    <circle cx="140" cy="155" r="5" fill="#E0412F"/><circle cx="158" cy="155" r="5" fill="#F2C230"/>
+    <!-- arm reaching forward -->
+    <path d="M176 112 Q228 112 262 128 L254 152 Q218 140 176 140 Z" fill="#E9ECEF"/>
+    <circle cx="266" cy="142" r="15" fill="#7A838C"/>
+    <!-- helmet with gold visor -->
+    <circle cx="160" cy="62" r="54" fill="url(#suit)"/>
+    <path d="M150 34 Q208 30 212 62 Q210 94 156 96 Q170 64 150 34 Z" fill="url(#visor)"/>
+    <path d="M168 42 Q196 42 200 56" stroke="#FFF3C4" stroke-width="7" fill="none" stroke-linecap="round" opacity=".8"/>
+    <circle cx="160" cy="62" r="54" fill="none" stroke="#C9CED4" stroke-width="6"/>
+  </g>
+</svg>

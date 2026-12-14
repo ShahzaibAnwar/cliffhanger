@@ -133,6 +133,19 @@ follows a character, not a series of pictures.
 often better as SVG than as AI images: SDXL is weak at exact poses. Flat fills are fine here (the drawing check does not
 ask world actors for kit gradients or hatching). Draw it facing right, side view, about 3:1 wide.
 
+### The channel guide
+
+One small character stands in for the viewer in every world video: a diver in ocean worlds, an astronaut in space
+(`assets/art/guide-*.svg`). When a scene speaks to the viewer ("you", آپ, आप) and has no stand-in of its own (an actor
+called `you`, `diver`, `astronaut`, `viewer` or `guide`), the guide joins it at about 64% / 34%, with a pale rim so it
+reads in dark water. Seeing the same small figure in every video, viewers learn the channel. The poster thumbnail's tiny
+figure with the red arrow is usually the guide too. Settings `channel.guide` (or reel `"guide"`): `false` turns it off;
+`{ "ocean": "art/my-diver.svg", "space": "art/me.png", "land": "…", "m": 1.8, "x": "60%", "y": "30%", "every": "all" }`
+changes the drawings, size, spot, or puts it in every scene. A scene's `"guide": false` / `true` overrides.
+
+**Swim strokes:** `"strokes": true` on a swimming actor plays a soft swish on each flex of its body, in step with the
+picture (a sound name or `{find, fallback, vol}` for another). `"rim": true` gives any actor the same pale outline.
+
 ## Labels and graphics
 
 All take `at` (a time spec: `"word:…"`), and most take `on: "<actor id>"` to ride along with an actor.
@@ -144,6 +157,8 @@ All take `at` (a time spec: `"word:…"`), and most take `on: "<actor id>"` to r
 | `facts` | `items` (strings or `{text, at, red}`), `gap`, `red_last` | facts stacking one by one; the last one lands red |
 | `checklist` | `items` (`{text, at, mark: "cross"}`) | ticks (or red crosses) drawn in |
 | `suspects` | `title`, `items` (`{text, image \| actor \| image_key, in, out, reveal, answer}`), `gap`, `card_w` | "most people think…" as cards: the usual answers appear one by one, each is crossed out in red at its `out` cue, and a hidden card (`reveal`) shows "?" until its cue, then the real answer (`answer`) with its picture |
+| `echo` | `on` (the actor that pings), `to` (the one it finds), `pings` (cues, or `at`), `travel` (0.9 s), `color`, `sfx` / `echo_sfx` (`false` for none) | echolocation: a ring spreads from one actor to the other, which glows, and a fainter dashed echo comes back, each with a ping |
+| `lineup` | `subject` (`{text, shape, size}`: size in metres, or left out to read it from the narration: "eighteen metres long", "60 feet"), or `items` (`[{text, shape, size, subject}]`), `title`, `unit` (`m`/`ft`), `gap` | a size line-up: the subject in red next to things viewers know, all to one scale on a ground line, smallest first; with only a subject it adds a person and the nearest references below and above it, measured the same way (long things with long things: car, bus, blue whale, jumbo jet; tall with tall: house, tree, Big Ben, Eiffel Tower, Burj Khalifa). Shapes: person (diver, you), car, bus, whale, shark (megalodon), dino (T. rex), plane, house, tree, tower, box. Render points at scenes that say a size without one |
 | `rings` | `on` or `x`,`y`, `r`, `n`, `period`, `dir` (`right`/`left`/`up`/`down` or degrees: arcs instead of circles), `spread`, `color`, `until` | sonar pings, sound, a heartbeat, a signal |
 | `reticle` | `on` or `x`,`y`,`w`,`h`, `text`, `color` | red target brackets closing in, with a small label |
 | `spotlight` | `on` or `x`,`y`, `r`, `dark` (0–1), `until` | everything goes dark except a circle of light |
