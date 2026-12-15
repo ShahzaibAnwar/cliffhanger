@@ -106,6 +106,22 @@ anything else warns at render time with the closest name, or use `{ "find": "<wo
 
 ## Real music by mood
 
+**Copyright claims: use your own tracks.** CC0 and CC BY let you use a track, but they don't stop its artist (or someone
+else) from registering it with YouTube Content ID or Facebook Rights Manager, and then the video gets a claim. Music you
+own is the safe choice for a monetised channel:
+
+- Put tracks in one folder, named by mood: `suspense-1.mp3`, `suspense-2.mp3`, `calm-1.mp3` (or folders named `suspense/`,
+  `calm/`). mp3, wav, m4a, flac or ogg. Instrumentals you made, or generated with a tool whose terms allow commercial use.
+- `"audio": { "music_dir": "D:/Music/Mine" }`: `music_mood` picks from that folder first, one track per reel, skipping
+  tracks the last reels used; a re-render keeps its track. Set it on the settings page for every reel, in a channel
+  folder's `style.json` (`{ "music_dir": "music", "music_own_only": true }`, relative to that folder) or in one reel.
+- `"music_own_only": true`: never an online track, not even one already downloaded. A mood you have no track for uses the
+  nearest mood you do have, then the generated `bed` (also claim-free: it is synthesized here).
+- `node scripts/sfx.mjs own <folder>` lists which track each mood gets and files whose name has no mood.
+- The render warns whenever an online track is used. Already claimed? Set `music_dir`, then `render.mjs <project> --remux`
+  swaps the music without drawing the frames again; upload the new file (or use YouTube Studio's "Replace song").
+
+
 For "why / how" explainers pick `suspense` or `mystery` (auto style does when the topic is a question); `--stills`
 prints the track the reel will get with its genre tags, so a mismatch shows before the render. `"music_avoid":
 ["rock", "guitar"]` skips genres or title words (inside compound tags too: `psychedelicrock`), and a file name skips one

@@ -1228,6 +1228,41 @@ t('Hindi and Urdu: numbers like पैंतीस / اڑسٹھ found by hooks a
   if (r.stdout.trim() !== '[[1, 1]]') throw new Error('emphasis spans: ' + r.stdout + ' (expected पैंतीस alone; a lone एक is not a number)');
   return 'पैंतीस and अड़सठ counted; देखो / سوچو speak to the viewer; emphasis stresses पैंतीस, not a lone एक';
 });
+t('own music folder: picked before online tracks, own-only never uses a downloaded one, online tracks warn about claims', () => {
+  const root = path.join(tmpProj, 'ownmus'), lib = path.join(root, 'lib'), md = path.join(lib, 'music'), mine = path.join(root, 'ws', 'mymusic'), proj = path.join(root, 'ws', 'reel1');
+  for (const d of [md, mine, path.join(mine, 'calm'), proj]) fs.mkdirSync(d, { recursive: true });
+  const tone = (f, hz) => sh('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', `sine=f=${hz}:d=2`, f]);
+  tone(path.join(md, 'suspense-online.mp3'), 200); tone(path.join(md, 'epic-online.mp3'), 210);
+  tone(path.join(mine, 'suspense-1.mp3'), 300); tone(path.join(mine, 'suspense-2.mp3'), 320); tone(path.join(mine, 'calm', 'river.mp3'), 340);
+  const m = mood => ({ mood, id: 'x' + mood, title: 'Online ' + mood, creator: 'Someone', licence: 'by', source: 'wikimedia_audio', page: 'https://example.org', genres: 'ambient' });
+  fs.writeFileSync(path.join(md, 'index.json'), JSON.stringify({ 'suspense-online.mp3': m('suspense'), 'epic-online.mp3': m('epic') }));
+  const env = { ...process.env, CLIFF_SFX_LIBRARY: lib };
+  const go = audio => { fs.writeFileSync(path.join(proj, 'reel.json'), JSON.stringify({ title: 'own', audio, scenes: [{ id: 'a', duration: 1, headline: ['A'] }] }));
+    const r = spawnSync(process.execPath, [path.join(HERE, 'render.mjs'), proj, '--stills', '--offline'], { encoding: 'utf8', cwd: ROOT, env, maxBuffer: 64 << 20 });
+    if (r.status !== 0) throw new Error((r.stderr || r.stdout).slice(-800));
+    let c = []; try { c = JSON.parse(fs.readFileSync(path.join(proj, 'credits.json'), 'utf8')).filter(x => x.kind === 'music'); } catch { /* none */ }
+    return { o: r.stdout + r.stderr, c }; };
+  const online = go({ music_mood: 'suspense', music_dir: '', music_own_only: false });
+  if (!/suspense-online\.mp3/.test(online.c[0]?.file || '') || !/Content ID/.test(online.o)) throw new Error('an online track should warn about claims:\n' + online.o.slice(-600));
+  // the channel's style.json applies to every reel in the folder; a relative path is relative to that folder
+  fs.writeFileSync(path.join(root, 'ws', 'style.json'), JSON.stringify({ music_dir: 'mymusic' }));
+  const own = go({ music_mood: 'suspense', music_own_only: false });
+  if (!/^music: suspense-[12]\.mp3$/.test(own.c[0]?.file || '') || own.c.length !== 1 || !own.c[0].own || /Content ID/.test(own.o)) throw new Error('own track not picked, or still warned: ' + JSON.stringify(own.c));
+  if (go({ music_mood: 'suspense', music_own_only: false }).c[0].file !== own.c[0].file) throw new Error('a re-render should keep its own track');
+  if (!/epic-online/.test(go({ music_mood: 'epic', music_own_only: false }).c[0]?.file || '')) throw new Error('without own-only, a mood you have no track for may go online');
+  const near = go({ music_mood: 'epic', music_own_only: true });        // no epic track of your own: suspense is the nearest
+  if (!/^music: suspense-[12]/.test(near.c[0]?.file || '') || /Content ID/.test(near.o) || !/no epic track there, using suspense/.test(near.o)) throw new Error('own-only used the wrong track: ' + JSON.stringify(near.c));
+  if (!/river\.mp3/.test(go({ music_mood: 'calm', music_own_only: true }).c[0]?.file || '')) throw new Error('a <mood>/ folder should work');
+  fs.rmSync(path.join(proj, 'credits.json'), { force: true });
+  if (go({ music_mood: 'suspense', music_dir: path.join(root, 'nothere'), music_own_only: true }).c.length) throw new Error('own-only with an empty folder must not fall back to an online track');
+  // a full render after the swap: the old online credit is gone from credits.txt, the own track is not listed
+  fs.mkdirSync(path.join(proj, 'out'), { recursive: true }); fs.writeFileSync(path.join(proj, 'out', 'credits.txt'), 'Credits:\n- "Online suspense" by Someone\n');
+  fs.writeFileSync(path.join(proj, 'reel.json'), JSON.stringify({ title: 'own', audio: { music_mood: 'suspense', music_own_only: true }, scenes: [{ id: 'a', duration: 1, headline: ['A'] }] }));
+  const r = spawnSync(process.execPath, [path.join(HERE, 'render.mjs'), proj, '--offline'], { encoding: 'utf8', cwd: ROOT, env, maxBuffer: 64 << 20 });
+  if (r.status !== 0) throw new Error('render: ' + (r.stderr || r.stdout).slice(-800));
+  if (fs.existsSync(path.join(proj, 'out', 'credits.txt'))) throw new Error('credits.txt still lists: ' + fs.readFileSync(path.join(proj, 'out', 'credits.txt'), 'utf8'));
+  return 'own first (per channel), kept on re-render, nearest mood, <mood>/ folders; own-only never online; claim warning; stale credit removed';
+});
 t('sound takes: off-topic titles left out, --drop removes a take, closest take instead of silence', () => {
   const cases = [['underwater bubbles', 'Retro, Laser Shot 01.wav', false], ['underwater bubbles', 'Bubbling', true], ['whale song', 'Nemean Roar.wav', false],
     ['whale song', 'LowWhalesong.wav', true], ['underwater ambience', 'motorboat passes underwater sound', false], ['waves on pebble beach', 'footsteps on beach.wav', false],

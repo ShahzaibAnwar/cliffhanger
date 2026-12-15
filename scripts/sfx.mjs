@@ -278,7 +278,50 @@ export async function findSound(query, { proj = null, allowNetwork = true, varia
 // vague: "metal" is left out because ambient stems get tagged "deathmetal")
 export const QUIET_MOODS = ['suspense', 'mystery', 'calm', 'ambient', 'scifi', 'cinematic'];
 export const LOUD_TAGS = ['rock', 'punk', 'grunge', 'guitar', 'techno', 'house', 'edm', 'dubstep', 'trance'];   // band or dance music
-export async function findMusic(mood, { key = '', allowNetwork = true, avoid = [], prefer = '', avoidTags = [], defaultAvoid = true } = {}) {
+// Your own tracks come first: audio.music_dir holds <mood>-<n>.mp3 files (suspense-1.mp3, calm_2.wav …) or <mood>/ folders.
+// A free licence (CC0 / CC BY) does not stop an artist from registering a track with YouTube Content ID, so only music you
+// own is safe from claims; ownOnly never uses an online track, not even one already downloaded to the library.
+const MOOD_NEAR = { suspense: ['mystery', 'cinematic', 'ambient'], mystery: ['suspense', 'ambient', 'cinematic'], cinematic: ['epic', 'suspense', 'mystery'], epic: ['cinematic', 'suspense'],
+  calm: ['ambient', 'uplifting'], uplifting: ['playful', 'calm'], playful: ['uplifting', 'calm'], scifi: ['ambient', 'mystery', 'cinematic'], ambient: ['calm', 'mystery'] };
+export function ownTracks(dirs, mood) {
+  const name = new RegExp('^' + mood + '(?![a-z])', 'i'), out = [];
+  for (const d of [].concat(dirs || []).filter(Boolean)) if (fs.existsSync(d)) for (const f of listAudio(d))
+    if (name.test(path.basename(f)) || path.dirname(path.relative(d, f)).split(path.sep).some(p => p.toLowerCase() === mood)) out.push(f);
+  return [...new Set(out)].sort();
+}
+function levelled(file) {                           // same loudness as the library's tracks, so music_volume means the same thing
+  const st = fs.statSync(file), id = crypto.createHash('sha1').update(`${path.resolve(file)}|${st.size}|${st.mtimeMs}`).digest('hex').slice(0, 12);
+  const dir = path.join(CACHE_DIR, 'own-music', id), out = path.join(dir, path.basename(file));
+  if (fs.existsSync(out)) return out;
+  fs.mkdirSync(dir, { recursive: true });
+  const tmp = path.join(dir, 'tmp-' + path.basename(file));
+  const r = spawnSync('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-i', file, '-map', '0:a:0', '-vn', '-af', 'loudnorm=I=-20:TP=-2:LRA=11', '-ar', '48000', '-ac', '2', ...(/\.mp3$/i.test(file) ? ['-c:a', 'libmp3lame', '-q:a', '3'] : []), tmp]);
+  if (r.status !== 0) { fs.rmSync(dir, { recursive: true, force: true }); return file; }
+  fs.renameSync(tmp, out); return out;
+}
+function pickTrack(files, { key, avoid, prefer }) { // one per reel by its name; skips tracks recent reels used; a re-render keeps its own
+  const base = f => path.basename(f), fresh = files.filter(f => !avoid.includes(base(f)));
+  const skipped = fresh.length && fresh.length < files.length ? files.filter(f => avoid.includes(base(f))).map(base) : [], have = fresh.length ? fresh : files;
+  const h = [...String(key)].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) >>> 0, 7);
+  return { file: files.find(f => base(f) === prefer) || have[h % have.length], skipped };
+}
+function findOwn(moods, dirs, o) {
+  const tags = o.avoidTags.map(t => String(t).toLowerCase()).filter(Boolean);
+  for (const mood of moods) {
+    const files = ownTracks(dirs, mood).filter(f => !tags.some(t => path.basename(f).toLowerCase().includes(t)) && isPlayable(f));
+    if (!files.length) continue;
+    const { file, skipped } = pickTrack(files, o);
+    return { file: levelled(file), skipped, genres: '', own: true, mood, credit: { title: path.basename(file), creator: '', licence: 'own', source: 'own music folder', own: true } };
+  }
+  return null;
+}
+export async function findMusic(mood, { key = '', allowNetwork = true, avoid = [], prefer = '', avoidTags = [], defaultAvoid = true, musicDir = null, ownOnly = false } = {}) {
+  const o = { key, avoid, prefer, avoidTags }, near = MOOD_NEAR[mood] || [];
+  const mine = findOwn(ownOnly ? [mood, ...near] : [mood], musicDir, o);
+  if (mine || ownOnly) return mine;
+  return await findOnline(mood, { key, allowNetwork, avoid, prefer, avoidTags, defaultAvoid }) || findOwn(near, musicDir, o);
+}
+async function findOnline(mood, { key, allowNetwork, avoid, prefer, avoidTags, defaultAvoid }) {
   const dir = path.join(LIB_DIR, 'music'), idxFile = path.join(dir, 'index.json');
   let idx = {}; try { idx = JSON.parse(fs.readFileSync(idxFile, 'utf8')); } catch { /* new */ }
   const tags = avoidTags.map(t => String(t).toLowerCase()).filter(Boolean);       // "music_avoid": ["rock", "guitar"]
@@ -347,6 +390,13 @@ if (process.argv[1] && isMainModule(import.meta.url)) {
     const { MOODS } = await import('./library.mjs');
     if (!rest[0]) { console.log('moods: ' + Object.keys(MOODS).join(', ')); }
     else { const r = await findMusic(rest[0], { key: rest[1] || '' }); console.log(r ? `ready: "audio": { "music_mood": "${rest[0]}" }  (${path.relative(SKILL_DIR, r.file)})` : 'no track found; try another mood'); }
+  } else if (cmd === 'own') {      // node sfx.mjs own <folder>  → which of your own tracks each mood will use
+    const { MOODS } = await import('./library.mjs'), { loadSettings } = await import('./settings-lib.mjs');
+    const dirs = rest[0] ? [path.resolve(rest[0])] : [].concat(loadSettings().audio?.music_dir || []);
+    if (!dirs.length) { console.log('usage: node scripts/sfx.mjs own <folder>   (or set audio.music_dir on the settings page)'); process.exit(1); }
+    for (const m of Object.keys(MOODS)) { const f = ownTracks(dirs, m); console.log(`  ${m.padEnd(10)} ${f.length ? f.map(x => path.basename(x)).join(', ') : `none (uses ${(MOOD_NEAR[m] || []).find(n => ownTracks(dirs, n).length) || 'the generated background'} with music_own_only)`}`); }
+    const used = new Set(Object.keys(MOODS).flatMap(m => ownTracks(dirs, m))), rest2 = dirs.filter(d => fs.existsSync(d)).flatMap(d => listAudio(d)).filter(f => !used.has(f));
+    if (rest2.length) console.log(`! ${rest2.length} file(s) without a mood in the name, never picked: ${rest2.slice(0, 6).map(f => path.basename(f)).join(', ')} (rename to <mood>-<n>.mp3)`);
   } else if (cmd === 'library') {
     const files = listAudio(LIB_DIR); console.log(`${files.length} sounds in ${LIB_DIR}`);
     for (const f of files) console.log('  ' + path.relative(LIB_DIR, f));

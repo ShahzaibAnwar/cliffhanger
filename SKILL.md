@@ -396,7 +396,9 @@ the split layout puts headlines left and art right automatically (see reel-json.
   ("all" or a list), `x`, `y`, `w`. A recurring mascot is a strong series identity.
 - **Real music** (`audio.music_mood`): suspense · mystery · cinematic · epic · calm · uplifting · playful · scifi ·
   ambient. A free track (CC0 / CC BY, mostly Jamendo) is downloaded once, ducked under the voice, and credited in
-  `out/credits.txt` (CC BY credits must go in the description/captions).
+  `out/credits.txt` (CC BY credits must go in the description/captions). A free licence does not prevent Content ID
+  claims: for a channel that earns money, offer `audio.music_dir` (the user's own tracks, named `suspense-1.mp3` …) with
+  `audio.music_own_only: true` (references/sound-design.md).
 
 ## 7.575 Ink stories: a true story as a hand-drawn film
 

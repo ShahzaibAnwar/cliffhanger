@@ -160,7 +160,7 @@ export function addCredit(proj, kind, file, c) {
   const p = path.join(proj, 'credits.json');
   let all = []; try { all = JSON.parse(fs.readFileSync(p, 'utf8')); } catch { /* new */ }
   all = all.filter(x => x.file !== file);
-  all.push({ kind, file, title: strip(c.title), creator: strip(c.creator), licence: c.licence, licence_version: c.licence_version, source: c.source, page: c.page });
+  all.push({ kind, file, title: strip(c.title), creator: strip(c.creator), licence: c.licence, licence_version: c.licence_version, source: c.source, page: c.page, ...(c.own ? { own: true } : {}) });   // own: your track, kept so a re-render reuses it; never listed in credits.txt
   fs.writeFileSync(p, JSON.stringify(all, null, 1));
 }
 // keep only the credits of one kind that this render uses (a changed music_mood or removed sound leaves no stale line)

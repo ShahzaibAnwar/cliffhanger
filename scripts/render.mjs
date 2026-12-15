@@ -45,7 +45,10 @@ const { loadSettings, deepMerge } = await import('./settings-lib.mjs');
 const SETTINGS = loadSettings();                 // user defaults; reel.json values win
 // a channel's own style lock: <workspace>/style.json ({ auto, map }) overrides settings.style for reels in that folder
 let WS_MUSIC_AVOID = [];      // <workspace>/style.json "music_avoid": tracks and genres no reel in that folder should get
-try { const ws = JSON.parse(fs.readFileSync(path.join(path.dirname(proj), 'style.json'), 'utf8')); WS_MUSIC_AVOID = [].concat(ws.music_avoid || []); delete ws.music_avoid; SETTINGS.style = { ...(SETTINGS.style || {}), ...ws }; } catch { /* none */ }
+try { const ws = JSON.parse(fs.readFileSync(path.join(path.dirname(proj), 'style.json'), 'utf8')); WS_MUSIC_AVOID = [].concat(ws.music_avoid || []); delete ws.music_avoid;
+  for (const k of ['music_dir', 'music_own_only']) if (k in ws) {      // this channel's own music folder (paths relative to the workspace)
+    SETTINGS.audio = { ...(SETTINGS.audio || {}), [k]: k === 'music_dir' ? [].concat(ws[k] || []).map(d => path.resolve(path.dirname(proj), d)) : ws[k] }; delete ws[k]; }
+  SETTINGS.style = { ...(SETTINGS.style || {}), ...ws }; } catch { /* none */ }
 // automatic style: "look": "auto" (or no look while settings.style.auto is on) → look + caption style + music mood
 // from the topic, via the style map; anything the reel sets itself is kept
 if (reel.look === 'auto' || (!reel.look && !reel.animation?.look && SETTINGS.style?.auto && (!SETTINGS.animation?.look || SETTINGS.animation.look === 'auto'))) {
@@ -986,6 +989,8 @@ if (flag('cover')) { const c = await makeCover(); const variants = await makeVar
 // the mood's track for this reel: skips tracks the last few reels in this workspace used, and genres in music_avoid
 // the reel's list, plus settings audio.music_avoid, plus the workspace's style.json (shared by language copies and channels)
 const musicAvoidTags = cfg => [...new Set([].concat(cfg.music_avoid || [], SETTINGS.audio?.music_avoid || [], WS_MUSIC_AVOID).map(String).filter(Boolean))];
+const musicDirs = cfg => [].concat(cfg.music_dir || []).filter(Boolean).map(d => path.resolve(proj, d));
+for (const d of musicDirs(reel.audio || {})) if (!fs.existsSync(d)) console.warn(`! audio.music_dir not found: ${d}`);
 async function chooseMusic(cfg, allowNetwork) {
   const { findMusic } = await import('./sfx.mjs');
   const recentN = cfg.music_avoid_recent ?? 5, avoid = [];           // tracks used by the last N reels rendered in this workspace
@@ -996,18 +1001,21 @@ async function chooseMusic(cfg, allowNetwork) {
     for (const x of sib) for (const c of JSON.parse(fs.readFileSync(x.f, 'utf8'))) if (c.kind === 'music') avoid.push({ file: String(c.file).replace(/^music: /, ''), reel: path.basename(path.dirname(x.f)) });
   } catch { /* no siblings */ }
   const r = await findMusic(cfg.music_mood, { key: slug, allowNetwork, avoidTags: musicAvoidTags(cfg), defaultAvoid: cfg.music_avoid_default !== false, avoid: avoid.map(a => a.file),
+    musicDir: musicDirs(cfg), ownOnly: !!cfg.music_own_only,
     prefer: (() => { try { return String(JSON.parse(fs.readFileSync(path.join(proj, 'credits.json'), 'utf8')).find(c => c.kind === 'music')?.file || '').replace(/^music: /, ''); } catch { return ''; } })() });   // a re-render keeps its track
   return { r, avoid };
 }
 const LOUD_GENRES = /rock|metal|punk|grunge|guitar|hard ?core/i;      // inside compound tags too ("psychedelicrock")
+const CLAIM_NOTE = '! music: this is an online track. Its free licence does not stop the artist from claiming the video (YouTube Content ID, Facebook Rights Manager). For claim-free music put your own tracks in "audio.music_dir" (suspense-1.mp3, calm-1.mp3 …) with "music_own_only": true, or use the generated "bed"; --remux swaps the music without rendering again';
 function musicLine(r, cfg) {           // title, creator, genres; a warning when a loud genre lands under an explainer
+  if (r.own) return { text: `${path.basename(r.file)} (your own music folder${r.mood && r.mood !== cfg.music_mood ? `; no ${cfg.music_mood} track there, using ${r.mood}` : ''})`, warn: null };
   // well-known library composers who write instrumentals: an untagged track of theirs needs no listening note
   const INSTR = /kevin macleod|rafael krux|scott buckley|alexander nakarada|kai engel|chris zabriskie|lee rosevere|komiku|john bartmann|keys of moon|purrple cat|myuu|serge pavkin|savfk|audionautix|bensound/i;
   const g = r.genres ? ` · ${r.genres.replace(/,/g, ', ')}` : INSTR.test(`${r.credit?.creator || ''} ${r.credit?.title || ''}`) ? ' · no genre tags (an instrumental composer)' : ' · no genre tags: listen to it';
   const hit = (`${r.genres || ''} ${r.credit?.title || ''}`.match(LOUD_GENRES) || [''])[0].toLowerCase();
   const loud = !!hit && !musicAvoidTags(cfg).some(t => hit.includes(String(t).toLowerCase()));
   return { text: `"${r.credit?.title}" by ${r.credit?.creator || 'unknown'} (${r.credit?.licence}${g}) · ${path.basename(r.file)} ("music_avoid": ["${path.basename(r.file)}"] skips it)`,
-    warn: loud ? `! music "${r.credit?.title}" looks like ${hit} (tags: ${r.genres || 'none'}; tags are often vague, so listen if unsure): for a suspense or curiosity reel set "music_avoid": ["rock", "guitar"] (or another music_mood)` : null };
+    warn: loud ? `! music "${r.credit?.title}" looks like ${hit} (tags: ${r.genres || 'none'}; tags are often vague, so listen if unsure): for a suspense or curiosity reel set "music_avoid": ["rock", "guitar"] (or another music_mood)\n${CLAIM_NOTE}` : CLAIM_NOTE };
 }
 
 // ---------- QA modes ----------
@@ -1286,7 +1294,7 @@ if (flag('no-audio') || !voScenes.length) {
       const { addCredit, pruneCredits } = await import('./library.mjs'); pruneCredits(proj, 'music', ['music: ' + path.basename(r.file)]);
       if (r.credit) addCredit(proj, 'music', 'music: ' + path.basename(r.file), r.credit);
       const ml = musicLine(r, audioCfg); console.log('music: ' + ml.text); if (ml.warn) console.warn(ml.warn);
-    } else console.warn(`! no "${audioCfg.music_mood}" music found; using the ${audioCfg.bed || 'drone'} bed`);
+    } else console.warn(`! no "${audioCfg.music_mood}" music ${audioCfg.music_own_only ? 'in your own music folder (audio.music_dir), and music_own_only is on' : 'found'}; using the ${audioCfg.bed || 'drone'} bed`);
   }
   { const { pruneCredits } = await import('./library.mjs');      // a bed or your own file: no stale track in the credits
     pruneCredits(proj, 'music', audioCfg.music ? ['music: ' + path.basename(audioCfg.music)] : []); }
@@ -1413,8 +1421,9 @@ const { readCredits, creditLine, addCredit: addCredit2 } = await import('./libra
     else walk(v); } };
   walk(scenes);
 }
-const credits = readCredits(proj);
+const credits = readCredits(proj).filter(c => !c.own);      // your own music needs no credit line
 let creditsPath = null;
+if (!credits.length && !preview) fs.rmSync(path.join(outDir, 'credits.txt'), { force: true });   // nothing to credit any more (e.g. the music was swapped)
 if (credits.length && !preview) {
   creditsPath = path.join(outDir, 'credits.txt');
   fs.writeFileSync(creditsPath, 'Credits (paste into the description; CC BY items require it):\n' + credits.map(c => '- ' + creditLine(c)).join('\n') + '\n');
