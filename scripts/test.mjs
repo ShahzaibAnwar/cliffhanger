@@ -1253,6 +1253,11 @@ t('own music folder: picked before online tracks, own-only never uses a download
   const near = go({ music_mood: 'epic', music_own_only: true });        // no epic track of your own: suspense is the nearest
   if (!/^music: suspense-[12]/.test(near.c[0]?.file || '') || /Content ID/.test(near.o) || !/no epic track there, using suspense/.test(near.o)) throw new Error('own-only used the wrong track: ' + JSON.stringify(near.c));
   if (!/river\.mp3/.test(go({ music_mood: 'calm', music_own_only: true }).c[0]?.file || '')) throw new Error('a <mood>/ folder should work');
+  // working files: raw/ and _folders skipped, the same name twice is one track (the copy nearest the top folder)
+  const two = path.join(root, 'copies'); for (const d of ['raw', '_old', 'masters', 'epic', 'calm']) fs.mkdirSync(path.join(two, d), { recursive: true });
+  for (const f of ['suspense-1.mp3', 'raw/suspense-1.wav', 'raw/suspense-9.wav', '_old/suspense-3.mp3', 'masters/suspense-1.wav', 'masters/suspense-2.wav', 'epic/01.mp3', 'calm/01.mp3', 'holiday.mp3']) fs.copyFileSync(path.join(mine, 'suspense-1.mp3'), path.join(two, f));
+  const ls = spawnSync(process.execPath, [path.join(HERE, 'sfx.mjs'), 'own', two], { encoding: 'utf8', cwd: ROOT, env }).stdout;
+  for (const re of [/suspense +suspense-1\.mp3, suspense-2\.wav\n|suspense +suspense-2\.wav, suspense-1\.mp3\n/, /epic +01\.mp3\n/, /calm +01\.mp3\n/, /4 file\(s\) left out/, /1 file\(s\) without a mood in the name, never picked: holiday\.mp3/]) if (!re.test(ls)) throw new Error('own-track listing: no ' + re + '\n' + ls);
   fs.rmSync(path.join(proj, 'credits.json'), { force: true });
   if (go({ music_mood: 'suspense', music_dir: path.join(root, 'nothere'), music_own_only: true }).c.length) throw new Error('own-only with an empty folder must not fall back to an online track');
   // a full render after the swap: the old online credit is gone from credits.txt, the own track is not listed
@@ -1261,7 +1266,7 @@ t('own music folder: picked before online tracks, own-only never uses a download
   const r = spawnSync(process.execPath, [path.join(HERE, 'render.mjs'), proj, '--offline'], { encoding: 'utf8', cwd: ROOT, env, maxBuffer: 64 << 20 });
   if (r.status !== 0) throw new Error('render: ' + (r.stderr || r.stdout).slice(-800));
   if (fs.existsSync(path.join(proj, 'out', 'credits.txt'))) throw new Error('credits.txt still lists: ' + fs.readFileSync(path.join(proj, 'out', 'credits.txt'), 'utf8'));
-  return 'own first (per channel), kept on re-render, nearest mood, <mood>/ folders; own-only never online; claim warning; stale credit removed';
+  return 'own first (per channel), kept on re-render, nearest mood, <mood>/ folders, raw/ and second copies skipped; own-only never online; claim warning; stale credit removed';
 });
 t('sound takes: off-topic titles left out, --drop removes a take, closest take instead of silence', () => {
   const cases = [['underwater bubbles', 'Retro, Laser Shot 01.wav', false], ['underwater bubbles', 'Bubbling', true], ['whale song', 'Nemean Roar.wav', false],

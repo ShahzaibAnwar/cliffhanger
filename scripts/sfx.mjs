@@ -283,11 +283,17 @@ export const LOUD_TAGS = ['rock', 'punk', 'grunge', 'guitar', 'techno', 'house',
 // own is safe from claims; ownOnly never uses an online track, not even one already downloaded to the library.
 const MOOD_NEAR = { suspense: ['mystery', 'cinematic', 'ambient'], mystery: ['suspense', 'ambient', 'cinematic'], cinematic: ['epic', 'suspense', 'mystery'], epic: ['cinematic', 'suspense'],
   calm: ['ambient', 'uplifting'], uplifting: ['playful', 'calm'], playful: ['uplifting', 'calm'], scifi: ['ambient', 'mystery', 'cinematic'], ambient: ['calm', 'mystery'] };
+// Folders named raw/ or starting with "_" hold working files and are skipped; the same name twice for a mood (suspense-1.mp3
+// and masters/suspense-1.wav) is one track: the copy nearest the top folder.
 export function ownTracks(dirs, mood) {
-  const name = new RegExp('^' + mood + '(?![a-z])', 'i'), out = [];
-  for (const d of [].concat(dirs || []).filter(Boolean)) if (fs.existsSync(d)) for (const f of listAudio(d))
-    if (name.test(path.basename(f)) || path.dirname(path.relative(d, f)).split(path.sep).some(p => p.toLowerCase() === mood)) out.push(f);
-  return [...new Set(out)].sort();
+  const name = new RegExp('^' + mood + '(?![a-z])', 'i'), found = new Map();
+  for (const d of [].concat(dirs || []).filter(Boolean)) if (fs.existsSync(d)) for (const f of listAudio(d)) {
+    const sub = path.dirname(path.relative(d, f)).split(path.sep).filter(p => p !== '.').map(p => p.toLowerCase());
+    if (sub.some(p => p === 'raw' || p.startsWith('_')) || !(name.test(path.basename(f)) || sub.includes(mood))) continue;
+    const id = path.parse(f).name.toLowerCase(), had = found.get(id);
+    if (!had || sub.length < had.depth || (sub.length === had.depth && f < had.f)) found.set(id, { f, depth: sub.length });
+  }
+  return [...found.values()].map(x => x.f).sort();
 }
 function levelled(file) {                           // same loudness as the library's tracks, so music_volume means the same thing
   const st = fs.statSync(file), id = crypto.createHash('sha1').update(`${path.resolve(file)}|${st.size}|${st.mtimeMs}`).digest('hex').slice(0, 12);
@@ -396,7 +402,11 @@ if (process.argv[1] && isMainModule(import.meta.url)) {
     if (!dirs.length) { console.log('usage: node scripts/sfx.mjs own <folder>   (or set audio.music_dir on the settings page)'); process.exit(1); }
     for (const m of Object.keys(MOODS)) { const f = ownTracks(dirs, m); console.log(`  ${m.padEnd(10)} ${f.length ? f.map(x => path.basename(x)).join(', ') : `none (uses ${(MOOD_NEAR[m] || []).find(n => ownTracks(dirs, n).length) || 'the generated background'} with music_own_only)`}`); }
     const used = new Set(Object.keys(MOODS).flatMap(m => ownTracks(dirs, m))), rest2 = dirs.filter(d => fs.existsSync(d)).flatMap(d => listAudio(d)).filter(f => !used.has(f));
-    if (rest2.length) console.log(`! ${rest2.length} file(s) without a mood in the name, never picked: ${rest2.slice(0, 6).map(f => path.basename(f)).join(', ')} (rename to <mood>-<n>.mp3)`);
+    const show = l => l.slice(0, 6).map(f => path.relative(dirs.find(d => !path.relative(d, f).startsWith('..')) || '', f).replace(/\\/g, '/')).join(', ');
+    const names = new Set([...used].map(f => path.parse(f).name.toLowerCase()));
+    const left = rest2.filter(f => names.has(path.parse(f).name.toLowerCase()) || /(^|\/)(raw|_[^/]*)\//i.test(show([f]))), odd = rest2.filter(f => !left.includes(f));
+    if (left.length) console.log(`  ${left.length} file(s) left out (a second copy, or in a raw/ or _ folder): ${show(left)}`);
+    if (odd.length) console.log(`! ${odd.length} file(s) without a mood in the name, never picked: ${show(odd)} (rename to <mood>-<n>.mp3)`);
   } else if (cmd === 'library') {
     const files = listAudio(LIB_DIR); console.log(`${files.length} sounds in ${LIB_DIR}`);
     for (const f of files) console.log('  ' + path.relative(LIB_DIR, f));

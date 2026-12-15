@@ -112,6 +112,8 @@ own is the safe choice for a monetised channel:
 
 - Put tracks in one folder, named by mood: `suspense-1.mp3`, `suspense-2.mp3`, `calm-1.mp3` (or folders named `suspense/`,
   `calm/`). mp3, wav, m4a, flac or ogg. Instrumentals you made, or generated with a tool whose terms allow commercial use.
+  Subfolders count too, except `raw/` and names starting with `_` (keep unmastered files there). The same file name twice
+  for a mood is one track: the copy nearest the top folder.
 - `"audio": { "music_dir": "D:/Music/Mine" }`: `music_mood` picks from that folder first, one track per reel, skipping
   tracks the last reels used; a re-render keeps its track. Set it on the settings page for every reel, in a channel
   folder's `style.json` (`{ "music_dir": "music", "music_own_only": true }`, relative to that folder) or in one reel.
