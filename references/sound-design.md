@@ -4,7 +4,7 @@ Sound carries half the suspense. The renderer mixes four layers, ducks everythin
 and masters to ‑14 LUFS:
 
 1. **Voiceover** (always on top)
-2. **Bed**: a generated mood (`audio.bed`: drone, tension, mystery, pulse, calm), AI music (`audio.ai_music` + `music_prompt`, ElevenLabs paid plans, cached), or your own file (`audio.music`)
+2. **Bed**: a generated mood (`audio.bed`: drone, tension, mystery, pulse, calm), composed music (`"bed": "composed"`), AI music (`audio.ai_music` + `music_prompt`, ElevenLabs paid plans, cached), or your own file (`audio.music`)
 3. **Automatic SFX**: placed by the engine on visual events
 4. **Directed SFX**: per-scene `sfx` cues and `ambience`, written by Claude in the sound pass
 
@@ -70,6 +70,14 @@ Don't stack more than three sounds in one second, and keep any one cue's `vol` a
 tension: slow heartbeat + thin string (horror) · mystery: music-box arpeggio (curiosity) · pulse: ticking
 (investigation, countdowns) · calm: gentle arpeggio (wonder). All are levelled to the same loudness and
 ducked under the voice.
+
+**Composed music** (`"audio": { "bed": "composed", "bed_mood": "curious" }`): a real little track written here from
+scratch by `scripts/composer.py` (keys, bass, pads, drums, reverb, a dip at 1–3 kHz so the voice stays clear), so no
+one can claim it. Moods: curious (explainers, the default), upbeat, warm, hopeful, tense, mysterious, dark. Each reel
+gets its own take, the same on every re-render; `"bed_seed": 1234` picks another take, `"bed_bpm"` sets the tempo.
+It plays at `music_volume` (0.18) and follows the story like any music (swells and drops at reveals). It needs the
+Python with numpy + scipy (the GPU Python); without it the render falls back to the drone bed and says so.
+Use it for bright everyday explainers (health myths, "why does…") where the moody beds feel too dark.
 
 ## Sound names
 Built-in names: `node scripts/sfx.mjs list`. Common other names are understood (tick/ticking → clock, bell/chime → ding,

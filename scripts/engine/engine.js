@@ -201,6 +201,7 @@
       case 'shake': if (t >= a.t0 && t <= a.t0 + a.dur) { const k = P.amp * (1 - p); s._shk.x += Math.sin(t * 95) * k; s._shk.y += Math.cos(t * 77) * k; } break;
       case 'flash': el.style.opacity = (t >= a.t0 && p < 1) ? (1 - p) * (P.max || 0.8) : 0; break;
       case 'growy': el.style.transform = `scaleY(${t < a.t0 ? 0 : E.out(p)})`; break;
+      case 'fn': P.fn(p, t); break;                                      // any per-frame drawing (flip tiles, clock hands)
       case 'countdown': el.textContent = t < a.t0 ? String(P.n) : t >= a.t0 + P.n ? P.end : String(P.n - Math.floor(t - a.t0)); break;
     }
   }
@@ -954,7 +955,7 @@
     const DEFPOS = { unitgrid: [W / 2, WIDE ? Math.round(H * 0.56) : Math.round(H * 0.55)], gauge: [W / 2, WIDE ? Math.round(H * 0.56) : Math.round(H * 0.55)], strike: [W / 2, WIDE ? Math.round(H * 0.56) : Math.round(H * 0.52)], lineup: [W / 2, WIDE ? Math.round(H * 0.56) : Math.round(H * 0.5)], pill: [WIDE ? 80 : 64, WIDE ? Math.round(H * 0.7) : Math.round(H * 0.74), 'left'], facts: [WIDE ? Math.round(W * 0.6) : 70, WIDE ? Math.round(H * 0.3) : Math.round(H * 0.6), 'left'],
       suspects: [W / 2, WIDE ? Math.round(H * 0.46) : Math.round(H * 0.5)],
       checklist: [WIDE ? Math.round(W * 0.56) : 90, WIDE ? Math.round(H * 0.42) : Math.round(H * 0.62), 'left'], line: [W / 2, WIDE ? Math.round(H * 0.68) : Math.round(H * 0.68)],
-      radar: [W / 2, WIDE ? H / 2 : Math.round(H * 0.47)], meter: [W / 2, WIDE ? Math.round(H * 0.6) : Math.round(H * 0.62)], ruler: [W / 2, WIDE ? Math.round(H * 0.78) : Math.round(H * 0.62)],
+      radar: [W / 2, WIDE ? H / 2 : Math.round(H * 0.47)], meter: [W / 2, WIDE ? Math.round(H * 0.6) : Math.round(H * 0.62)], flip: [W / 2, WIDE ? Math.round(H * 0.52) : Math.round(H * 0.5)], clock: [W / 2, WIDE ? Math.round(H * 0.54) : Math.round(H * 0.52)], paper: [W / 2, WIDE ? Math.round(H * 0.55) : Math.round(H * 0.52)], ruler: [W / 2, WIDE ? Math.round(H * 0.78) : Math.round(H * 0.62)],
       rings: [W / 2, H / 2], reticle: [W / 2, H / 2], spotlight: [W / 2, H / 2] };
     const dp = DEFPOS[o.type]; if (dp) { if (o.x == null) o.x = dp[0]; if (o.y == null) o.y = dp[1]; if (dp[2] && !o.anchor) o.anchor = dp[2]; }
     if (DEFPOS[o.type] && typeof o.x === 'string') o.x = PX(o.x, W, W / 2);
@@ -1300,6 +1301,67 @@
         const dec = (String(o.value).split('.')[1] || '').length;
         A(num, 'count', a.t0 + 0.3, +o.fill_dur || 1.4, { from: 0, to: val, prefix: o.prefix || '', suffix: o.unit ? ' ' + o.unit : '', dec, fmt: new Intl.NumberFormat('en-US', { maximumFractionDigits: dec, minimumFractionDigits: dec }) });
         sfx('riser', a.t0 + 0.3, 0.16);
+        break;
+      }
+      case 'flip': {          // split-flap number tiles rolling from one value to another ("1977" → "2018", "0" → "42%")
+        const to = String(o.to ?? o.value ?? ''), fr = String(o.from ?? ''), n = to.length;
+        const from = fr.length >= n ? fr.slice(-n) : fr.padStart(n, '0');
+        const e = h('div', 'ov flip', sc); if (o.size) e.style.setProperty('--fs', o.size + 'px');
+        if (o.label) h('small', '', e, esc(o.label));
+        const row = h('div', 'fl-row', e);
+        const a = place(e, 'pop', 0.35), t1 = a.t0 + 0.3, per = +o.step || 0.11;
+        let end = t1;
+        [...to].forEach((c, k) => {
+          const dig = /\d/.test(c), tile = h('div', 'fl-t' + (dig ? '' : ' sym'), row), face = h('span', '', tile, esc(dig ? (/\d/.test(from[k]) ? from[k] : '0') : c));
+          if (!dig) return;
+          h('i', '', tile);
+          const d0 = /\d/.test(from[k]) ? +from[k] : 0, steps = (+c - d0 + 10) % 10;
+          if (!steps) return;
+          const st = t1 + k * 0.1, d = per * steps; end = Math.max(end, st + d);
+          A(face, 'fn', st, d, { fn: p => { const q = p * steps, j = Math.min(steps, Math.round(q));
+            face.textContent = String((d0 + j) % 10);
+            face.style.transform = p > 0 && p < 1 ? `scaleY(${Math.max(0.08, Math.abs(Math.cos(Math.PI * q))).toFixed(3)})` : ''; } });
+        });
+        if (end > t1) sfx('tick_roll', t1, 0.16, end - t1 + 0.1);
+        break;
+      }
+      case 'clock': {         // a wall clock: the hands sweep forward and a red wedge fills the time that passed ("10 MINUTE BAAD")
+        const sz = 2 * PX(o.r, W, WIDE ? 190 : 230), mins = +o.minutes || 10, dur = +o.sweep_dur || 1.6;
+        const [h0, m0] = String(o.start || '10:00').split(':').map(v => +v || 0);
+        const e = h('div', 'ov clock', sc);
+        const svg = sv('svg', { viewBox: '-110 -110 220 220', width: sz, height: sz }, e);
+        sv('circle', { r: 104, fill: '#1B1A18' }, svg); sv('circle', { r: 97, fill: '#F7F2E6' }, svg);
+        const wedge = sv('path', { d: '', fill: o.color || '#E0412F', opacity: 0.55 }, svg);
+        for (let k = 0; k < 60; k++) { const big = k % 5 === 0, an = k * Math.PI / 30, r1 = big ? 78 : 86;
+          sv('line', { x1: (Math.sin(an) * r1).toFixed(2), y1: (-Math.cos(an) * r1).toFixed(2), x2: (Math.sin(an) * 92).toFixed(2), y2: (-Math.cos(an) * 92).toFixed(2), stroke: '#1B1A18', 'stroke-width': big ? 5 : 2, 'stroke-linecap': 'round' }, svg); }
+        const hh = sv('path', { d: 'M 0 10 L 0 -48', stroke: '#1B1A18', 'stroke-width': 9, 'stroke-linecap': 'round' }, svg);
+        const mh = sv('path', { d: 'M 0 14 L 0 -76', stroke: '#1B1A18', 'stroke-width': 6, 'stroke-linecap': 'round' }, svg);
+        sv('circle', { r: 7, fill: o.color || '#E0412F' }, svg);
+        if (o.label) h('small', '', e, esc(o.label));
+        const pt = (deg, r) => `${(Math.sin(deg * Math.PI / 180) * r).toFixed(2)} ${(-Math.cos(deg * Math.PI / 180) * r).toFixed(2)}`;
+        const draw = q => { const m = m0 + mins * q, am = m * 6, ah = (h0 % 12) * 30 + m * 0.5, a0 = m0 * 6, sw = Math.min(359.9, am - a0);
+          mh.setAttribute('transform', `rotate(${am.toFixed(2)})`); hh.setAttribute('transform', `rotate(${ah.toFixed(2)})`);
+          wedge.setAttribute('d', sw > 0.05 ? `M 0 0 L ${pt(a0, 97)} A 97 97 0 ${sw > 180 ? 1 : 0} 1 ${pt(a0 + sw, 97)} Z` : ''); };
+        draw(0);
+        const a = place(e, 'pop', 0.35);
+        A(mh, 'fn', a.t0 + 0.35, dur, { fn: p => draw(E.io(p)) });
+        sfx('clock', a.t0 + 0.35, 0.3, dur);
+        break;
+      }
+      case 'paper': {         // a research paper printout: journal line, title, abstract lines, a highlighter swiped over the key words
+        const e = h('div', 'ov paper', sc); e.style.width = PX(o.w, W, WIDE ? 760 : 820) + 'px';
+        if (o.source) h('small', '', e, esc(o.source));
+        const tt = h('div', 'pa-t', e), want = o.highlight === true ? null : new Set(String(o.highlight || '').split(/\s+/).map(norm).filter(Boolean));
+        const marks = [];
+        String(o.title || '').split(/\s+/).filter(Boolean).forEach(w => { const sp = h('span', 'w', tt, esc(w)); tt.appendChild(document.createTextNode(' '));
+          if (o.highlight === true || (want && want.has(norm(w)))) marks.push(h('i', '', sp)); });
+        if (o.authors) h('div', 'pa-a', e, esc(o.authors));
+        if (o.lines !== 0 && o.lines !== false) { h('div', 'pa-k', e, esc(o.kicker || 'Abstract')); const b = h('div', 'pa-b', e);
+          for (let k = 0, nl = +o.lines || 5; k < nl; k++) h('i', '', b).style.width = (k === nl - 1 ? 58 : 88 + ((k * 37) % 12)) + '%'; }
+        const a = place(e, 'fadeUp', 0.45), ts = o.highlight_at != null ? T(o.highlight_at) : a.t0 + 0.7;
+        sfx('paper', a.t0, 0.3);
+        marks.forEach((m, k) => A(m, 'clipX', ts + k * 0.09, 0.2, { from: 0, to: 100 }));
+        if (marks.length) sfx('scribble', ts, 0.16);
         break;
       }
       case 'chip': { const e = h('div', 'ov chip ' + (o.style || ''), sc, esc(o.text)); if (o.color) { e.style.background = o.color; e.style.outlineColor = o.color; } inkChip(e); place(e, 'pop', 0.35); sfx('pop', T(o.at, 0.2), 0.18); break; }

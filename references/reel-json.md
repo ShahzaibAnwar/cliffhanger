@@ -195,6 +195,9 @@ as the visual is the same (`"carry": 2` = through the next 2 scenes whatever the
 | `radar` | `size`, `blips` (`[{x, y, label, at, red}]`, x/y −1..1), `speed`, `color` | sweeping radar screen |
 | `ruler` | `m` (actor scale) or `w`, `text` | scale bar |
 | `meter` | `value`, `max`, `unit`, `label`, `marks` (`[{v, label}]`), `color`, `fill_dur` (default 1.4 s, starts 0.3 s after the cue) | level that fills and counts up |
+| `flip` | `from` ("1977", "0"), `to` ("2018", "42%"), `label`, `size` (190), `step` (0.11 s per digit flip) | split-flap tiles: each digit rolls forward to the new value, `%` `:` `,` stay put. A year that changed, a score, "10 → 90" |
+| `clock` | `minutes` (time that passes, 10), `start` ("10:00"), `label`, `r`, `color`, `sweep_dur` (1.6 s) | a wall clock: the hands sweep forward and a red wedge fills the time that passed ("25 MINUTE BAAD") |
+| `paper` | `title`, `source` ("BMJ Case Reports · 2018"), `authors`, `highlight` (words of the title, or `true` for all), `highlight_at`, `lines` (abstract lines, 5; 0 hides), `kicker`, `w`, `rot` | a research paper printout; a yellow highlighter swipes over the key words. The "proof" beat of a myth-buster: only a real, checked study |
 
 World-look overlays take `on: "<actor id>"` to follow an actor (they fade with it), and `x`/`y` in px or "%".
 

@@ -49,6 +49,9 @@ comes first and the big line at 40% of the scene.
 |---|---|---|
 | `unitgrid` | `{ "n": 100, "hl": [40, 75], "shape": "person" }` | 100 icons; 40 turn red, up to 75 orange, counted: "40 to 75 of every 100". `hl: 1` for one; shapes person, dot, bottle, virus, house; `label`, `color`, `hl_color` |
 | `gauge` | `{ "value": 0.28, "low": "weak", "high": "strong" }` | a dial whose needle swings to the value: risk, chances, how strong the evidence is |
+| `flip` | `{ "from": "1977", "to": "2018", "label": "first report" }` | split-flap tiles rolling to a new year or number |
+| `clock` | `{ "minutes": 25, "label": "25 MINUTES LATER" }` | a wall clock sweeping forward, the passed time in red |
+| `paper` | `{ "title": "…", "source": "BMJ Case Reports · 2018", "highlight": "sneezing crackling" }` | the study itself, its key words highlighted |
 | `strike` | `{ "text": "DEADLIER THAN COVID?", "strike": "covid?", "write": "YES", "kicker": "Daily News" }` | a printed claim; one word struck out in red at `strike_at`, the truth written over it |
 | `counter` | `{ "value": "68 YEARS" }` | one big number that counts up |
 | `lineup` | `{ "subject": { "text": "Virus", "shape": "box" } }` | sizes next to things viewers know |

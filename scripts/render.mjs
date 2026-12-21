@@ -1013,6 +1013,27 @@ async function chooseMusic(cfg, allowNetwork) {
   return { r, avoid };
 }
 const LOUD_GENRES = /rock|metal|punk|grunge|guitar|hard ?core/i;      // inside compound tags too ("psychedelicrock")
+// "bed": "composed": music written here from scratch (composer.py: keys, bass, pads, drums), so no one can claim it.
+// The same reel gets the same take on every render (the seed comes from the reel); "bed_seed" picks another take.
+const COMPOSED_MOODS = ['curious', 'tense', 'warm', 'mysterious', 'upbeat', 'hopeful', 'dark'];
+async function composedBed(cfg, D, dir) {
+  const mood = COMPOSED_MOODS.includes(cfg.bed_mood) ? cfg.bed_mood : 'curious';
+  if (cfg.bed_mood && cfg.bed_mood !== mood) console.warn(`! bed_mood "${cfg.bed_mood}" is not a composed mood (${COMPOSED_MOODS.join(', ')}); using "curious"`);
+  const crypto = await import('node:crypto');
+  const seed = cfg.bed_seed != null && cfg.bed_seed !== '' && Number.isInteger(+cfg.bed_seed) ? +cfg.bed_seed
+    : parseInt(crypto.createHash('sha1').update(String(reel.id || reel.title || path.basename(proj))).digest('hex').slice(0, 7), 16);
+  const f = path.join(dir, `composed-${mood}-${seed}-${Math.ceil(D)}.wav`);
+  if (!fs.existsSync(f)) {
+    const { sdxlPaths } = await import('./imagegen.mjs');
+    const py = (SETTINGS.images || {}).layers_python || sdxlPaths(SETTINGS.images || {}).python;
+    const args = [path.join(HERE, 'composer.py'), f, '--dur', String(Math.ceil(D) + 1), '--mood', mood, '--seed', String(seed)];
+    if (cfg.bed_bpm) args.push('--bpm', String(cfg.bed_bpm));
+    const r = spawnSync(py, args, { encoding: 'utf8', maxBuffer: 16 << 20, timeout: 300000 });
+    if (r.status !== 0 || !fs.existsSync(f)) { console.warn(`! composed music failed (${String(r.stderr || r.error || '').trim().split(/\r?\n/).pop() || 'no output'}); using the drone bed. It needs Python with numpy + scipy.`); return null; }
+  }
+  console.log(`music: composed here, mood "${mood}", seed ${seed} (claim-free; "bed_seed" picks another take)`);
+  return f;
+}
 const CLAIM_NOTE = '! music: this is an online track. Its free licence does not stop the artist from claiming the video (YouTube Content ID, Facebook Rights Manager). For claim-free music put your own tracks in "audio.music_dir" (suspense-1.mp3, calm-1.mp3 …) with "music_own_only": true, or use the generated "bed"; --remux swaps the music without rendering again';
 function musicLine(r, cfg) {           // title, creator, genres; a warning when a loud genre lands under an explainer
   if (r.own) return { text: `${path.basename(r.file)} (your own music folder${r.mood && r.mood !== cfg.music_mood ? `; no ${cfg.music_mood} track there, using ${r.mood}` : ''})`, warn: null };
@@ -1317,6 +1338,7 @@ if (flag('no-audio') || !voScenes.length) {
     const { bedFile, aiMusic } = await import('./sfx.mjs');
     let f = null;
     if (audioCfg.music_prompt && audioCfg.ai_music) f = await aiMusic(audioCfg.music_prompt, TOTAL);
+    if (!f && audioCfg.bed === 'composed') f = await composedBed(audioCfg, TOTAL, sfxDir);
     const k = f ? add(f) : add(bedFile(audioCfg.bed, TOTAL, sfxDir) || bedFile('drone', TOTAL, sfxDir));
     const v = f ? (audioCfg.music_volume ?? 0.18) : audioCfg.bed_volume * 4;
     chains.push(`[${k}:a]aformat=sample_rates=48000:channel_layouts=stereo,atrim=0:${TOTAL},volume=${v}[bedraw]`); bedLabel = '[bedraw]';

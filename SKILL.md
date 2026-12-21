@@ -306,8 +306,10 @@ each render shows where the work went. Read
   clickable 2–4 words; `node render.mjs <project> --cover` remakes only the cover.
   World videos: `"style": "poster"` gives the big-animal-channel thumbnail (near-black world, one huge subject cut off
   by the edge, a tiny one for scale with a red arrow), and `cover.variants` two more for YouTube Test & Compare.
-- **Music**: `audio.bed` = drone · tension · mystery · pulse · calm · none. Pick by mood (horror →
-  tension, curiosity → mystery, investigation → pulse, wonder → calm).
+- **Music**: `audio.bed` = drone · tension · mystery · pulse · calm · composed · none. Pick by mood (horror →
+  tension, curiosity → mystery, investigation → pulse, wonder → calm). `"composed"` + `bed_mood` (curious, upbeat,
+  warm, hopeful, tense, mysterious, dark) writes a claim-free track here: the best fit for bright health and
+  "why does…" explainers (sound-design.md).
   Mark the scene where each answer lands with `"reveal": true`: the music builds toward it, cuts out just
   before it and hits as it lands (reel-json.md → "Music that follows the story"). Climax and re-hook scenes get it too.
 
@@ -419,7 +421,7 @@ Show a contact sheet (`--stills`) before the full render.
 When the user wants short health or science explainers in the glossy 3D-render style (everyday home scenes, close-ups
 inside the body, a glowing two-line headline top left, numbers on lit stages), read `references/render-look.md`.
 `"look": "render"` on the reel; scenes are ink shots with `image_style` `render` (places, people, things) or `macro`
-(inside the body), cut one picture per line; stat scenes use `"stage": "gold"` with `unitgrid`, `gauge`, `strike` or
+(inside the body), cut one picture per line; stat scenes use `"stage": "gold"` with `unitgrid`, `gauge`, `flip`, `clock`, `paper` (the study, highlighted), `strike` or
 `counter`. Script: a two-question hook naming the myth, "let's understand", plain facts with one home comparison, the
 number, the twist, what to do, and a "next time someone says…" callback on the first picture. Hindi, Urdu or English.
 Cloudflare draws the pictures best (10–14 for a 2-minute Short).

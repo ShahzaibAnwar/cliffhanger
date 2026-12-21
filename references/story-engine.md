@@ -179,6 +179,33 @@ Patterns shared by animal / science explainers that keep millions of viewers for
 - **Feel before see.** Describe the sensation before the reveal ("the water goes cold before you see anything").
 - **End on the opening picture**, now understood, with one new unsettling line.
 
+## Myth-buster shape (health and home beliefs)
+
+For "is it true that…" videos about the body, food, home remedies and daily habits. The same eight steps every time,
+written new every time:
+
+1. **Hook (first 5–8 s)**: the common belief or habit plus a danger twist or a question ("You've probably heard
+   that…", "Most people do … but…", "Is it really true…?").
+2. **Bridge**: one line that promises the explanation ("Let's understand why.").
+3. **Science**: what really happens in the body, step by step, with 1–3 hard numbers (a `flip`, `meter`, `gauge`
+   or `clock` on screen).
+4. **Proof**: a real study, case report or expert body with its year (`paper` overlay with the key words
+   highlighted). Only if it is real and checked; never invent one.
+5. **Twist / nuance**: "but it's very rare", "that was in a lab dish", or bust a second related myth.
+6. **What to do**: clear practical steps (`checklist`).
+7. **Warning**: when to see a doctor. No dosages, no prescriptions, no "100% cure".
+8. **CTA**: "Next time someone says …, tell them …" plus a comment question ("What does your family believe?").
+
+Long videos repeat steps 3–6 as 3–5 chapters, each with its own mini-hook and a callback to the opening scene.
+
+**Neutral Hinglish for India and Pakistan** (when the user wants one video for both): spoken, friendly, "aap" not
+"tum". Use the everyday words both countries share (sawal, jawab, asal mein, yaani, khatarnak, nuksan, fayda,
+dimaag, khoon, saans, zyada, sach, galat, zaroori, waqt). Where the Hindi and Urdu words differ, use the English
+word (body, science, research, doctor, brain, heart, infection, temperature, result). Avoid Sanskrit-heavy Hindi
+(sharir, vigyan, upchaar, pratishat, mitron) and religious or Persian-heavy Urdu (Inshallah, khuda hafiz, sehat-mand,
+fil-haal). No religion, festivals, country names, cities, currencies or politicians: "ghar mein", "aksar log",
+"hamare yahan". Numbers as digits, units in English.
+
 ## Curiosity and suspense devices (use 4+ per reel)
 
 - **Open loop** — ask, then delay the answer by 2+ lines. Keep one loop open at all times (see the question chain above:

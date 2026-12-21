@@ -41,6 +41,9 @@ the script retries without it). The free service throttles bursts; the script ba
 
 - Hinglish/Urdu-English: write VO in the native script (Devanagari / Urdu) with English technical
   words left in Latin script — TTS pronounces both correctly. Keep on-screen headlines in English caps.
+  When the user records the voice themselves or pastes the script into another voice tool, give it in Roman
+  Hinglish instead (that is what they read), as one plain block: no headings, timestamps or stage directions.
+  One video for India and Pakistan: story-engine.md → "Neutral Hinglish".
 - "..." creates a suspense pause; a full stop is a beat; a comma is a breath.
 - Spell numbers the way they should be said if the voice gets them wrong ("seven lakh", "seventy percent").
 - Use `vo_tts` for pronunciation-only changes (acronyms: "H I V", names, units).

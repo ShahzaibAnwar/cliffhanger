@@ -191,6 +191,41 @@ t('outliers: views over own channel median, thin channels skipped', () => {
   if (self.best.some(b => self.worst.includes(b)) || self.best[0].title !== 't7' || self.worst[0].title !== 't1') throw new Error('self best/worst: ' + JSON.stringify(self));
   return 'small channel 10× its median beats a big channel\'s 1.2×; tiny medians hidden, off-niche marked, self mode splits best/worst';
 });
+t('flip tiles, wall clock and research paper overlays; composed music bed', () => {
+  const proj = path.join(tmpProj, 'hxw'); fs.mkdirSync(path.join(proj, 'build'), { recursive: true }); fs.mkdirSync(path.join(proj, 'audio'), { recursive: true });
+  sh('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=f=220:d=2.5:sample_rate=48000', path.join(proj, 'audio', 'v.wav')]);
+  const sc = [
+    { id: 'f', theme: 'dark', headline: ['YEAR'], visual: { type: 'none' }, overlays: [{ type: 'flip', from: '1977', to: '2018', label: 'first report', at: 0.1 }] },
+    { id: 'c', theme: 'dark', headline: ['LATER'], visual: { type: 'none' }, overlays: [{ type: 'clock', minutes: 25, label: '25 minutes later', at: 0.1 }] },
+    { id: 'p', theme: 'paper', headline: ['STUDY'], visual: { type: 'none' }, overlays: [{ type: 'paper', title: 'When sneezing leads to crackling in the neck', source: 'Case Reports · 2018', highlight: 'sneezing crackling', at: 0.1, highlight_at: 0.8 }] }];
+  const tm = {}; for (const x of sc) { x.vo = 'One two three.'; tm[x.id] = { file: 'audio/v.wav', duration: 2.5, words: ['One', 'two', 'three.'].map((w, i) => ({ w, s: i * 0.5, e: i * 0.5 + 0.4 })) }; }
+  fs.writeFileSync(path.join(proj, 'build', 'timings.json'), JSON.stringify({ scenes: tm }));
+  fs.writeFileSync(path.join(proj, 'reel.json'), JSON.stringify({ title: 'hxw', audio: { bed: 'composed', bed_mood: 'upbeat', bed_seed: 11 }, scenes: sc }));
+  const st = spawnSync(process.execPath, [path.join(HERE, 'render.mjs'), proj, '--at', '0.25,2.4,4.6,7.2', '--offline'], { encoding: 'utf8', cwd: ROOT, maxBuffer: 64 << 20 });
+  const so = (st.stdout || '') + (st.stderr || '');
+  if (st.status !== 0 || /\[page error\]/.test(so)) throw new Error('stills failed: ' + so.slice(-400));
+  // the flip tiles start on the old year and end on the new one; the clock's red wedge grows; the highlighter is drawn
+  const probe = spawnSync(process.execPath, ['-e', `
+    const { chromium } = require('playwright-core');
+    (async () => { let b; for (const o of [{}, { channel: 'chrome' }, { channel: 'msedge' }]) { try { b = await chromium.launch(o); break; } catch (e) {} } const p = await b.newPage({ viewport: { width: 1080, height: 1920 } });
+      await p.goto(require('url').pathToFileURL(process.argv[1]).href); await p.waitForFunction(() => window.__seek);
+      const at = async t => { await p.evaluate(t => window.__seek(t), t); return p.evaluate(() => ({
+        flip: [...document.querySelectorAll('.ov.flip .fl-t span')].map(e => e.textContent).join(''),
+        wedge: (document.querySelector('.ov.clock path[opacity]') || {}).getAttribute?.('d') || '',
+        hl: [...document.querySelectorAll('.ov.paper .pa-t .w i')].map(e => e.style.clipPath) })); };
+      const r = { a: await at(0.05), b: await at(2.4), c: await at(2.6), d: await at(4.9), e: await at(5.05), f: await at(7.4) };
+      console.log(JSON.stringify(r)); await b.close(); })();`, path.join(proj, 'build', 'index.html')], { encoding: 'utf8', cwd: HERE });
+  const pr = JSON.parse((probe.stdout || '').trim().split(/\r?\n/).pop() || '{}');
+  if (pr.a?.flip !== '1977' || pr.b?.flip !== '2018') throw new Error('flip tiles: ' + JSON.stringify(pr) + (probe.stderr || '').slice(-300));
+  if (!pr.d?.wedge || pr.c?.wedge) throw new Error('clock wedge should grow from nothing: ' + JSON.stringify([pr.c?.wedge, pr.d?.wedge]));
+  if (pr.f?.hl?.length !== 2 || !pr.f.hl.every(c => /inset\(-20% 0(\.0)?% /.test(c))) throw new Error('highlighter not drawn on 2 words: ' + JSON.stringify(pr.f?.hl));
+  const r = spawnSync(process.execPath, [path.join(HERE, 'render.mjs'), proj, '--offline'], { encoding: 'utf8', cwd: ROOT, maxBuffer: 64 << 20 });
+  const all = (r.stdout || '') + (r.stderr || '');
+  if (r.status !== 0) throw new Error('render failed: ' + all.slice(-400));
+  if (!/music: composed here, mood "upbeat", seed 11/.test(all)) throw new Error('composed bed not used:\n' + all.slice(-500));
+  if (!fs.readdirSync(path.join(proj, 'build', 'sfx')).some(f => /^composed-upbeat-11-\d+\.wav$/.test(f))) throw new Error('composed wav not cached');
+  return 'flip 1977 → 2018, clock wedge grows, 2 words highlighted; composed "upbeat" bed mixed and cached';
+});
 t('looks, map and chart render', () => {
   const proj = path.join(tmpProj, 'vis'); fs.mkdirSync(path.join(proj, 'data'), { recursive: true });
   fs.writeFileSync(path.join(proj, 'data', 'u.csv'), 'year,n\n2020,1\n2021,3\n2022,6\n');
