@@ -7,7 +7,8 @@
    subtitles…), and each scene can replace its own text: "headline", "section", "chapter", "visual" (merged: end card
    kicker/title/next…), "overlays" (by position: [{ "text": "…" }, {}, { "kicker": "…", "text": "…" }] or { "2": {…} }; false leaves one out),
    and "beats": [{ "headline": …, "overlays": […], "visual": {…} }, …] (by position) for the text inside beats.
-   "pad" / "min" set a scene's tail and minimum length for this language. Scenes with no narration (play-along
+   "pad" / "min" set a scene's tail and minimum length for this language; "world" its world (centred chapter cards on a
+   light world move to the dark "void" one unless the lines file sets it). Scenes with no narration (play-along
    holds) take the same text keys without a "vo".
    --brand brand.json: the same as a "reel" block, kept in one file per channel (lines' own "reel" block wins).
    --tts tts.ur.json: { "<scene id>": "<the line with aerab>" } → each scene's vo_tts (what the voice reads; captions
@@ -23,6 +24,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadSettings } from './settings-lib.mjs';
+import { isLightWorld } from './world-tone.mjs';
 
 const a = process.argv.slice(2), opt = (n, d) => { const i = a.indexOf('--' + n); return i >= 0 ? a[i + 1] : d; };
 const src = path.resolve(a.find(x => !x.startsWith('--')) || '.');
@@ -74,7 +76,7 @@ function autoPos(sceneId, vo, word) {                 // relative position of an
   return i >= 0 ? i / Math.max(1, toks.length) : 0.4;
 }
 let explicit = 0, auto = 0, overridden = 0;
-const missing = [], warnings = [], noAerab = [], earlyPunch = [], srcById = {};
+const missing = [], warnings = [], noAerab = [], earlyPunch = [], srcById = {}, darkCards = [];
 let addedBeats = 0;
 const estimate = [];
 const TTS = opt('tts') ? read(path.resolve(opt('tts'))) : {};
@@ -120,7 +122,7 @@ for (const s of reel.scenes) {
   // text the viewer reads, for this language / channel: the scene, and each of its beats ("beats": [{…}, {…}] by position)
   const applyText = (tgt, Lx, where) => {
     // pad / min: a translated line often says its cue word later, so the scene may need a longer tail in this language
-    for (const k of ['headline', 'section', 'chapter', 'punch_at', 'headline_static', 'pad', 'min']) if (Lx[k] !== undefined) { tgt[k] = remapL(Lx[k]); overridden++; }
+    for (const k of ['headline', 'section', 'chapter', 'punch_at', 'headline_static', 'pad', 'min', 'world']) if (Lx[k] !== undefined) { tgt[k] = remapL(Lx[k]); overridden++; }
     if (isObj(Lx.visual)) { tgt.visual = mergeVis(tgt.visual || {}, remapL(Lx.visual)); overridden++; }
     if (Lx.overlays) {
       const ov = Array.isArray(tgt.overlays) ? tgt.overlays : [];
@@ -134,6 +136,17 @@ for (const s of reel.scenes) {
       if (drop.size) tgt.overlays = ov.filter((_, i) => !drop.has(i));
     }
   };
+  // numbers and labels the translation may break: meter / counter units, and "labels" lists ("A|B") on 3D bars and clips
+  const scan = (o, p = '', out = { units: {}, labels: {} }) => {
+    if (Array.isArray(o)) o.forEach((v, i) => scan(v, p + '/' + i, out));
+    else if (isObj(o)) for (const [k, v] of Object.entries(o)) {
+      if (k === 'unit' && (o.type === 'meter' || o.type === 'counter')) out.units[p] = String(v);
+      else if (k === 'labels' && (typeof v === 'string' || Array.isArray(v))) out.labels[p] = (Array.isArray(v) ? v : String(v).split('|')).map(String);
+      else scan(v, p + '/' + k, out);
+    }
+    return out;
+  };
+  const before = scan({ v: s.visual, o: s.overlays, b: s.beats });
   applyText(s, L, s.id);
   if (Array.isArray(L.beats)) L.beats.forEach((Lb, i) => {
     if (!isObj(Lb) || !Object.keys(Lb).length) return;
@@ -144,6 +157,14 @@ for (const s of reel.scenes) {
     }
     applyText(s.beats[i], Lb, `${s.id} beat ${i}`);
   });
+  const after = scan({ v: s.visual, o: s.overlays, b: s.beats }), sig = u => (String(u).match(/[\d+%]/g) || []).join('');
+  for (const [p, u0] of Object.entries(before.units)) { const u1 = after.units[p];
+    if (u1 != null && u1 !== u0 && sig(u0) && sig(u1) !== sig(u0)) warnings.push(`${s.id}: unit "${u0}" became "${u1}" (${p.replace(/^\//, '')}): the counter loses "${sig(u0)}", so the number reads wrong; keep the digits and "+" in the unit ("${u0.replace(/[^\d,.+%]+/g, '').trim()} …")`); }
+  for (const [p, l1] of Object.entries(after.labels)) { const l0 = before.labels[p] || [], long = l1.filter((x, i) => x !== l0[i] && x.trim().length > 12);
+    if (long.length) warnings.push(`${s.id}: label${long.length > 1 ? 's' : ''} ${long.map(x => `"${x}"`).join(', ')} over 12 letters (${p.replace(/^\//, '')}): bar labels this long run into each other; use a word or two`); }
+  // a centred chapter card keeps the source's world: on a light one the red line is hard to read in any language
+  if (s.chapter && s.headline && s.headline_style === 'center' && L.world === undefined && isLightWorld(s.world, reel.world)) {
+    s.world = { preset: 'void', colors: null, ground: [], weather: false, front: false, caustics: false }; darkCards.push(s.id); }
   if (silent) continue;
   // verb-final languages (Urdu, Hindi…) often say the punch word at the end of the line: without punch_at, line 1
   // of the headline would sit alone until then. Show the punch line early unless the lines file decides.
@@ -218,6 +239,7 @@ for (const s of reel.scenes) {
 }
 if (noAerab.length) warnings.push(`${noAerab.length} line(s) have no aerab (${noAerab.join(', ')}): homographs like جلد may be misread; give them vo_tts with zer/zabar/pesh (--tts tts.${lang}.json)`);
 if (earlyPunch.length) console.log(`  punch line said late in ${earlyPunch.length} line(s) (${earlyPunch.join(', ')}): "punch_at": 0.6 shows it early (set "punch_at" or "headline_static" in lines.${lang}.json to choose)`);
+if (darkCards.length) console.log(`  ${darkCards.length} chapter card(s) moved to the dark "void" world (${darkCards.join(', ')}): the red line is hard to read on a light one ("world" in lines.${lang}.json chooses)`);
 if (addedBeats) console.log(`  ${addedBeats} new beat(s) from lines.${lang}.json`);
 if (estimate.length) {        // flag the scenes likely to need a beat before spending a voice round-trip
   const wide = +(reel.format?.width || 1080) > +(reel.format?.height || 1920), cap = wide ? 8 : 5;

@@ -878,6 +878,56 @@ t('ground layers, actors standing at the waterline, groups, and the setting / fr
   if (yellow < 3) throw new Error('group did not spread copies across the frame (' + yellow + ' yellow samples)');
   return 'ship flagged in empty water with a sea hint, hull floats at the waterline under a sky, group spread and counted as one subject, recipe 5/5';
 });
+t('named ground layers, bare abyss floor, light worlds (chapter cards, caption box), localize unit / label checks, suspect card style', () => {
+  // 28 + 29: kelp painted magenta through its layer name: on a deep seabed only, not in the abyss or with "weed": false
+  const proj = path.join(tmpProj, 'tone'); fs.mkdirSync(proj, { recursive: true });
+  const sea = extra => ({ duration: 1.5, camera: 'none', world: { rays: false, motes: false, weather: false, caustics: false, ...extra } });
+  fs.writeFileSync(path.join(proj, 'reel.json'), JSON.stringify({ title: 'tone', format: { width: 640, height: 360 }, world: 'deep',
+    css: '.w-layer[data-part=kelp] path{stroke:#FF00FF!important;opacity:1!important}', scenes: [
+      { id: 'a', ...sea({ preset: 'deep', ground: 'seabed' }) }, { id: 'b', ...sea({ preset: 'abyss', ground: 'seabed' }) },
+      { id: 'c', ...sea({ preset: 'deep', ground: { kind: 'seabed', weed: false } }) },
+      { id: 'd', duration: 1.5, camera: 'none', chapter: 'Part 2', headline: ['PART TWO', 'THE TRAP'], headline_style: 'center', world: 'shallow' }] }));
+  const r = spawnSync(process.execPath, [path.join(HERE, 'render.mjs'), proj, '--stills', '--offline'], { encoding: 'utf8', cwd: ROOT, maxBuffer: 64 << 20 });
+  const o = (r.stdout || '') + (r.stderr || '');
+  if (r.status !== 0) throw new Error('render failed:\n' + o.slice(-1200));
+  const pink = f => { const b = spawnSync('ffmpeg', ['-v', 'error', '-i', path.join(proj, 'build', 'stills', f), '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1 << 22 }).stdout;
+    let n = 0; for (let i = 0; i < b.length; i += 3) if (b[i] > 200 && b[i + 1] < 80 && b[i + 2] > 200) n++; return n; };
+  const kelp = ['01.png', '02.png', '03.png'].map(pink);
+  if (!(kelp[0] > 300 && kelp[1] === 0 && kelp[2] === 0)) throw new Error('kelp by layer name (deep, abyss, weed false): ' + kelp);
+  if (!/✘ Chapter cards are readable: 1 chapter card\(s\) on a light world \(d\)/.test(o)) throw new Error('light chapter card not flagged:\n' + o.slice(-1500));
+  // light worlds, and the caption box that goes with them
+  const lw = spawnSync(process.execPath, ['--input-type=module', '-e', `import { isLightWorld as L } from './scripts/world-tone.mjs';
+    console.log(JSON.stringify([L('shallow'), L(undefined, 'deep'), L(undefined, { preset: 'deep', ground: 'ice' }, { ground: true }), L(undefined, { preset: 'deep', ground: 'ice' }),
+      L({ colors: ['#f4efe6', '#ddd', '#999'] }, 'deep'), L(false, 'desert'), L({ depth: 1 }, 'desert'), L(undefined, 'none')]))`], { encoding: 'utf8', cwd: ROOT });
+  if (lw.stdout.trim() !== '[true,false,true,false,true,false,false,false]') throw new Error('isLightWorld: ' + lw.stdout + lw.stderr);
+  // 31-33: localize warns about a unit that lost its digits and a long bar label; moves a light chapter card to void
+  const srcP = path.join(tmpProj, 'tone-en'), lp = path.join(tmpProj, 'tone.ur.json'); fs.mkdirSync(srcP, { recursive: true });
+  fs.writeFileSync(path.join(srcP, 'reel.json'), JSON.stringify({ title: 'Salt', world: { preset: 'desert', ground: 'desert' }, scenes: [
+    { id: 'm', vo: 'Five hundred thousand years.', overlays: [{ type: 'meter', value: 500, unit: ',000+ YEARS', max: 600 }],
+      visual: { type: 'clip', set: { labels: 'ANCESTORS|ALIVE' } } },
+    { id: 'ch', chapter: 'Part 2', headline: ['PART TWO', 'SALT'], headline_style: 'center' },
+    { id: 'ch2', chapter: 'Part 3', headline: ['PART THREE', 'SEA'], headline_style: 'center' }] }));
+  fs.writeFileSync(lp, JSON.stringify({ m: { vo: 'پانچ لاکھ سال۔', overlays: [{ unit: ' SAAL' }], visual: { set: { labels: 'JITNE AJDAAD CHAHIYEIN|ZINDA' } } },
+    ch: { headline: ['HISSA DO', 'NAMAK'] }, ch2: { headline: ['HISSA TEEN', 'SAMANDAR'], world: 'shallow' } }));
+  const l = spawnSync(process.execPath, [path.join(HERE, 'localize.mjs'), srcP, '--lang', 'ur', '--lines', lp, '--voice', 'v', '--out', path.join(tmpProj, 'tone-ur')], { encoding: 'utf8', cwd: ROOT });
+  const lo = (l.stdout || '') + (l.stderr || '');
+  if (l.status !== 0) throw new Error('localize failed: ' + lo.slice(-600));
+  if (!/m: unit ",000\+ YEARS" became " SAAL".*loses "000\+"/.test(lo)) throw new Error('unit that lost its digits not warned:\n' + lo);
+  if (!/m: label "JITNE AJDAAD CHAHIYEIN" over 12 letters/.test(lo) || /"ZINDA"/.test(lo)) throw new Error('long label not warned (or a short one was):\n' + lo);
+  const S = JSON.parse(fs.readFileSync(path.join(tmpProj, 'tone-ur', 'reel.json'), 'utf8')).scenes;
+  if (S[1].world?.preset !== 'void' || S[2].world !== 'shallow' || !/1 chapter card\(s\) moved to the dark "void" world \(ch\)/.test(lo)) throw new Error('chapter card worlds: ' + JSON.stringify([S[1].world, S[2].world]) + '\n' + lo);
+  // 30: suspect pictures in a world scene take the actors' style; one drawn before that is still found
+  const sp = path.join(tmpProj, 'sus'); fs.mkdirSync(path.join(sp, 'art', 'gen'), { recursive: true });
+  const g = spawnSync(process.execPath, ['--input-type=module', '-e', `import { collect, genKey, resolveGenerated } from './scripts/imagegen.mjs'; import fs from 'node:fs';
+    const mk = () => [{ id: 'a', theme: 'dark', overlays: [{ type: 'suspects', items: [{ text: 'Shark', image_prompt: 'a shark' }] }] }];
+    const w = collect({ world: 'deep', scenes: mk() })[0].spec.image_style, none = collect({ scenes: mk() })[0].spec.image_style ?? 'none';
+    const old = genKey({ image_prompt: 'a shark' }, 'dark', {}, ${JSON.stringify(sp)}); fs.copyFileSync(${JSON.stringify(path.join(ROOT, 'assets', 'ai-images-test.png'))}, old.base + '.png');
+    const sc = mk(); resolveGenerated(sc, ${JSON.stringify(sp)}, {}, null, null, { world: 'deep' });
+    console.log(JSON.stringify({ w, none, img: sc[0].overlays[0].items[0].image || '' }));`], { encoding: 'utf8', cwd: ROOT });
+  const G = JSON.parse((g.stdout || '{}').trim().split('\n').pop() || '{}');
+  if (G.w !== 'flat' || G.none !== 'none' || !/^art\/gen\/a-shark-/.test(G.img || '')) throw new Error('suspect card style: ' + JSON.stringify(G) + g.stderr);
+  return `kelp ${kelp.join('/')} px (deep/abyss/weed false), light chapter card flagged and moved to void, unit + label warned, suspects ${G.w} (older picture found)`;
+});
 t('suspect cards crossed out and revealed, actors chase and flee each other, list-shaped stories get advice', () => {
   const proj = path.join(tmpProj, 'acts'); fs.mkdirSync(path.join(proj, 'art'), { recursive: true });
   fs.writeFileSync(path.join(proj, 'art', 'red.svg'), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 90 30"><rect width="90" height="30" fill="#E02020"/></svg>');

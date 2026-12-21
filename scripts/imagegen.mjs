@@ -144,6 +144,11 @@ export function collect(reel) {
       }
       for (const k of Object.keys(o)) if (k !== 'svg') visit(o[k]);
     };
+    // suspect cards in a world scene sit among the actors: same picture style (a reel's older pictures are still found)
+    const wld = s.world !== undefined ? s.world : reel.world;
+    if ((wld && wld !== 'none') || (Array.isArray(s.actors) && s.actors.length))
+      for (const ov of [s.overlays, ...(Array.isArray(s.beats) ? s.beats.map(b => b && b.overlays) : [])]) for (const o of [].concat(ov || []))
+        if (o && o.type === 'suspects') for (const it of [].concat(o.items || [])) if (it && typeof it === 'object' && it.image_prompt && !it.image_style) { it.image_style = s.actor_style || reel.actor_style || 'flat'; it._style_auto = true; }
     visit(s.visual); visit(s.overlays); visit(s.beats);
     if (Array.isArray(s.actors)) {       // world actors: flat cut-outs unless a style is given
       for (const a of s.actors) if (a && typeof a === 'object' && a.image_prompt && !a.image_style) a.image_style = s.actor_style || reel.actor_style || 'flat';
@@ -202,10 +207,12 @@ export function makeCharacterResolver(characters, proj, cfg) {
 // Fallback chain, always: generated image → the object's svg_file → a matching library drawing → nothing (warned).
 export function resolveGenerated(scenes, proj, cfg = {}, characters = null, format = null, reelOpts = {}) {
   const missing = [], who = makeCharacterResolver(characters, proj, cfg);
-  // reelOpts: the reel's look and ink_style, so shots pick the same picture style here as when imagegen drew them
-  for (const it of collect({ scenes, format, look: reelOpts.look, ink_style: reelOpts.ink_style })) {
+  // reelOpts: the reel's look, ink_style, actor_style and world, so pictures get the same style here as when imagegen drew them
+  for (const it of collect({ scenes, format, ...reelOpts })) {
     it.spec = who(it);
-    const k = genKey(it.spec, it.theme, cfg, proj), f = findGenerated(k.base);
+    let k = genKey(it.spec, it.theme, cfg, proj), f = findGenerated(k.base);
+    if (!f && it.target._style_auto) {               // drawn before suspect cards took the actors' style
+      const k0 = genKey({ ...it.spec, image_style: undefined }, it.theme, cfg, proj), f0 = findGenerated(k0.base); if (f0) { k = k0; f = f0; } }
     const o = it.target;
     if (it.ink) { if (f) o.image = path.relative(proj, f).replace(/\\/g, '/'); else missing.push(`${it.scene}: ${it.spec.image_prompt} → ink shot (left out until it is generated)`); continue; }
     if (it.key !== 'bg_image' && !o.svg_file && !o.svg) { const lib = libraryFallback(it.spec.image_prompt); if (lib) o.svg_file = lib; }

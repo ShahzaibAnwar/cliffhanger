@@ -1525,20 +1525,21 @@
     if (kind === 'sea') s._ground.sea = Y; else s._ground.y = Y;
     const C = c => mixHex(c, '#000000', k), C2 = (c, m, f) => mixHex(mixHex(c, m, f), '#000000', k);
     const X0 = -140, X1 = W + 140, layers = [];
-    const layer = (speed, z) => { const d = h('div', 'w-layer', w); d.style.zIndex = z || 0;
+    // each layer is named (data-part="kelp"), so a reel's css can reach one: .w-layer[data-part=kelp] { display: none }
+    const layer = (speed, part) => { const d = h('div', 'w-layer', w); d.dataset.part = part; d.style.zIndex = 0;
       const svg = sv('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, overflow: 'visible' }, d); layers.push({ el: d, speed }); return svg; };
     const grad = (svg, id, stops) => { const defs = sv('defs', {}, svg), lg = sv('linearGradient', { id, x1: 0, y1: 0, x2: 0, y2: 1 }, defs);
       stops.forEach(([o_, c]) => sv('stop', { offset: o_, 'stop-color': c }, lg)); return `url(#${id})`; };
     const sid = s.id + '-' + kind + n;
     // a sky over land or sea when the preset is an underwater one (the gradient would look like water)
     if (kind !== 'seabed' && UNDERWATER[o.preset]) {
-      const sky = layer(0); sv('rect', { x: X0, y: -10, width: X1 - X0, height: Y + 20, fill: grad(sky, sid + 'sky', [[0, C('#5f8fae')], [0.7, C('#a9c6d4')], [1, C('#d7e3e2')]]) }, sky);
+      const sky = layer(0, 'sky'); sv('rect', { x: X0, y: -10, width: X1 - X0, height: Y + 20, fill: grad(sky, sid + 'sky', [[0, C('#5f8fae')], [0.7, C('#a9c6d4')], [1, C('#d7e3e2')]]) }, sky);
     }
     const sway = [];
     if (kind === 'sea') {
-      const far = layer(2); if (g.land !== false) far.appendChild(sv('path', { d: ridge(X0, X1, Y - H * 0.018, H * 0.012, 9, seed, false), fill: C2('#4d6a6e', '#000', 0.25), opacity: 0.55 }));
-      const sea = layer(0); sv('rect', { x: X0, y: Y, width: X1 - X0, height: H - Y + 10, fill: grad(sea, sid + 'water', [[0, C('#3f8aa0')], [0.35, C('#1e5b70')], [1, C('#082633')]]) }, sea);
-      const waves = layer(9);
+      const far = layer(2, 'far'); if (g.land !== false) far.appendChild(sv('path', { d: ridge(X0, X1, Y - H * 0.018, H * 0.012, 9, seed, false), fill: C2('#4d6a6e', '#000', 0.25), opacity: 0.55 }));
+      const sea = layer(0, 'water'); sv('rect', { x: X0, y: Y, width: X1 - X0, height: H - Y + 10, fill: grad(sea, sid + 'water', [[0, C('#3f8aa0')], [0.35, C('#1e5b70')], [1, C('#082633')]]) }, sea);
+      const waves = layer(9, 'waves');
       for (let j = 0; j < 7; j++) { const yy = Y + (H - Y) * (0.04 + 0.13 * j * j / 6), len = W * (0.1 + 0.12 * rnd(seed + j * 5));
         const x = X0 + rnd(seed + j * 2.9) * (X1 - X0 - len);
         sv('path', { d: `M ${x.toFixed(0)} ${yy.toFixed(0)} q ${(len / 4).toFixed(0)} -5 ${(len / 2).toFixed(0)} 0 t ${(len / 2).toFixed(0)} 0`, fill: 'none', stroke: C('#cfeaf0'), 'stroke-width': 2.5 - j * 0.25, opacity: (0.42 - j * 0.04).toFixed(2), 'stroke-linecap': 'round' }, waves); }
@@ -1549,44 +1550,45 @@
         fr.style.background = `linear-gradient(180deg,${C('#2f7d93')} 0%,${C('#1e5b70')} 55%,transparent 100%)`;
       }
     } else if (kind === 'seabed') {
-      const far = layer(2); far.appendChild(sv('path', { d: ridge(X0, X1, Y - H * 0.07, H * 0.05, 7, seed, false), fill: C2('#2f5a66', '#0e3a4e', 0.3), opacity: 0.75 }));
-      const kelp = layer(4);
-      for (let j = 0; j < 14; j++) { const x = X0 + 60 + rnd(seed + j * 4.3) * (X1 - X0 - 120), hh = H * (0.12 + 0.22 * rnd(seed + j * 7.1));
+      const far = layer(2, 'far'); far.appendChild(sv('path', { d: ridge(X0, X1, Y - H * 0.07, H * 0.05, 7, seed, false), fill: C2('#2f5a66', '#0e3a4e', 0.3), opacity: 0.75 }));
+      // "weed": false: a bare floor (the deep sea floor grows no kelp; off by default in the "abyss" world)
+      const kelp = layer(4, 'kelp'), weed = g.weed != null ? g.weed !== false : o.preset !== 'abyss';
+      for (let j = 0; weed && j < 14; j++) { const x = X0 + 60 + rnd(seed + j * 4.3) * (X1 - X0 - 120), hh = H * (0.12 + 0.22 * rnd(seed + j * 7.1));
         if (Math.abs(x - W / 2) < W * 0.16) continue;                       // leave the middle for the actors
         const gr = sv('g', {}, kelp), col = C2('#4f8a5a', '#1d4a5a', 0.25);
         for (let b = 0; b < 4; b++) sv('path', { d: `M ${x + b * 9} ${Y + 4} q ${(rnd(seed + j + b) - 0.5) * 50} ${-hh / 2} ${(rnd(seed + j * 3 + b) - 0.5) * 36} ${-hh * (0.7 + 0.3 * rnd(seed + b))}`, fill: 'none', stroke: col, 'stroke-width': 11 - b * 2, 'stroke-linecap': 'round', opacity: 0.85 }, gr);
         gr.style.transformOrigin = `${x}px ${Y}px`; gr.style.transformBox = 'view-box'; sway.push({ el: gr, ph: rnd(seed + j) * 6, a: 2 + 3 * rnd(seed + j * 9) }); }
-      const bed = layer(6); bed.appendChild(sv('path', { d: ridge(X0, X1, Y, H * 0.018, 10, seed + 5, false), fill: grad(bed, sid + 'sand', [[0, C2('#c4ae80', '#2a6a7a', 0.3)], [1, C2('#6d6249', '#0b2a35', 0.45)]]) }));
+      const bed = layer(6, 'bed'); bed.appendChild(sv('path', { d: ridge(X0, X1, Y, H * 0.018, 10, seed + 5, false), fill: grad(bed, sid + 'sand', [[0, C2('#c4ae80', '#2a6a7a', 0.3)], [1, C2('#6d6249', '#0b2a35', 0.45)]]) }));
       for (let j = 0; j < 6; j++) { const x = X0 + rnd(seed + j * 6.7) * (X1 - X0), r = 18 + 40 * rnd(seed + j * 2.3);
         if (Math.abs(x - W / 2) < W * 0.12) continue;
         sv('ellipse', { cx: x.toFixed(0), cy: (Y + r * 0.25).toFixed(0), rx: r.toFixed(0), ry: (r * 0.55).toFixed(0), fill: C2('#59605e', '#1d4a5a', 0.35) }, bed); }
     } else if (kind === 'ice') {
-      const far = layer(2); far.appendChild(sv('path', { d: ridge(X0, X1, Y - H * 0.12, H * 0.05, 8, seed, true), fill: C('#c9dce6'), opacity: 0.75 }));
-      const shelf = layer(6); shelf.appendChild(sv('path', { d: ridge(X0, X1, Y, H * 0.006, 12, seed + 3, false), fill: grad(shelf, sid + 'ice', [[0, C('#f2f8fb')], [0.25, C('#cfe3ee')], [1, C('#7fa7bf')]]) }));
+      const far = layer(2, 'far'); far.appendChild(sv('path', { d: ridge(X0, X1, Y - H * 0.12, H * 0.05, 8, seed, true), fill: C('#c9dce6'), opacity: 0.75 }));
+      const shelf = layer(6, 'shelf'); shelf.appendChild(sv('path', { d: ridge(X0, X1, Y, H * 0.006, 12, seed + 3, false), fill: grad(shelf, sid + 'ice', [[0, C('#f2f8fb')], [0.25, C('#cfe3ee')], [1, C('#7fa7bf')]]) }));
       for (let j = 0; j < 8; j++) { const x = X0 + rnd(seed + j * 3.3) * (X1 - X0);
         sv('path', { d: `M ${x.toFixed(0)} ${(Y + 8).toFixed(0)} l ${((rnd(seed + j) - 0.5) * 30).toFixed(0)} ${(H * (0.04 + 0.08 * rnd(seed + j * 2))).toFixed(0)}`, stroke: C('#9dbfd1'), 'stroke-width': 2, opacity: 0.7 }, shelf); }
     } else if (kind === 'forest') {
       const tree = (svg, x, base, hh, col) => { const wv = hh * (0.32 + 0.12 * rnd(x));
         sv('path', { d: `M ${(x - wv).toFixed(0)} ${base.toFixed(0)} L ${x.toFixed(0)} ${(base - hh).toFixed(0)} L ${(x + wv).toFixed(0)} ${base.toFixed(0)} Z`, fill: col }, svg);
         sv('rect', { x: (x - hh * 0.03).toFixed(0), y: base.toFixed(0), width: (hh * 0.06).toFixed(0), height: (hh * 0.12).toFixed(0), fill: col }, svg); };
-      const far = layer(2), farCol = C2('#3e5d4c', '#9fb7b0', 0.35);
+      const far = layer(2, 'far'), farCol = C2('#3e5d4c', '#9fb7b0', 0.35);
       for (let x = X0; x < X1; x += 26 + 30 * rnd(seed + x)) tree(far, x, Y - H * 0.02, H * (0.1 + 0.08 * rnd(seed + x * 0.3)), farCol);
-      const ground = layer(6); ground.appendChild(sv('path', { d: ridge(X0, X1, Y, H * 0.012, 9, seed + 2, false), fill: grad(ground, sid + 'soil', [[0, C('#3f5a37')], [1, C('#1c2617')]]) }));
-      const near = layer(10), nearCol = C('#16261b');
+      const ground = layer(6, 'ground'); ground.appendChild(sv('path', { d: ridge(X0, X1, Y, H * 0.012, 9, seed + 2, false), fill: grad(ground, sid + 'soil', [[0, C('#3f5a37')], [1, C('#1c2617')]]) }));
+      const near = layer(10, 'near'), nearCol = C('#16261b');
       for (const x of [X0 + 40, X0 + 150, W * 0.08, W * 0.9, X1 - 150, X1 - 40]) tree(near, x, Y + H * 0.06, H * (0.42 + 0.18 * rnd(seed + x)), nearCol);
     } else if (kind === 'beach') {
-      const sea = layer(1), top = Y - H * 0.13;
+      const sea = layer(1, 'water'), top = Y - H * 0.13;
       sv('rect', { x: X0, y: top, width: X1 - X0, height: Y - top + 30, fill: grad(sea, sid + 'water', [[0, C('#4f93a6')], [1, C('#2d6f83')]]) }, sea);
       sv('rect', { x: X0, y: top - 1.5, width: X1 - X0, height: 3, fill: C('#e6f4f6'), opacity: 0.5 }, sea);
-      const sand = layer(6); sand.appendChild(sv('path', { d: ridge(X0, X1, Y, H * 0.008, 10, seed, false), fill: grad(sand, sid + 'sand', [[0, C('#d9c7a0')], [1, C('#a98d62')]]) }));
+      const sand = layer(6, 'sand'); sand.appendChild(sv('path', { d: ridge(X0, X1, Y, H * 0.008, 10, seed, false), fill: grad(sand, sid + 'sand', [[0, C('#d9c7a0')], [1, C('#a98d62')]]) }));
       sand.appendChild(sv('path', { d: ridge(X0, X1, Y + 6, H * 0.006, 10, seed + 2, false).replace(/L [^L]*Z$/, ''), fill: 'none', stroke: C('#eef6f2'), 'stroke-width': 4, opacity: 0.55 }));
       for (let j = 0; j < 10; j++) { const x = X0 + rnd(seed + j * 3.7) * (X1 - X0), yy = Y + H * 0.04 + rnd(seed + j * 5.3) * (H - Y) * 0.8;
         sv('ellipse', { cx: x.toFixed(0), cy: yy.toFixed(0), rx: (6 + 10 * rnd(seed + j)).toFixed(0), ry: (3 + 4 * rnd(seed + j * 2)).toFixed(0), fill: C('#8f7a55'), opacity: 0.45 }, sand); }
     } else if (kind === 'desert' || kind === 'grass') {
       const pal = kind === 'desert' ? ['#d9b98a', '#c99a62', '#a8743f'] : ['#7f9c7a', '#5d7f52', '#3f5f35'];
-      const a = layer(2); a.appendChild(sv('path', { d: ridge(X0, X1, Y - H * 0.1, H * 0.04, 5, seed, false), fill: C2(pal[0], '#cfd8dc', 0.3) }));
-      const b = layer(5); b.appendChild(sv('path', { d: ridge(X0, X1, Y - H * 0.04, H * 0.03, 6, seed + 4, false), fill: C(pal[1]) }));
-      const c = layer(8); c.appendChild(sv('path', { d: ridge(X0, X1, Y, H * 0.015, 8, seed + 8, false), fill: C(pal[2]) }));
+      const a = layer(2, 'far'); a.appendChild(sv('path', { d: ridge(X0, X1, Y - H * 0.1, H * 0.04, 5, seed, false), fill: C2(pal[0], '#cfd8dc', 0.3) }));
+      const b = layer(5, 'mid'); b.appendChild(sv('path', { d: ridge(X0, X1, Y - H * 0.04, H * 0.03, 6, seed + 4, false), fill: C(pal[1]) }));
+      const c = layer(8, 'near'); c.appendChild(sv('path', { d: ridge(X0, X1, Y, H * 0.015, 8, seed + 8, false), fill: C(pal[2]) }));
       if (kind === 'grass') for (let j = 0; j < 40; j++) { const x = X0 + rnd(seed + j * 1.9) * (X1 - X0), yy = Y + H * 0.02 + rnd(seed + j * 4.4) * (H - Y) * 0.8;
         sv('path', { d: `M ${x.toFixed(0)} ${yy.toFixed(0)} l -4 -14 M ${x.toFixed(0)} ${yy.toFixed(0)} l 3 -17 M ${x.toFixed(0)} ${yy.toFixed(0)} l 8 -11`, stroke: C('#2f4a28'), 'stroke-width': 2.5, 'stroke-linecap': 'round', opacity: 0.6 }, c); }
     }
@@ -1635,7 +1637,8 @@
           p.el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)${wo.kind === 'rain' ? ' rotate(10deg)' : ''}`; } });
     }
     // front: big dark shapes close to the camera that slide past the actors (parallax depth)
-    const fk = o.front === true ? ({ seabed: 'kelp', forest: 'trees', ice: 'ice', sea: null, beach: 'rocks', desert: 'rocks', grass: 'rocks' }[gk] || (UNDERWATER[o.preset] ? 'kelp' : 'rocks')) : o.front;
+    const g0 = groundList(o)[0] || {}, bare = gk === 'seabed' && (g0.weed === false || (g0.weed == null && o.preset === 'abyss'));
+    const fk = o.front === true && bare ? 'rocks' : o.front === true ? ({ seabed: 'kelp', forest: 'trees', ice: 'ice', sea: null, beach: 'rocks', desert: 'rocks', grass: 'rocks' }[gk] || (UNDERWATER[o.preset] ? 'kelp' : 'rocks')) : o.front;
     if (fk && ['kelp', 'rocks', 'trees', 'ice'].includes(fk)) {
       const L = h('div', 'w-fore', sh), svg = sv('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, overflow: 'visible' }, L);
       const col = mixHex(mixHex(cols[2], '#000000', 0.55), '#000000', k * 0.5), seed = 41, shapes = [];
@@ -2184,7 +2187,7 @@
   const SUBY = SUB ? (SUB.y != null && SUB.y + (SUB.size || 60) * 2.5 <= H ? SUB.y : (WIDE ? H - 200 : 1500)) : 0;
   let subsEl = null, subCur = null;
   if (SUB && (D.subs || []).length) {
-    subsEl = h('div', 'subs ' + (SUB.style || 'word'), stage);
+    subsEl = h('div', 'subs ' + (SUB.style || 'word') + (SUB.backing === true ? ' backed' : ''), stage);
     subsEl.style.top = (SUBY) + 'px';
     if (SUB.size) subsEl.style.fontSize = SUB.size + 'px';
   }

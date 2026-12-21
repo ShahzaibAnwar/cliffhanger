@@ -65,7 +65,13 @@ Two at once: `"ground": ["sea", "seabed"]` puts the waterline high (30 %) and th
 top (`"stand": "surface"`) while a drill, a wreck or a diver works on the floor far below (`"stand": true`).
 
 Options: `{ "kind": "sea", "line": 0.5, "seed": 2, "land": false }` (`line`: the ground or waterline height as a
-share of the frame, default sea 0.44, beach 0.7, seabed/forest/grass 0.8; `seed`: another layout; `land: false`: no far coast).
+share of the frame, default sea 0.44, beach 0.7, seabed/forest/grass 0.8; `seed`: another layout; `land: false`: no far coast;
+`weed: false`: a bare seabed with no kelp, the default in the `abyss` world, where nothing grows; `"front": true` then passes rocks).
+Each ground layer is named, so a reel's `css` can change one: `.w-layer[data-part=kelp] { display: none }`. Names: `sky`,
+`far`, `water`, `waves`, `kelp`, `bed`, `shelf`, `ground`, `near`, `sand`, `mid`.
+On a light world (`shallow`, `desert`, `dusk`, light `colors`, or an `ice` / `beach` / `desert` ground) burned captions get a
+dark box behind each line (`"subtitles": { "backing": false }` turns it off, `true` turns it on anywhere), and the check
+"Chapter cards are readable" names centred chapter cards whose red line is lost on it: give them `"world": "void"`.
 Over an underwater preset, `sea`, `ice`, `forest`, `desert` and `grass` add a sky and turn off the light shafts and
 plankton. The engagement check fails "Scenes show a setting" when a ship, tree, animal or person sits in an empty
 field, and names the ground to add.
@@ -156,7 +162,7 @@ All take `at` (a time spec: `"word:…"`), and most take `on: "<actor id>"` to r
 | `line` | `text`, `style`: `red`, `size`, `color` | the one big line of a scene, underlined by a red marker stroke: "IT NEVER STOPPED GROWING" |
 | `facts` | `items` (strings or `{text, at, red}`), `gap`, `red_last` | facts stacking one by one; the last one lands red |
 | `checklist` | `items` (`{text, at, mark: "cross"}`) | ticks (or red crosses) drawn in |
-| `suspects` | `title`, `items` (`{text, image \| actor \| image_key, in, out, reveal, answer}`), `gap`, `card_w` | "most people think…" as cards: the usual answers appear one by one, each is crossed out in red at its `out` cue, and a hidden card (`reveal`) shows "?" until its cue, then the real answer (`answer`) with its picture |
+| `suspects` | `title`, `items` (`{text, image \| actor \| image_key \| image_prompt, in, out, reveal, answer}`; an `image_prompt` gets the actors' style, `flat` unless `actor_style` says), `gap`, `card_w` | "most people think…" as cards: the usual answers appear one by one, each is crossed out in red at its `out` cue, and a hidden card (`reveal`) shows "?" until its cue, then the real answer (`answer`) with its picture |
 | `echo` | `on` (the actor that pings), `to` (the one it finds), `pings` (cues, or `at`), `travel` (0.9 s), `color`, `sfx` / `echo_sfx` (`false` for none) | echolocation: a ring spreads from one actor to the other, which glows, and a fainter dashed echo comes back, each with a ping |
 | `lineup` | `subject` (`{text, shape, size}`: size in metres, or left out to read it from the narration: "eighteen metres long", "60 feet"), or `items` (`[{text, shape, size, subject}]`), `title`, `unit` (`m`/`ft`), `gap` | a size line-up: the subject in red next to things viewers know, all to one scale on a ground line, smallest first; with only a subject it adds a person and the nearest references below and above it, measured the same way (long things with long things: car, bus, blue whale, jumbo jet; tall with tall: house, tree, Big Ben, Eiffel Tower, Burj Khalifa). Shapes: person (diver, you), car, bus, whale, shark (megalodon), dino (T. rex), plane, house, tree, tower, box. Render points at scenes that say a size without one |
 | `rings` | `on` or `x`,`y`, `r`, `n`, `period`, `dir` (`right`/`left`/`up`/`down` or degrees: arcs instead of circles), `spread`, `color`, `until` | sonar pings, sound, a heartbeat, a signal |

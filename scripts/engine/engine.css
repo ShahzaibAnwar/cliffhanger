@@ -194,6 +194,7 @@ html,body{width:1080px;height:1920px;overflow:hidden;background:#000}
 .subs i.on{opacity:1}
 .subs.word i.now{color:var(--hl)}
 .subs.line i{opacity:1}
+.subs.backed .sl{background:rgba(12,14,18,.74);padding:8px 26px 2px;border-radius:16px;box-shadow:0 10px 26px rgba(0,0,0,.28)}
 .subs.tape .sl{background:var(--tape);padding:10px 22px 6px;box-shadow:0 10px 24px rgba(0,0,0,.3);transform-origin:50% 50%}
 .subs.tape i{color:var(--ink);-webkit-text-stroke:0;text-shadow:none;opacity:.35;margin:0 .04em}
 .subs.tape i{color:#1B1A18}.subs.tape i.on{opacity:1}.subs.tape i.now{color:var(--accent)}

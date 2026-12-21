@@ -276,7 +276,7 @@ for a marker-scribble wipe anywhere (`transition_color` sets its colour; default
 
 ## Reel-level extras
 
-- `"subtitles": { "burn": true, "style": "word"|"karaoke"|"pop"|"box"|"tape"|"line"|"ink"|"clean", "y": 1500, "size": 60, "max_words": 4, "lang": "auto"|"vo" }`
+- `"subtitles": { "burn": true, "style": "word"|"karaoke"|"pop"|"box"|"tape"|"line"|"ink"|"clean", "y": 1500, "size": 60, "max_words": 4, "lang": "auto"|"vo", "backing": "auto"|true|false }` (`backing`: a dark box behind each line; `auto` puts it on light worlds)
   (karaoke: a colour fill sweeps through each word · pop: words pop in, one key word per caption (two in long ones; headline words first) bigger and highlighted · box: the
   spoken word in an accent box; captions take the accent of the scene's look, kept readable on the tape and in the box). See them all in `gallery/index.html`. `y` defaults to 1500 on 9:16 and just above
   the player bar on 16:9; a `y` that doesn't fit the canvas is ignored. Stills are taken while a caption is showing, and the stills report lists each frame's caption text.

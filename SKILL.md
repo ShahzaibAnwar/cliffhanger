@@ -343,6 +343,9 @@ Keep technical words in English where people say them that way.
 - **Punch lines in verb-final languages:** when the headline's punch word comes in the second half of the translated
   line (Urdu, Hindi), localize sets `"punch_at": 0.6` so the punch line shows early instead of line 1 sitting alone;
   `"punch_at"` or `"headline_static"` in the lines file overrides it.
+- **Checks on the translated text:** a meter or counter `unit` that loses its digits or `+` (",000+ YEARS" → "SAAL" shows
+  500 instead of 500,000+) and a `labels` entry over 12 letters (3D bars and clips: long labels run into each other) are
+  warned. A centred chapter card on a light world moves to the dark `void` world unless the lines file sets `"world"`.
 - **Another channel:** a top-level `"reel"` block in `lines.<lang>.json` (or `--brand brand.json`, one file per
   channel) sets `brand`, `series`, `cover`, `css`, `title`… With `--out` in the other channel's folder, the voice
   comes from that folder's `series.json` (then the source's, then your default; `--voice` always wins).

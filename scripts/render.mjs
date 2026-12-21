@@ -18,6 +18,7 @@ import { lintSvg, overflowProbe, overflowMessage } from './artlint.mjs';
 // the hook panel is advice only: if hooks.mjs fails to load (e.g. mid-edit), skip the panel, never the render
 import { gpuClaim, gpuOthers } from './gpu-share.mjs';
 import { lineupItems, sizeFromText } from './lineup.mjs';
+import { isLightWorld } from './world-tone.mjs';
 const SIZE_TIPS = [];                      // scenes that say a size but show no line-up (printed once, with the stills/render notes)
 const HOOKS = await import('./hooks.mjs').catch(e => { console.warn(`  (hook panel skipped: hooks.mjs did not load: ${String(e.message || e).split('\n')[0]})`); return null; });
 
@@ -253,6 +254,8 @@ const sceneCountBeforeBeats = scenes.length;
 
 // burned-in subtitle chunks
 const SUBS = deepMerge({ burn: false, style: 'word', size: 60, max_words: 4, lang: 'auto' }, deepMerge(SETTINGS.subtitles || {}, reel.subtitles || {}));
+// "backing": a dark box behind each caption line; "auto" (the default) turns it on when the reel's world is light
+if (SUBS.backing == null || SUBS.backing === 'auto') SUBS.backing = !['tape', 'ink'].includes(SUBS.style) && isLightWorld(undefined, reel.world, { ground: true });
 function subtitleChunks() {
   const END = /(\.\.\.|[.?!,;:۔؟،।])$/, chunks = [], maxW = SUBS.max_words || 4;
   const sent = tt => { const o = []; let c = []; for (const w of String(tt).split(/\s+/).filter(Boolean)) { c.push(w); if (/(\.\.\.|[.?!۔؟।])$/.test(w)) { o.push(c); c = []; } } if (c.length) o.push(c); return o; };
@@ -321,7 +324,7 @@ function resolveAssets(o) {
 let AI_MISSING = [];
 { // AI illustrations (image_prompt / bg_prompt) → generated files; svg_file stays as fallback
   const { resolveGenerated } = await import('./imagegen.mjs');
-  AI_MISSING = resolveGenerated(scenes, proj, SETTINGS.images || {}, reel.characters || null, reel.format || null, { look: reel.look, ink_style: reel.ink_style });
+  AI_MISSING = resolveGenerated(scenes, proj, SETTINGS.images || {}, reel.characters || null, reel.format || null, { look: reel.look, ink_style: reel.ink_style, actor_style: reel.actor_style, world: reel.world });
   const { resolvePhotos } = await import('./photos.mjs');
   const { resolveClips } = await import('./inbox.mjs');
   AI_MISSING.push(...resolvePhotos(scenes, proj), ...resolveClips(scenes, proj));
@@ -841,6 +844,10 @@ function engagementCheck() {
     add(!nowhere.length, 'Scenes show a setting', nowhere.length ? `${nowhere.length} world scene(s) put a ship, tree, animal or person in an empty field (${nowhere.slice(0, 5).map(c => `${c.id} in "${c.preset}"`).join(', ')})` : 'every subject is somewhere: sea, seabed, land, ice or open water',
       `draw where they are and stand them on it: ${nowhere.slice(0, 4).map(hint).join('; ')} (references/world-look.md, Ground)`);
   }
+  // a centred chapter card on a light world: the red second line almost disappears
+  const pale = scenes.filter(s => s.chapter && s.headline && s.headline_style === 'center' && isLightWorld(s.world, reel.world));
+  if (scenes.some(s => s.chapter && s.headline && s.headline_style === 'center')) add(!pale.length, 'Chapter cards are readable', pale.length ? `${pale.length} chapter card(s) on a light world (${pale.slice(0, 5).map(s => s.id).join(', ')}): the red line is hard to read` : 'every chapter card sits on a dark world',
+    `"world": "void" on those scenes (localize.mjs does this for a language version unless its lines file sets "world")`);
   // 10. the opening follows the recipe of the long-form hits: put the viewer there, state a rule, break it, knock down
   // the usual answer, ask the one question. Scenes can label their beat ("beat": "you" | "rule" | "break" | "myth" | "question").
   {
@@ -1157,7 +1164,7 @@ const encoder = pickEncoder(preview);
 console.log(`gpu: draw = ${gpuName} · encode = ${encoder.name}`);
 { gpuClaim('render', path.basename(proj)); const sd = gpuOthers('sdxl'), rr = gpuOthers('render');
   if (sd.length) console.warn('! local SDXL is making images on the GPU right now: this render will run at about a third of its speed, and the images slow down too. For full speed, let the images finish first.');
-  if (rr.length) console.warn(`! ${rr.length} other render${rr.length > 1 ? 's are' : ' is'} using the GPU (${rr.map(x => x.what).join(', ')}): each will be slower.`); }
+  if (rr.length) console.warn(`! ${rr.length} other render${rr.length > 1 ? 's are' : ' is'} using the GPU (${rr.map(x => x.what).join(', ')}): each runs at about half speed or less, so one after another finishes sooner than side by side.`); }
 for (const w of encoder.why) console.warn(`! GPU encoder skipped → ${w}`);
 const enc = spawn('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', String(fps), '-i', '-',
   ...encoder.args, '-movflags', '+faststart', silent], { stdio: ['pipe', 'inherit', 'inherit'] });
@@ -1197,7 +1204,7 @@ const writer = (async () => {
     if (written % (fps * 5) === 0) {
       const now = Date.now(), el = (now - t0) / 1000, rate = written / Math.max(el, 0.001);
       const recent = (fps * 5) / Math.max((now - (lastTick || t0)) / 1000, 0.001); lastTick = now;
-      if (written > fps * 15 && recent < rate * 0.25 && !slowWarned) { slowWarned = true; console.warn(`\n! rendering slowed to ${recent.toFixed(1)} fps (was ${rate.toFixed(1)}): is the computer going to sleep or overheating? Keep it awake and plugged in.`); }
+      if (written > fps * 15 && recent < rate * 0.25 && !slowWarned) { slowWarned = true; console.warn(`\n! rendering slowed to ${recent.toFixed(1)} fps (was ${rate.toFixed(1)}): ${gpuOthers('render').length ? 'another render started on the GPU: one after another finishes sooner than side by side.' : 'is the computer going to sleep or overheating? Keep it awake and plugged in.'}`); }
       const eta = (nFrames - written) / Math.max(rate, 0.001);
       process.stdout.write(`\rframe ${written}/${nFrames}  ${el.toFixed(0)}s  ${rate.toFixed(1)} fps  ETA ${eta >= 60 ? Math.floor(eta / 60) + 'm ' : ''}${Math.round(eta % 60)}s   `);
     }
