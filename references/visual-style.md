@@ -252,6 +252,11 @@ torn yellow paint block, animated on twos so it feels hand-made. Turn it on with
   SVG, or ask for the object without its label and add the real label as an overlay.
 - `editorial-photo` is a realistic full-bleed style that leaves calm, darker space in the lower third for text
   (photo-scene backgrounds with `bg_prompt`, covers).
+- Everyday people and places in prompts look **Pakistani** unless the story is set somewhere else (a real
+  place, a historical event): Pakistani faces, men in shalwar kameez (or jeans and shirt), women in shalwar kameez
+  with a dupatta, Pakistani homes (iron window grills, ceiling fan, desert cooler, charpai, steel glasses) and
+  streets (qingqi rickshaw, truck-art colours, shuttered shops). Say "Pakistani" in the prompt, and avoid what
+  reads as Indian instead (bindi, sari, yellow-green auto-rickshaw).
 
 ## Real photos and found footage
 
