@@ -25,7 +25,9 @@ channels making this kind of video, reads their recent Shorts and ranks each one
 median** (raw views only rank channel size). `--long` for 16:9, `channels @a @b` for channels the user names,
 `--out <workspace>/outliers.md` to keep the table. Read the top 5 for the *idea and the shape*, never to copy a
 script or visuals; name the formula they share, then put the ideas this channel could make on the slate (mark
-them "outlier-backed"). Public listings only: no sign-in, nothing posted.
+them "outlier-backed"). Public listings only: no sign-in, nothing posted. Before an outlier idea goes on the slate it
+must pass the **skyscraper test** and the **everyone test** (engagement.md, rules 29–30): a bigger number, a rule
+viewers can count, or one named character; and a topic everyone has, not one group. A copied title is not an idea.
 Reading the results: outliers from channels with a median under 1,000 views are hidden as noise (`--min-median 0`
 shows them); `?` marks channels whose recent titles almost never use the topic's words (news, podcasts, kids'
 cartoons that a broad search drags in): drop them with `--on-topic` or `--exclude "BBC,UCLA Health"`. 50×+ on a big

@@ -47,6 +47,12 @@ Research summary dated November 2026; packaging rules added December 2026.
 **Originality (monetization)**
 14. Original narration and visuals per video; vary the hook template across episodes. YouTube excludes
     repetitive/mass-produced content from monetization (Jul 2025); Instagram reduces reach for reposts. [P] (YT3, IG4)
+    A series and a fixed intro are allowed; each video needs its own story inside. What gets flagged is one
+    skeleton under many topics: in a reported case, a channel was refused monetization for "repetitive content" when
+    17 of its 35 videos had the same countdown, the same subscribe line and the same last sentence. Before writing,
+    read the last 5 scripts and change the skeleton (a countdown → a question → one place's story), plus the CTA
+    line and the last sentence. **Swap test:** if the middle of two videos could be swapped and nobody would notice,
+    change the next one's structure. [P/C]
 15. Drawn, step-by-step explanation beats slide-style frames (1.5–2× engagement in lecture video data). [S] (GU)
 
 **Picture and story (world look)**
@@ -84,6 +90,25 @@ Research summary dated November 2026; packaging rules added December 2026.
     size. Use the outliers for topics and shapes, never to copy a script or visuals (rule 14). Naming a title's
     formula describes its words, not why it worked. Ignore multiples from channels with tiny medians (noise) and
     50×+ spikes on brand channels (often paid promotion). `outliers.mjs self` does the same for your own channel. [C]
+29. **Make the proven idea bigger; never re-use its title (the skyscraper test).** Copies of a viral title mostly
+    flop, probably because viewers have already seen it: in one reported case, 12 of 15 channels copying one title
+    got under 500 views, while a channel that made the idea bigger (doubling every hour → ten times every hour) got
+    1M. An outlier idea must pass at least one of three: a **bigger number**; a **rule viewers can count along
+    with** (a cat with 9 lives, one fewer each death; water rising a foot an hour: when does the house go under?);
+    **one named character** the story follows. Passes none → it's a copy; drop it. [C]
+30. **Pick a topic everyone has.** Same channel, same format: "what happens when you drink water" 480K and sleep
+    391K, but exercise 11K and quitting sugar 7.6K. Ask "is this everybody's topic or some people's?" before
+    scripting. A niche topic isn't wrong, its audience is just smaller: widen it to an everyday act everyone does
+    (exercise → climbing stairs). Platforms don't give the reason; this is a pattern across one channel. [C]
+
+**When a video stays under ~10 views**
+31. That is distribution, not the hook or the edit: the platform barely showed it. A weak video still gets a few
+    hundred test views on a healthy account. Check before changing the content: the video's **impressions /
+    "shown in feed" / reach** (if near zero, nobody saw the first second); the account's status page (Instagram and
+    Facebook: Account Status → "recommendation eligibility"; YouTube Studio: Channel → Feature eligibility and any
+    strikes); posts carrying another app's watermark or the same file reposted across pages; a missing AI or
+    synthetic-content label where the platform asks for one; brand-new accounts that post many videos in a burst.
+    Fix the account first; then use rules 29–30 for topics and `outliers.mjs self` for what works on this channel. [P/C]
 
 ## Myths to avoid
 - "85% watch muted": a 2016 Facebook-publisher figure. TikTok/Reels are sound-on, and muted Reels are shown less.
