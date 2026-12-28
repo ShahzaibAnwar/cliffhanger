@@ -23,6 +23,12 @@ Research summary dated November 2026; packaging rules added December 2026.
 4. ✓ A new visual (cut, illustration or large motion) every 2.5–4 s; nothing held over 5 s (8 s on 16:9
    long-form; a beat, or a cut-in such as a lens, stamp or chip popping in mid-line, starts a new stretch); average shot not under 2 s. Measured TikToks average one cut per ~2.7 s; in a 242-viewer
    experiment, ~1.9 s per shot cancelled the gain in continued watching, which peaked at 3–5 s. [S] (DH)
+32. ✓ Long videos (16:9): **the picture itself changes** every 7 s or less on average, and none stays over 12 s. Labels,
+    pills and lists that pop up over the same picture don't count. Real case: a 9-minute video scored "3.8 s per
+    visual" while its pictures really stayed 8.4 s. Add a beat with a close-up, a place, a person, footage or a
+    comparison. [C]
+33. ◆ **Variety:** one picture (the same map, the same 3D scene) fills at most about 40 % of a long video; the report
+    names the most used one. Alternate wide map → object close-up → person or place → comparison. [C]
 5. Connect consecutive shots (same object, a word that bridges): unrelated cuts cost attention and recall. [S] (L)
 
 **Length and signals**
@@ -65,13 +71,20 @@ Research summary dated November 2026; packaging rules added December 2026.
 27. ◆ Long videos re-hook about every 90 s: a line that pulls the viewer on, a new question or a chapter. The report
     prints the longest gap and where to add one when it runs past 2:00 (advice, not scored). A cold open (2–3 s of the
     climax first) counts as the opening picture. [C]
+34. ✓ **The picture agrees with the voice.** The stills run warns about a tick on something the line denies ("it wasn't
+    lava" + ✓ LAVA: use `"mark": "cross"`), a move inside a clip that starts under 1.6 s before the cut (a bar that only begins to
+    rise), people standing on open water, and a label over a face. Check by eye as well: a bar or counter ends on
+    the number being said, an arrow follows the true route, nothing lives where it can't (no kelp or fish in
+    lightless or oxygen-free water: `"seabed"` draws kelp in the `deep` preset: use the `abyss` preset, or `"weed": false` on the ground), and sizes are believable
+    (a person is smaller than their boat). [C]
 28. ◆ The hook panel scores English, Urdu and Hindi openings, each with its own words (Urdu numbers spelled out,
     آپ / आप, polite commands). A heuristic: it catches flat, vague or self-answering lines, not which good hook wins. [C]
 
 **Long-form YouTube (16:9)**
 16. Deliver the title's promise in the first 30 s (YouTube shows the share still watching at 0:30). [P] (YT4)
 17. Chapters: first at 0:00, at least 3, each ≥ 10 s (`chapters.txt` is checked). [P] (YT5)
-18. ✓ End screens run 5–20 s in the final 20 s: give the end card `"min": 18`. [P] (YT6)
+18. ✓ End screens run 5–20 s in the final 20 s: give the end card `"min": 10`–`12`. Go longer only when the voice still
+    says something new over it: a silent 18 s card is 18 s of people leaving. [P] (YT6) / [C]
 
 **Packaging: title + cover (checked by `package.mjs`, marked ◆)**
 19. ◆ Titles are capped at 100 characters. [P] (YT7) Put the subject first and keep the title near 60 characters:

@@ -298,6 +298,10 @@ Settings: `render.gpu` (`auto` · `nvidia` · `amd` · `apple` · `intel` · `of
 hot or loud, use `--cool` (or `render.profile: "cool"`): 3 tabs, about half the speed; the load line at the end of
 each render shows where the work went. Read
 `out/contact.jpg` and spot-check 2–3 frames with `--at`, including one mid-transition, before delivering.
+Videos with clips are also scanned for pictures out of order: `! N frame(s) look out of order` names the scenes; watch
+those seconds before posting (`node scripts/picturecheck.mjs jumps <video.mp4>` scans any finished file). Clips are
+loaded only while their scene is on screen, so a video with 40 clips renders as steadily as one with three.
+Fix every "picture doesn't match the voice" line of the stills run (engagement.md, rule 34) before the full render.
 
 - **Subtitles**: `subtitles.burn` (settings or reel) burns word-by-word captions in; Urdu/Hindi cuts show
   Roman text. They move up automatically when a chip sits at the bottom.

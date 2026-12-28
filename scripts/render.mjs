@@ -17,6 +17,7 @@ import { alignWords } from './align.mjs';
 import { lintSvg, overflowProbe, overflowMessage } from './artlint.mjs';
 // the hook panel is advice only: if hooks.mjs fails to load (e.g. mid-edit), skip the panel, never the render
 import { gpuClaim, gpuOthers } from './gpu-share.mjs';
+import { wrongTicks, lateCues, picturePace, samePicture, onWater, scanJumps } from './picturecheck.mjs';
 import { lineupItems, sizeFromText } from './lineup.mjs';
 import { isLightWorld } from './world-tone.mjs';
 const SIZE_TIPS = [];                      // scenes that say a size but show no line-up (printed once, with the stills/render notes)
@@ -27,6 +28,7 @@ const args = process.argv.slice(2);
 const proj = path.resolve(args.find(a => !a.startsWith('--')) || '.');
 const flag = n => args.includes('--' + n);
 const opt = (n, d) => { const i = args.indexOf('--' + n); return i >= 0 ? args[i + 1] : d; };
+if (flag('at') && !String(opt('at') || '').split(',').some(x => x.trim() && Number.isFinite(+x))) { console.error('--at needs times in seconds, e.g. --at 3.2,7.5'); process.exit(1); }
 // never stop silently: an error, or a wait that can never finish (a download or the browser hanging up), is printed on
 // both stdout and stderr (output is often piped through grep) and the exit code is non-zero
 let FINISHED = false;
@@ -695,7 +697,8 @@ const WORLDCHK = await page.evaluate(() => (window.__worldCheck ? window.__world
 if (fellBack) console.warn(`! ${fellBack} image(s) failed to load in the browser; their hand-drawn fallback was used.`);
 const cdp = await page.context().newCDPSession(page);
 async function grabOn(pg, session, time, type = 'jpeg', quality = parseInt(opt('quality', '90'), 10)) {
-  await pg.evaluate(tt => window.__seek(tt), time);
+  const late = await pg.evaluate(async tt => { await window.__seek(tt); return window.__late.shift(); }, time);
+  if (late) throw new Error(`the clip ${late.clip} did not reach ${time.toFixed(2)} s in time, so this frame would show an old picture. Close other heavy programs and render again with fewer tabs (--workers 2), or check that the clip plays`);
   const r = await session.send('Page.captureScreenshot', { format: type, quality: type === 'jpeg' ? quality : undefined, optimizeForSpeed: true });
   return Buffer.from(r.data, 'base64');
 }
@@ -753,6 +756,7 @@ function longestStretch(x, end = x.end) {
   for (const t of [...ts, end]) { m = Math.max(m, t - prev); prev = t; }
   return m;
 }
+const main0 = () => scenes.filter(x => !x._beatOf);
 function engagementCheck() {
   const out = [], add = (ok, rule, detail, fix) => out.push({ ok, rule, detail, fix: ok ? undefined : fix });
   const main = scenes.filter(x => !x._beatOf), first = main[0] || {};
@@ -786,6 +790,15 @@ function engagementCheck() {
   const avg = shots.reduce((a, b) => a + b, 0) / Math.max(1, shots.length), longest = longestShot.run;
   add(avg >= 2 && avg <= (WIDE ? 6 : 4.5), 'Visual changes every 2.5–4 s', `average ${avg.toFixed(1)} s per visual`, avg < 2 ? 'slow down: under 2 s per shot lowers retention (too fast to follow)' : 'add "beats" (a new visual mid-line) so something changes every 2.5–4 s');
   add(longest <= cap + 0.5, `No visual held over ${cap} s`, `longest ${longest.toFixed(1)} s: ${longestShot.id}${nHold ? ` (${nHold} intentional hold${nHold > 1 ? 's' : ''} not counted)` : ''}`, 'split the longest scene with beats, or a cut-in (lens, chip, stamp) that appears mid-line ("at": "word:…")');
+  // 4b. long videos: the picture itself must change. A label popping up over the same picture is not a new picture
+  let variety = null;
+  if (WIDE) {
+    const pp = picturePace(scenes, TOTAL, atTime);
+    if (pp) add(pp.avg <= 7 && pp.longest.d <= 12.5, 'The picture itself changes', `a new picture every ${pp.avg.toFixed(1)} s on average, longest ${pp.longest.d.toFixed(1)} s (${pp.longest.id}); labels don't count`,
+      `aim for ≤ 7 s on average and nothing over 12 s: "beats" with another picture, a close-up, footage, or an actor that moves: ${pp.long.filter(x => x.d > 10).slice(0, 8).map(x => `${x.id} ${x.d.toFixed(0)} s`).join(', ') || pp.long.slice(0, 5).map(x => x.id).join(', ')}`);
+    const sp = TOTAL > 120 ? samePicture(scenes, TOTAL) : null;
+    if (sp) variety = { ok: sp.share <= 0.4, detail: `the most used picture (${sp.name}) fills ${Math.round(sp.share * 100)}% of the video`, fix: 'keep one picture under about 40%: swap some of its scenes for a place, a person, an object close-up, footage or a comparison' };
+  }
   // 5. length
   if (!WIDE) add(TOTAL >= 30 && TOTAL <= 90, 'Length 30–90 s (best 45–60)', `${TOTAL.toFixed(0)} s`, TOTAL > 180 ? 'over 3:00 is not shown to non-followers on Reels and is the Shorts maximum: cut it down' : TOTAL < 30 ? 'very short: data favour 30–60 s for reach' : 'aim for 45–60 s; trim weaker beats');
   // 6. narration pace
@@ -829,7 +842,7 @@ function engagementCheck() {
   if (WC.length >= 2) {
     const minFill = WIDE ? 0.05 : 0.07, small = WC.filter(c => Math.max(c.fill, c.group) < minFill);
     add(small.length <= Math.max(1, Math.floor(WC.length * 0.2)), 'Subjects fill the frame',
-      small.length ? `${small.length}/${WC.length} world scenes have a subject under ${Math.round(minFill * 100)}% of the frame (${small.slice(0, 5).map(c => `${c.id} ${(Math.max(c.fill, c.group) * 100).toFixed(1)}%`).join(', ')})` : `every world scene's subject fills at least ${Math.round(minFill * 100)}% of the frame`,
+      small.length && small.every(c => !Math.max(c.fill, c.group)) ? `nothing is drawn in ${small.slice(0, 8).map(c => c.id).join(', ')}: a missing picture, or a 3D clip that isn't rendered or linked ("video")` : small.length ? `${small.length}/${WC.length} world scenes have a subject under ${Math.round(minFill * 100)}% of the frame (${small.slice(0, 5).map(c => `${c.id} ${(Math.max(c.fill, c.group) * 100).toFixed(1)}%`).join(', ')})` : `every world scene's subject fills at least ${Math.round(minFill * 100)}% of the frame`,
       `make the subject bigger ("w" or "m"), crop it by the frame edge, add a "group" (a pod, a school, a herd), or a camera zoom "to" it: ${small.slice(0, 4).map(c => c.id).join(', ')}`);
     const SEA = /\b(ship|boat|icebreak\w*|vessel|yacht|ferry|tanker|trawler|sailboat|canoe|raft|kayak|buoy|oil rig)\b/i, SUNK = /\b(wreck|sunk|sunken|submarine|sub)\b/i;
     const LAND = /\b(tree|trees|forest|fern|ferns|palm|conifer|beech|pine|oak|bush|plant|dinosaur|dino|frog|tent|explorer|scientist|person|man|woman|boy|girl|child|people|house|hut|car|truck|horse|deer|elephant|lion|tiger|camel|cow|dog|cat|bear|wolf|fox|mountain|building|tower|castle|drill tower|rover|soldier|farmer)\b/i;
@@ -899,7 +912,7 @@ function engagementCheck() {
       fix: `shorten those scenes, or give them a question or a move${good ? `; "${good.k}" scenes hold best` : ''} (learnings.md)` };
     break;
   }
-  return { score: `${score}/${out.length}`, checks: out, ...(loops ? { loops } : {}), ...(rehooks ? { rehooks } : {}), ...(numbers ? { numbers } : {}), ...(story ? { story } : {}), ...(hp ? { hook: { line: hookLine, verdict: hp.verdict, band: hp.band, formula: hp.formula, weakest: hp.weakest, fix: hp.fix } } : {}) };
+  return { score: `${score}/${out.length}`, checks: out, ...(loops ? { loops } : {}), ...(rehooks ? { rehooks } : {}), ...(variety ? { variety } : {}), ...(numbers ? { numbers } : {}), ...(story ? { story } : {}), ...(hp ? { hook: { line: hookLine, verdict: hp.verdict, band: hp.band, formula: hp.formula, weakest: hp.weakest, fix: hp.fix } } : {}) };
 }
 function printEngagement(e) {
   console.log(`\nEngagement check: ${e.score}  (rules and sources: references/engagement.md)`);
@@ -907,6 +920,7 @@ function printEngagement(e) {
   if (e.story) console.log(`  · story shape: ${e.story.detail}\n      → ${e.story.fix}`);
   if (e.numbers) console.log(`  · your numbers: ${e.numbers.detail}\n      → ${e.numbers.fix}`);
   if (e.rehooks) console.log(`  · re-hooks: ${e.rehooks.detail}${e.rehooks.ok ? '' : '\n      → ' + e.rehooks.fix}`);
+  if (e.variety) console.log(`  · variety: ${e.variety.detail}${e.variety.ok ? '' : '\n      → ' + e.variety.fix}`);
   if (e.loops) console.log(`  · question chain: ${e.loops.detail}${e.loops.ok ? '' : '\n      → ' + e.loops.fix}`);
   if (e.hook) console.log(`  · hook panel: ${e.hook.verdict} ${e.hook.band} · ${e.hook.formula}${e.hook.band === 'STRONG' ? '' : ` · weakest ${e.hook.weakest}: ${e.hook.fix}`}  (node scripts/hooks.mjs score "…" tries rewrites)`);
 }
@@ -937,7 +951,8 @@ async function makeCover(over = {}, suffix = '') {
   const cv = { ...(reel.cover || {}), ...over }, extra = [];
   const cs = scenes.find(x => x.id === cv.scene) || scenes.find(x => x.visual && x.visual.type !== 'endcard') || scenes[0];
   const sc = JSON.parse(JSON.stringify(cs));
-  Object.assign(sc, { id: 'cover', start: 0, end: 3, dur: 3, vo_at: 0, vo_dur: 0, words: [], transition: 'cut', camera: 'none',
+  const cAt = Number.isFinite(+cv.at) && cv.at != null ? Math.max(0, +cv.at) : null, cDur = Math.max(3, (cAt ?? 0) + 0.1);      // "at": the moment of the scene's clip to show
+  Object.assign(sc, { id: 'cover', start: 0, end: cDur, dur: cDur, vo_at: 0, vo_dur: 0, words: [], transition: 'cut', camera: 'none',
     headline_static: true, headline_fx: null, sfx: [], ambience: null, film_fx: false, beats: undefined, chrome: true });
   sc.theme = cv.theme || cs.theme;
   { const own = cs.theme || reel.theme || 'paper';     // art drawn for paper blends by multiply: on a dark cover it washes out
@@ -979,11 +994,11 @@ async function makeCover(over = {}, suffix = '') {
     .map(o => ({ ...o, at: 0, enter: 'none', reveal_at: 0, mystery: false, sfx: undefined }));
   if (reel.series?.part) keep.push({ type: 'tag', kicker: String(reel.series.name || '').toUpperCase(), text: `PART ${reel.series.part}`, x: cv.tag_x || 270, y: cv.tag_y || (WIDE ? H - 170 : 1560), rot: -4, at: 0, enter: 'none' });
   sc.overlays = keep.concat([...(cv.overlays || []), ...extra].map(o => ({ ...o, at: 0, enter: o.enter || 'none' })));      // e.g. an arrow to the small diver
-  const d = { ...data, scenes: [sc], total: 3, subs: [], subtitles: null, transition: 'cut', camera: 'none' };
+  const d = { ...data, scenes: [sc], total: cDur, subs: [], subtitles: null, transition: 'cut', camera: 'none' };
   const cp = path.join(build, 'cover.html'); fs.writeFileSync(cp, pageHtml(d));
   const pg = await browser.newPage({ viewport: { width: W, height: H } });
   await openPage(pg, cp, 'the cover page');
-  await pg.evaluate(() => window.__seek(2.95));
+  await pg.evaluate(t => window.__seek(t), cAt ?? 2.95);
   const png = path.join(outDir, `cover${suffix}.png`); await pg.screenshot({ path: png }); await pg.close();
   if (WIDE) ff(['-i', png, '-vf', 'scale=1280:720', '-frames:v', '1', '-update', '1', '-q:v', '2', path.join(outDir, `thumbnail${suffix}.jpg`)]);   // YouTube thumbnail (1280x720)
   else ff(['-i', png, '-vf', 'crop=1080:1440:0:240', '-frames:v', '1', '-update', '1', '-q:v', '3', path.join(outDir, `cover-grid${suffix}.jpg`)]);   // what the profile grid shows
@@ -1140,6 +1155,12 @@ if (flag('stills') || opt('at')) {
     }
   }
   if (atEnd.length) { console.warn(`! ${atEnd.length} effect(s) at the very end of a scene:`); for (const w of atEnd) console.warn('   - ' + w); }
+  // the picture against the voice: ticks on denied things, clip moves nobody sees, people on open water
+  const said = main0().flatMap(x => [
+    ...wrongTicks(x).map(q => `${q.scene}: a tick (✓) on "${q.text}", but the line says it is NOT that: "mark": "cross" on that item`),
+    ...lateCues(x, atTime).map(q => `${q.scene}: in ${q.clip}, "${q.key}" starts at "${q.cue}", ${q.left.toFixed(1)} s before the cut, so viewers barely see it: cue an earlier word, or add "pad"`),
+    ...onWater(x).map(id => `${x.id}: "${id}" stands on open water: draw them in a boat (one picture: "a fisherman in a wooden boat"), or stand them on land`)]);
+  if (said.length) { console.warn(`! ${said.length} place(s) where the picture doesn't match the voice or the world:`); for (const w of said) console.warn('   - ' + w); }
   if (latePunch.length) { console.warn(`! ${latePunch.length} headline punch line(s) land late:`); for (const w of latePunch) console.warn('   - ' + w); }
   if (long.length) {
     console.warn(`! ${long.length} scene(s) longer than ${maxScene}s on one visual (add "beats" for a new visual mid-line; the voice doesn't change):`);
@@ -1185,7 +1206,7 @@ const encoder = pickEncoder(preview);
 console.log(`gpu: draw = ${gpuName} · encode = ${encoder.name}`);
 { gpuClaim('render', path.basename(proj)); const sd = gpuOthers('sdxl'), rr = gpuOthers('render');
   if (sd.length) console.warn('! local SDXL is making images on the GPU right now: this render will run at about a third of its speed, and the images slow down too. For full speed, let the images finish first.');
-  if (rr.length) console.warn(`! ${rr.length} other render${rr.length > 1 ? 's are' : ' is'} using the GPU (${rr.map(x => x.what).join(', ')}): each runs at about half speed or less, so one after another finishes sooner than side by side.`); }
+  if (rr.length) console.warn(`! ${rr.length} other render${rr.length > 1 ? 's are' : ' is'} using the GPU (${rr.map(x => x.what).join(', ')}): one after another usually finishes sooner than side by side.`); }
 for (const w of encoder.why) console.warn(`! GPU encoder skipped → ${w}`);
 const enc = spawn('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', String(fps), '-i', '-',
   ...encoder.args, '-movflags', '+faststart', silent], { stdio: ['pipe', 'inherit', 'inherit'] });
@@ -1432,6 +1453,18 @@ function romanCuesFor(list) {
     } else out.push([s.vo_at, s.vo_at + s.vo_dur, s.vo_roman]);
   }
   return out;
+}
+
+// ---------- pictures out of order? (only scenes that play clips can have them) ----------
+{
+  const clip = x => /"(video|bg_video)":"[^"]/.test(JSON.stringify([x.actors, x.visual, x.overlays, x.footage, x.bg_video ? { bg_video: x.bg_video } : null]));
+  const ranges = scenes.filter(clip).map(x => ({ id: x.id, from: x.start, to: x.end }));
+  if (ranges.length) {
+    const j = await scanJumps(finalPath, { fps, ranges }).catch(() => null);
+    if (j?.jumps) { console.warn(`! ${j.jumps} frame(s) look out of order (the picture jumps back and forth). Watch these before posting; a shake or a glitch effect can also cause it:`);
+      for (const [id, t] of Object.entries(j.where)) console.warn(`   - ${id}: ${t.length} at ${t.slice(0, 5).join(', ')} s`); }
+    else if (j) console.log(`pictures in order: ${j.frames} frames checked, ${ranges.length} scene(s) with clips`);
+  }
 }
 
 // ---------- contact sheet of the final file ----------

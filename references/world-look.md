@@ -53,7 +53,7 @@ speeds (far ones slower), tinted with the world's `depth`:
 
 | ground | what it draws | stand on it with |
 |---|---|---|
-| `sea` | sky, a far coastline, the sea surface with a bright waterline and waves | `"stand": "surface"`: the hull sits in the water, the lower part behind a band of sea |
+| `sea` | sky, a far coastline, the sea surface with a bright waterline and waves | `"stand": "surface"`: the hull sits in the water, the lower part behind a band of sea. People never stand on it: draw them in their boat as one picture |
 | `seabed` | a sandy floor with rocks, kelp swaying either side (the middle is left clear), a far ridge | `"stand": true` for a wreck, a drill, a crab; swimmers just swim above it |
 | `ice` | a white ice shelf with cracks and pale mountains behind | `"stand": true` |
 | `forest` | far tree line, a ground strip and dark trees framing the edges | `"stand": true` |
@@ -161,7 +161,7 @@ All take `at` (a time spec: `"word:…"`), and most take `on: "<actor id>"` to r
 | `pill` | `text`, `mark`: `check` · `cross` · `?`, `style`: `red` · `light`, `on` | small dark label (bottom-left, or above the actor it is `on`): "ICE: SAFE ✓" |
 | `line` | `text`, `style`: `red`, `size`, `color` | the one big line of a scene, underlined by a red marker stroke: "IT NEVER STOPPED GROWING" |
 | `facts` | `items` (strings or `{text, at, red}`), `gap`, `red_last` | facts stacking one by one; the last one lands red |
-| `checklist` | `items` (`{text, at, mark: "cross"}`) | ticks (or red crosses) drawn in |
+| `checklist` | `items` (`{text, at, mark: "cross"}`) | ticks (or red crosses) drawn in. A tick says "true": anything the line rules out gets `"mark": "cross"` |
 | `suspects` | `title`, `items` (`{text, image \| actor \| image_key \| image_prompt, in, out, reveal, answer}`; an `image_prompt` gets the actors' style, `flat` unless `actor_style` says), `gap`, `card_w` | "most people think…" as cards: the usual answers appear one by one, each is crossed out in red at its `out` cue, and a hidden card (`reveal`) shows "?" until its cue, then the real answer (`answer`) with its picture |
 | `echo` | `on` (the actor that pings), `to` (the one it finds), `pings` (cues, or `at`), `travel` (0.9 s), `color`, `sfx` / `echo_sfx` (`false` for none) | echolocation: a ring spreads from one actor to the other, which glows, and a fainter dashed echo comes back, each with a ping |
 | `lineup` | `subject` (`{text, shape, size}`: size in metres, or left out to read it from the narration: "eighteen metres long", "60 feet"), or `items` (`[{text, shape, size, subject}]`), `title`, `unit` (`m`/`ft`), `gap` | a size line-up: the subject in red next to things viewers know, all to one scale on a ground line, smallest first; with only a subject it adds a person and the nearest references below and above it, measured the same way (long things with long things: car, bus, blue whale, jumbo jet; tall with tall: house, tree, Big Ben, Eiffel Tower, Burj Khalifa). Shapes: person (diver, you), car, bus, whale, shark (megalodon), dino (T. rex), plane, house, tree, tower, box. Render points at scenes that say a size without one |

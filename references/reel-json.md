@@ -13,7 +13,7 @@ the final render also writes `out/thumbnail.jpg` (1280 × 720).
 16:9 recipe (used across several long videos): art slot centre x = 1380, y = 560 (`w` 560–900; tall art is shrunk to fit
 between the top bar and the subtitles, `"fit": false` keeps the given size); chips, captions
 and big numbers at x = 480, y = 620–880; left-column captions ≤ 40 characters; chapter cards dark, ~1.7 s,
-`transition: "glitch"`, `headline_style: "center"`, `headline_y: 360`, `headline_size: 170`; end card `"min": 18`.
+`transition: "glitch"`, `headline_style: "center"`, `headline_y: 360`, `headline_size: 170`; end card `"min": 12`.
 Overlays are kept inside the canvas automatically (with room for the camera push), and the stills check
 reports anything that still runs off the edge.
 
@@ -290,6 +290,7 @@ for a marker-scribble wipe anywhere (`transition_color` sets its colour; default
 - `"mascot": { "image": "art/me.png", "mouth": [0.5, 0.62], "chin": 0.7, "jaw_w": 0.22, "mouth_style": "stretch"|"gap", "scenes": "all", "x", "y", "w" }`:
   a talking paper puppet (jaw follows the voice).
 - `"cover": { "scene": "builds", "text": ["SOMEONE'S", "IN THE ROOM"], "size": 150, "theme": "dark", "keep_overlays": false, "overlays": [ … ] }`
+  `"at": 4.2` shows that second of the scene's clip (default 2.95): pick one where numbers baked into a 3D clip don't sit under the words.
   (`overlays` are added to the cover only, e.g. an arrow to the tiny diver; on world scenes actors hold where they end up and the text is a white/red poster line)
   `"style": "poster"` (world scenes): the big-channel thumbnail. The world sinks to near-black, the biggest actor is
   drawn huge, facing the words, with most of its body off the right edge; the smallest one is tiny for scale with a red

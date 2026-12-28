@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /* Smoke test: no API keys, no network calls to paid services.
      node scripts/test.mjs      (or: cd scripts && npm test)
+     node scripts/test.mjs --only "clip|jump"     only the tests whose name matches (a pattern)
    1. every script parses   2. settings and reel examples are valid JSON   3. character references resolve
    4. the component gallery renders one still per scene with no page errors */
 import crypto from 'node:crypto';
@@ -14,7 +15,9 @@ import { pythonCmd } from './doctor.mjs';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
 let failed = 0;
+const only = process.argv.indexOf('--only'), ONLY = only > 0 && process.argv[only + 1] ? new RegExp(process.argv[only + 1], 'i') : null;
 const t = (name, fn) => {
+  if (ONLY && !ONLY.test(name)) return;
   try { const r = fn(); console.log(`  ✔ ${name}${r ? '  ' + r : ''}`); }
   catch (e) { failed++; console.log(`  ✘ ${name}\n      ${String(e.message || e).split('\n').slice(0, 6).join('\n      ')}`); }
 };
@@ -128,6 +131,61 @@ t('video clips play frame-exact', () => {
   const [f1, f2] = ['at-0.5s.png', 'at-2s.png'].map(f => fs.readFileSync(path.join(proj, 'build', 'stills', f)));
   if (f1.equals(f2)) throw new Error('the clip did not move between 0.5 s and 2.0 s');
   return 'moves between frames';
+});
+t('many clips: every frame shows its own moment, only the clip on screen is loaded', () => {
+  // 12 scenes with a clip each: with all clips loaded in all tabs the seeks starved and frames came out old or in the wrong order
+  const proj = path.join(tmpProj, 'clips12'); fs.mkdirSync(path.join(proj, 'art'), { recursive: true });
+  const ids = Array.from({ length: 12 }, (_, i) => 'c' + i);
+  // a white bar crossing a 1 s clip: its place is the time
+  sh('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=0x202020:s=1280x720:r=30:d=1', '-f', 'lavfi', '-i', 'color=c=white:s=40x720:r=30:d=1', '-filter_complex', "[0][1]overlay=x='n*41':y=0", '-c:v', 'libx264', '-pix_fmt', 'yuv420p', path.join(proj, 'art', 'c0.mp4')]);
+  for (const id of ids.slice(1)) fs.copyFileSync(path.join(proj, 'art', 'c0.mp4'), path.join(proj, 'art', id + '.mp4'));
+  fs.writeFileSync(path.join(proj, 'reel.json'), JSON.stringify({ title: 'clips', slug: 'clips', format: { width: 1280, height: 720, fps: 30 }, world: { preset: 'void', motes: 0, rays: false }, transition: 'cut', chrome: false, camera: 'none', audio: { bed: 'none', sfx: false },
+    scenes: ids.map(id => ({ id, duration: 1, camera: 'none', actors: [{ id, video: `art/${id}.mp4`, w: 1280, x: '50%', y: '50%', move: 'still', drift: 0, shadow: false, loop: false }] })) }));
+  const out = sh(process.execPath, [path.join(HERE, 'render.mjs'), proj, '--no-audio', '--offline', '--workers', '4']);
+  if (!/pictures in order/.test(out)) throw new Error('no order check, or frames out of order:\n' + out.slice(-600));
+  const px = spawnSync('ffmpeg', ['-v', 'error', '-i', path.join(proj, 'out', 'clips.mp4'), '-vf', 'crop=1280:4:0:300,scale=1280:1,format=gray', '-f', 'rawvideo', '-'], { maxBuffer: 1 << 26 }).stdout;
+  const n = Math.min(360, Math.floor(px.length / 1280)); let bad = 0;          // the last frames hold the end
+  for (let f = 0; f < n; f++) { const row = px.subarray(f * 1280, f * 1280 + 1280); let sum = 0, k = 0; for (let x = 0; x < 1280; x++) if (row[x] > 140) { sum += x; k++; }
+    if (!k || Math.abs(sum / k - ((f % 30 + 1) * 41 + 20)) > 21) bad++; }        // exactly this frame (ffmpeg's n starts at 1 here)
+  if (n < 350 || bad > 0) throw new Error(`${bad} of ${n} frames show the wrong moment`);
+  return `${n} frames from 12 clips, all at their own time`;
+});
+const PIC = await import('./picturecheck.mjs');
+t('the picture agrees with the voice: denied ticks, late moves, people on water', () => {
+  const tick = (vo, items, vo_roman) => PIC.wrongTicks({ id: 's', vo, vo_roman, overlays: [{ type: 'checklist', items }] }).map(x => x.text).join();
+  const cases = [
+    ['یہ لاوا نہیں تھا۔ یہ کیچڑ، پتھر اور گیس تھی۔', ['LAAVA', 'KEECHAR · PATTHAR · GAS'], 'Yeh laava nahin tha. Yeh keechar, patthar aur gas thi.', 'LAAVA'],
+    ["It wasn't lava. It was mud, rock and gas.", ['LAVA', 'MUD'], undefined, 'LAVA'],
+    ["It wasn't lava. It was mud.", [{ text: 'LAVA', mark: 'cross' }, 'MUD'], undefined, ''],
+    ['No oxygen reaches this mud, so worms cannot live here.', ['NO OXYGEN', 'MUD'], undefined, ''],
+    ['Water does not fall to the knee. Water goes to the blood.', ['WATER'], undefined, ''],
+  ];
+  for (const [vo, it, ro, want] of cases) { const got = tick(vo, it, ro); if (got !== want) throw new Error(`"${vo.slice(0, 40)}" → "${got}", expected "${want}"`); }
+  const at = (s, spec) => ({ 'word:quarter': 8.7, 'word:fan': 2 }[spec]);
+  const late = PIC.lateCues({ id: 'i3', start: 0, end: 10.2, actors: [{ id: 'bars', k3d: { set: { step: 'word:quarter', a: 'word:fan' } } }] }, at);
+  if (late.length !== 1 || late[0].key !== 'step') throw new Error('late clip cue: ' + JSON.stringify(late));
+  const on = a => PIC.onWater({ actors: [{ stand: 'surface', ...a }] }).length;
+  if (on({ id: 'f', image_prompt: 'a fisherman holding binoculars' }) !== 1 || on({ id: 'f', image_prompt: 'a fisherman in a wooden boat' }) || on({ id: 'boat', image_prompt: 'a wooden boat' })) throw new Error('people on water');
+  return 'denied tick, late bar and a man on the sea are caught; right ones pass';
+});
+t('picture pace: labels over one picture are not new pictures', () => {
+  const at = (s, v) => s.start + (+v || 0);
+  const sc = [{ id: 'a', start: 0, end: 14, overlays: [{ type: 'pill', at: 3 }, { type: 'line', at: 7 }] }, { id: 'b', start: 14, end: 24, overlays: [{ type: 'lens', at: 5 }] }, { id: 'end', start: 24, end: 42, visual: { type: 'endcard' } }];
+  const p = PIC.picturePace(sc, 42, at);
+  if (p.longest.id !== 'a' || p.longest.d !== 14 || Math.abs(p.avg - 8) > 0.01) throw new Error(JSON.stringify(p));
+  const s = PIC.samePicture([{ id: 'a', start: 0, end: 60, actors: [{ k3d: { page: 'x/bathy.html', set: { data: 'coastw' } } }] }, { id: 'b', start: 60, end: 100, visual: { image: 'q.png' } }], 100);
+  if (Math.round(s.share * 100) !== 60) throw new Error(JSON.stringify(s));
+  return '14 s with two pills counts as one 14 s picture';
+});
+t('a jump in a finished video is found; --at without times says so', () => {
+  const p = path.join(tmpProj, 'jump'); fs.mkdirSync(p, { recursive: true });
+  const raw = Buffer.alloc(320 * 180 * 60); for (let f = 0; f < 60; f++) raw.fill(f === 30 ? 200 : 60 + f, f * 57600, (f + 1) * 57600);
+  sh('ffmpeg', ['-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'gray', '-s', '320x180', '-r', '30', '-i', '-', '-c:v', 'libx264', '-crf', '10', '-pix_fmt', 'yuv420p', path.join(p, 'j.mp4')], { input: raw });
+  const j = JSON.parse(sh(process.execPath, [path.join(HERE, 'picturecheck.mjs'), 'jumps', path.join(p, 'j.mp4')]));
+  if (j.frames !== 60 || j.jumps !== 1 || j.at[0] !== 1) throw new Error(JSON.stringify(j));
+  const r = spawnSync(process.execPath, [path.join(HERE, 'render.mjs'), p, '--at'], { encoding: 'utf8', timeout: 20000 });
+  if (r.status !== 1 || !/--at needs times/.test(r.stderr)) throw new Error('--at: ' + r.status + r.stderr);
+  return 'frame 30 reported at 1 s';
 });
 process.on('exit', () => { try { fs.rmSync(tmpProj, { recursive: true, force: true }); } catch { /* temp */ } });
 
@@ -332,18 +390,22 @@ t('localize: channel block, text overrides, cue warnings, destination voice', ()
   fs.mkdirSync(srcP, { recursive: true }); fs.mkdirSync(ws2, { recursive: true });
   fs.writeFileSync(path.join(srcP, 'reel.json'), JSON.stringify({ title: 'Onions', brand: { name: 'A' }, series: { name: 'S1' }, scenes: [
     { id: 'hook', vo: 'Why do onions make you cry?', headline: ['WHY', 'ONIONS'], overlays: [{ type: 'tag', kicker: 'SERIES A', text: 'EP 01', at: 'word:cry' }, { type: 'big', text: '?' }] },
+    { id: 'list', vo: 'It was not lava. It was mud.', overlays: [{ type: 'checklist', items: [{ text: 'LAVA', mark: 'cross', at: 'word:lava' }, { text: 'MUD', at: 'word:mud' }, 'GAS'] }] },
     { id: 'mid', vo: 'Yawns spread.', headline: ['YAWNS'], beats: [{ at: '50%', overlays: [{ type: 'chip', text: 'DID YOU YAWN?' }] }] },
     { id: 'end', vo: 'Follow.', visual: { type: 'endcard', kicker: 'TOMORROW', title: 'YAWNS', next: 'Why yawn?' } }] }));
   fs.writeFileSync(path.join(ws2, 'series.json'), JSON.stringify({ series: { 'S2': { voices: { ur: { voice_id: 'dest-voice-ur' } } } } }));
   const lp = path.join(tmpProj, 'lines.ur.json');
   fs.writeFileSync(lp, JSON.stringify({ reel: { brand: { name: 'B' }, series: { name: 'S2' }, title: 'Pyaz' },
     hook: { vo: 'دو بار دو آنسو کیوں آتے ہیں؟', cues: { cry: 'دو' }, headline: ['KYUN', 'PYAZ'], overlays: [{ kicker: 'SILSILA B' }, false] },
+    list: { vo: 'یہ لاوا نہیں تھا۔ یہ کیچڑ تھا۔', cues: { lava: 'لاوا' }, overlays: [{ items: [{ text: 'LAAVA' }, 'KEECHAR'] }] },
     mid: { vo: 'جمائی پھیلتی ہے۔', beats: [{ overlays: [{ text: 'JAMAAI AAYI?' }] }] },
     end: { vo: 'فالو کریں۔', visual: { title: 'JAMAAI' } } }));
   const r = spawnSync(process.execPath, [path.join(HERE, 'localize.mjs'), srcP, '--lang', 'ur', '--lines', lp, '--out', path.join(ws2, 'ep1-ur')], { encoding: 'utf8', cwd: ROOT });
   const all = (r.stdout || '') + (r.stderr || '');
   if (r.status !== 0) throw new Error(all.slice(-400));
-  const o = JSON.parse(fs.readFileSync(path.join(ws2, 'ep1-ur', 'reel.json'), 'utf8')), [h, m, e] = o.scenes;
+  const o = JSON.parse(fs.readFileSync(path.join(ws2, 'ep1-ur', 'reel.json'), 'utf8')), [h, li, m, e] = o.scenes;
+  const it = li.overlays[0].items;
+  if (it.length !== 2 || it[0].text !== 'LAAVA' || it[0].mark !== 'cross' || it[0].at !== 'word:لاوا' || it[1].text !== 'KEECHAR' || !/^vo:/.test(it[1].at)) throw new Error('checklist lost its cross or cues: ' + JSON.stringify(it));
   if (m.beats[0].overlays[0].text !== 'JAMAAI AAYI?') throw new Error('beat overlay override not applied');
   if (!/mid headline/.test(all) || /mid beat 0 chip/.test(all)) throw new Error('leftover list wrong for beats');
   if (o.brand.name !== 'B' || o.series.name !== 'S2' || o.title !== 'Pyaz') throw new Error('reel block not applied: ' + JSON.stringify([o.brand, o.series, o.title]));
@@ -351,7 +413,7 @@ t('localize: channel block, text overrides, cue warnings, destination voice', ()
   if (e.visual.title !== 'JAMAAI' || e.visual.kicker !== 'TOMORROW') throw new Error('end card merge wrong');
   if (o.voice.elevenlabs.voice_id !== 'dest-voice-ur') throw new Error('voice not taken from the destination series.json');
   if (!/cue "cry" → "دو" matches .*write "دو#2"/.test(all)) throw new Error('repeated cue word not warned');
-  return 'brand/series/title, overlays (merge + drop), beats, end card, destination voice, cue warning';
+  return 'brand/series/title, overlays (merge + drop), checklist marks and cues, beats, end card, destination voice, cue warning';
 });
 t('drawing checks: flat clip-art, text in art, cut-off ink; artkit, view crop, --at names', () => {
   const proj = path.join(tmpProj, 'artchk'); fs.mkdirSync(path.join(proj, 'art'), { recursive: true });

@@ -305,7 +305,7 @@
     const inner = h('div', 'inner', wrap);
     // "view": "x y w h" crops a drawing to part of itself (e.g. the forearm of @lib/arm.svg for a close-up)
     const svgIn = o.svg && o.view ? o.svg.replace(/(<svg\b[^>]*?\bviewBox=")[^"]*"/i, `$1${String(o.view).replace(/[^\d\s.,-]/g, '')}"`) : o.svg;
-    const content = svgIn || (o.video ? `<video src="${o.video}" muted playsinline preload="auto"></video>` : o.image ? `<img src="${o.image}" alt="">` : (o.html || ''));
+    const content = svgIn || (o.video ? `<video data-src="${o.video}" muted playsinline></video>` : o.image ? `<img src="${o.image}" alt="">` : (o.html || ''));
     const clean = h('div', 'clean', inner, content);
     if (o.video) {             // moving art: seeked to the exact frame time by __seek (deterministic, parallel-safe)
       const v = clean.querySelector('video');
@@ -1789,7 +1789,7 @@
     // z: layer among actors, 0 by default, higher = in front ("z": 2 puts a tumour on the heart, -1 behind it). Kept
     // between the world backdrop and the spotlight / labels (actors sit at 12, the spotlight at 22).
     if (a.z != null && isFinite(+a.z)) el.style.zIndex = clamp(12 + Math.round(+a.z), 1, 21);
-    const inner = h('div', 'actor-in', el, a.svg || (a.video ? `<video src="${a.video}" muted playsinline preload="auto"></video>` : a.image ? `<img src="${a.image}" alt="">` : (a.html || '')));
+    const inner = h('div', 'actor-in', el, a.svg || (a.video ? `<video data-src="${a.video}" muted playsinline></video>` : a.image ? `<img src="${a.image}" alt="">` : (a.html || '')));
     if (a.video) S._videos.push({ el: inner.querySelector('video'), at: T(a.at, 0), rate: a.rate || 1, from: a.from_s || 0, loop: a.loop !== false });
     const f = [];
     if (a.silhouette) f.push('brightness(0)');
@@ -2017,7 +2017,7 @@
     }
     if (s.bg_ai && s.bg_image && (s.ai_label != null ? s.ai_label : D.ai_label)) { const al = s.ai_label != null ? s.ai_label : D.ai_label; if (!s._aiMark) s._aiMark = h('div', 'ai-label', shaker, esc(al === true ? 'AI illustration' : al)); }
     if (s.footage && s.footage.video) {     // real footage cut in full-frame at its cue, then back to the drawn scene
-      const f = s.footage, box = h('div', 'footage', sc), v = h('video', '', box); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = f.video;
+      const f = s.footage, box = h('div', 'footage', sc), v = h('video', '', box); v.muted = true; v.playsInline = true; v.dataset.src = f.video;
       if (f.label) h('div', 'f-label', box, esc(f.label));
       if (f._credit) h('div', 'f-credit', box, esc(f._credit));
       const t0 = T(f.at, 0.3), d = Math.min(+f.dur || 3, s.end - t0);
@@ -2026,7 +2026,7 @@
       if (f.sound !== false) { sfx('whoosh', Math.max(s.start, t0 - 0.12), 0.22); }
     }
     if (s.theme === 'photo' && s.bg_video) {   // a full-frame clip (an ink story scene): seeked to the exact frame like moving art
-      const v = h('video', 'photo bgclip', bg); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = s.bg_video;
+      const v = h('video', 'photo bgclip', bg); v.muted = true; v.playsInline = true; v.dataset.src = s.bg_video;
       S._videos.push({ el: v, at: s.start, rate: 1, from: 0, loop: false });
       if (s.photo_shade !== false) h('div', 'photo-shade', bg);
     } else if (s.theme === 'photo' && s.bg_image) {
@@ -2077,6 +2077,59 @@
   S = null;
 
   // ---------- ready: fonts, images, layout pass ----------
+  // Clips are loaded only while their scene is on screen. A long video can hold 40 of them; with every clip loaded in every
+  // capture tab the browser starves them all, seeks never finish and the frames come out frozen or jump back and forth.
+  let QUIET = 0;                                  // > 0: layout checks step through the scenes without loading clips
+  window.__late = [];                             // seeks that never finished: render.mjs stops on these
+  const clipLimit = window.__clipLimit || 20000;
+  const until = (el, names, ms) => new Promise(res => {
+    const done = e => { clearTimeout(k); names.forEach(n => el.removeEventListener(n, done)); res(e ? e.type : 'timeout'); };
+    const k = setTimeout(done, ms); names.forEach(n => el.addEventListener(n, done));
+  });
+  const shape = (v, off) => { v.el.style.aspectRatio = off && v.ratio ? v.ratio : ''; };      // holds the clip's place while it is not loaded
+  function clipOff(v) { if (!v.on) return; v.on = null; v.el.pause(); v.el.removeAttribute('src'); v.el.load(); shape(v, true); }
+  function clipOn(v) {
+    return v.on || (v.fresh = true, v.on = (async () => { v.el.preload = 'auto'; v.el.src = v.el.dataset.src; if (v.el.readyState < 2) await until(v.el, ['loadeddata', 'error'], clipLimit); shape(v, false); })());
+  }
+  async function clipInfo(v) {                    // length and shape once, so layout and loops work while the clip is not loaded
+    v.el.preload = 'metadata'; v.el.src = v.el.dataset.src;
+    if (v.el.readyState < 1) await until(v.el, ['loadedmetadata', 'error'], 8000);
+    if (v.el.readyState >= 1) { v.dur = v.el.duration; if (v.el.videoWidth) v.ratio = `${v.el.videoWidth} / ${v.el.videoHeight}`; }
+    v.el.removeAttribute('src'); v.el.load(); shape(v, true);
+  }
+  // "seeked" comes ~12 ms before the new picture is on the page, and the first paint after loading can still be the clip's
+  // opening frame: wait until the painted frame's own time is the wanted one. v.step = the clip's frame length, learned as it plays.
+  const seen = el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight
+    && (!el.checkVisibility || el.checkVisibility({ opacityProperty: true, visibilityProperty: true })); };
+  const painted = (v, ct) => !v.el.requestVideoFrameCallback || !seen(v.el) ? Promise.resolve()
+    : new Promise(res => {
+      let open = true; const end = late => { if (open) { open = false; v.slow = !!late; clearTimeout(k); requestAnimationFrame(() => requestAnimationFrame(res)); } }, k = setTimeout(end, v.slow ? 250 : 4000, true);   // a busy PC paints late; a clip that never reports is waited for once
+      const see = (_, m) => { if (!open) return;
+        const d = Math.abs(m.mediaTime - (v.seen ?? m.mediaTime)); v.seen = m.mediaTime;
+        if (d > 0.002 && d < 1 / 23 && d > (v.step || 0) && !v.fixed) { v.step = d; v.fixed = true; }
+        const off = ct - m.mediaTime;
+        if (off > -0.002 && off < (v.step || 1 / 30) + 0.002) end(); else v.el.requestVideoFrameCallback(see); };
+      v.el.requestVideoFrameCallback(see);
+    });
+  async function clipSeek(v, ct, t) {
+    ct += 1 / 120;                                // inside the frame, not on its edge: edges round unevenly (0 1 1 3 4 4 6 …)
+    for (let k = 0; k < 2; k++) {
+      await clipOn(v);
+      if (v.el.error) return;                     // a broken file: its fallback drawing is used
+      if (v.el.readyState >= 2 && !v.el.seeking && Math.abs(v.el.currentTime - ct) <= 0.002) return;
+      const w = until(v.el, ['seeked', 'error'], clipLimit), shown = painted(v, ct); v.el.currentTime = ct;
+      if (await w !== 'timeout') {
+        await shown;
+        if (!v.fresh || v.el.error) return;
+        v.fresh = false; ct += 0.0015;            // the first seek after loading: once more, or the opening frame can still be on the page
+        const again = painted(v, ct), w2 = until(v.el, ['seeked', 'error'], clipLimit); v.el.currentTime = ct;
+        if (await w2 !== 'timeout') return again;
+      }
+      clipOff(v);                                 // stuck: load it afresh once
+    }
+    window.__late.push({ t, clip: decodeURIComponent(String(v.el.dataset.src).split('/').pop()) });
+  }
+  const quietly = fn => function (...a) { QUIET++; try { return fn.apply(this, a); } finally { QUIET--; } };
   window.__ready = (async () => {
     try {
       await Promise.all(['400 100px Anton', '500 30px "JetBrains Mono"', '600 30px "JetBrains Mono"', '700 60px Caveat', '600 40px Caveat',
@@ -2085,8 +2138,8 @@
       await document.fonts.ready;
     } catch (e) { /* fall back to system fonts */ }
     await Promise.all([...document.images].map(im => im.decode ? im.decode().catch(() => null) : null));
-    await Promise.all([...document.querySelectorAll('video')].map(v => v.readyState >= 2 ? null : new Promise(res => {
-      v.addEventListener('loadeddata', res, { once: true }); v.addEventListener('error', res, { once: true }); setTimeout(res, 8000); })));
+    { const todo = scenes.flatMap(x => x._videos || []);
+      await Promise.all(Array.from({ length: 3 }, async () => { while (todo.length) await clipInfo(todo.shift()); })); }
     // any image that failed to load → swap in its hand-drawn fallback (or hide it cleanly)
     document.querySelectorAll('.obj').forEach(w => {
       const im = w.querySelector('.clean img'); if (!im || (im.complete && im.naturalWidth > 0)) return;
@@ -2107,7 +2160,7 @@
       const cands = [base, base - 150, base - 300, base + 120, Math.round(H * 0.615)].filter(y => y >= 140 && y + hgt <= H - 8);   // never off the canvas
       if (!cands.length) cands.push(Math.max(140, H - hgt - 20));
       for (const s of scenes) {
-        window.__seek(Math.max(s.start, s.end - 0.06));
+        quietly(window.__seek)(Math.max(s.start, s.end - 0.06));
         const rects = [...s._el.querySelectorAll('.ov,.term,.labfile,.np-row,.stat .num,.stat .lab,.bar-row,.end > *,.mascot')]
           .map(e => e.getBoundingClientRect()).filter(r => r.width && r.height);
         const art = [...s._el.querySelectorAll('.obj .clean > *, .mapbox, .chartbox, .notepad')].map(e => e.getBoundingClientRect()).filter(r => r.width && r.height);
@@ -2296,7 +2349,7 @@
   // ---------- safe-zone check (platform UI covers these areas) ----------
   // world scenes: how much of the frame the subject fills (largest actor, or a whole group) and which setting it is in.
   // Read by the render's engagement check: one small thing floating in an empty field reads as a blank screen.
-  window.__worldCheck = function () {
+  window.__worldCheck = quietly(function () {
     const out = [];
     for (const s of scenes) {
       if (!s._world || !(s.actors || []).length || s._beatOf) continue;
@@ -2314,8 +2367,8 @@
     }
     window.__seek(0);
     return out;
-  };
-  window.__safeCheck = function () {
+  });
+  window.__safeCheck = quietly(function () {
     const Z = WIDE
       ? [{ n: 'player controls / progress bar', x0: 0, y0: H - 110, x1: W, y1: H }, { n: 'channel watermark corner', x0: W - 200, y0: H - 230, x1: W, y1: H - 110 }]
       : [{ n: 'top bar', x0: 0, y0: 0, x1: 1080, y1: 120 }, { n: 'caption / username area', x0: 0, y0: 1660, x1: 1080, y1: 1920 },
@@ -2323,6 +2376,11 @@
     const out = [];
     const hit = (r, z) => Math.max(0, Math.min(r.right, z.x1) - Math.max(r.left, z.x0)) * Math.max(0, Math.min(r.bottom, z.y1) - Math.max(r.top, z.y0));
     for (const s of scenes) {
+      if (s.camera && typeof s.camera === 'object') for (const k of [0.4, 0.7]) {       // a zoom also scales the labels: look before the end too
+        window.__seek(s.start + (s.end - s.start) * k);
+        s._el.querySelectorAll('.ov').forEach(el => { const r = el.getBoundingClientRect(); if (!r.width || +getComputedStyle(el).opacity < 0.5 || !el.innerText.trim()) return;
+          if (r.left < -2 || r.right > W + 2 || r.top < -2 || r.bottom > H + 2) { const what = el.innerText.replace(/\s+/g, ' ').trim().slice(0, 40); if (!out.some(o => o.scene === s.id && o.what === what)) out.push({ scene: s.id, zone: 'off canvas during the camera move (use a smaller zoom, or move the label in)', what }); } });
+      }
       window.__seek(Math.max(s.start, s.end - 0.06));
       const tight = el => { if (!el.children.length && el.textContent.trim()) { const rg = document.createRange(); rg.selectNodeContents(el); const rr = rg.getBoundingClientRect(); if (rr.width) return rr; } return el.getBoundingClientRect(); };
       s._el.querySelectorAll('.hl,.ov,.term,.labfile,.stat .num,.notepad,.bars,.end .t,.end .follow,.end .next,.obj .clean > *').forEach(el => {
@@ -2366,6 +2424,17 @@
           out.push({ scene: s.id, zone: `low contrast with the page (art may vanish): ${[...fills, ...strokes].join(', ')} are close to the page colour: ${fix}`, what: 'illustration' });
         }
       });
+      {   // a label over someone's face
+        const who = /\b(man|woman|person|boy|girl|child|fisherm[ae]n|sailor|farmer|soldier|doctor|scientist|explorer|grandmother|grandfather|mother|father)\b/i;
+        s._el.querySelectorAll('.actor').forEach(el => {
+          const a = (s.actors || []).find(q => String(q.id) === el.dataset.id);
+          if (!a || a.guide || !who.test([a.prompt, a.image_prompt, a.alt, a.id].filter(Boolean).join(' ')) || +getComputedStyle(el).opacity < 0.4) return;
+          const r = el.getBoundingClientRect(); if (r.height < r.width * 1.2) return;                  // standing figures: the head is the top of the picture
+          const head = { x0: r.left + r.width * 0.25, x1: r.right - r.width * 0.25, y0: r.top, y1: r.top + r.height * 0.2 }, area = (head.x1 - head.x0) * (head.y1 - head.y0);
+          s._el.querySelectorAll('.ov').forEach(o => { if (!o.innerText || !o.innerText.trim() || +getComputedStyle(o).opacity < 0.3) return;
+            if (hit(o.getBoundingClientRect(), head) > area * 0.12) out.push({ scene: s.id, zone: `covers the face of "${a.id}": move the label (x/y)`, what: o.innerText.replace(/\s+/g, ' ').trim().slice(0, 40) }); });
+        });
+      }
       // text overlays on top of each other (two chips on one line, a label over a stamp…)
       const txt = [...s._el.querySelectorAll('.ov')].filter(el => !el.closest('.obj') && el.innerText && el.innerText.trim() && getComputedStyle(el).opacity !== '0').map(el => ({ el, r: el.getBoundingClientRect() })).filter(o => o.r.width);
       for (let i = 0; i < txt.length; i++) for (let j = i + 1; j < txt.length; j++) {
@@ -2423,10 +2492,10 @@
       }
     }
     return out;
-  };
+  });
 
   // caption state at time t (used by render.mjs to check every parallel tab draws captions like the main tab)
-  window.__subsProbe = function (t) { window.__seek(t); return subsEl ? `${subsEl.style.top}|${subsEl.textContent.trim()}|${getComputedStyle(subsEl).display}` : 'none'; };
+  window.__subsProbe = quietly(function (t) { window.__seek(t); return subsEl ? `${subsEl.style.top}|${subsEl.textContent.trim()}|${getComputedStyle(subsEl).display}` : 'none'; });
   window.__seek = function (t) {
     let idx = scenes.findIndex(x => t >= x.start && t < x.end);
     if (idx < 0) idx = t < 0 ? 0 : scenes.length - 1;
@@ -2449,16 +2518,15 @@
       if (inCold) s._el.style.filter = 'saturate(1.2) contrast(1.08)';
     }
     drawSubs(t);
-    const vids = [];
+    if (QUIET) return s.id;
+    const vids = [], live = new Set((inTr ? [s, prev] : [s]).flatMap(x => x._videos || []));
+    for (const x of scenes) for (const v of x._videos || []) if (!live.has(v)) clipOff(v);
     for (const x of inTr ? [s, prev] : [s]) for (const v of x._videos || []) {
-      const d = v.el.duration;
-      if (!d || isNaN(d)) continue;
+      const d = v.dur;
+      if (!d || !isFinite(d)) continue;
       let ct = Math.max(0, ((x === s ? tt : t) - v.at) * v.rate) + v.from;
       ct = v.loop ? ct % d : Math.min(ct, d - 0.04);
-      if (Math.abs(v.el.currentTime - ct) > 0.001) vids.push(new Promise(res => {
-        const done = () => { v.el.removeEventListener('seeked', done); res(); };
-        v.el.addEventListener('seeked', done); v.el.currentTime = ct; setTimeout(done, 3000);
-      }));
+      vids.push(clipSeek(v, ct, t));
     }
     return vids.length ? Promise.all(vids).then(() => s.id) : s.id;
   };

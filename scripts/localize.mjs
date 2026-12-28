@@ -47,6 +47,14 @@ const mergeVis = (a, b) => {
   if (!isObj(a) || !isObj(b)) return b;
   const o = { ...a }; for (const [k, v] of Object.entries(b)) o[k] = (isObj(v) || Array.isArray(v)) && a[k] !== undefined ? mergeVis(a[k], v) : v; return o;
 };
+// an overlay's list (checklist items): the translated list decides how many there are, but each one keeps the source item's
+// "at" and "mark" unless it sets its own. Without this a red cross came back as a green tick in the translation
+const mergeOv = (a, b) => {
+  if (!isObj(a) || !isObj(b)) return b;
+  const item = (x, v) => !isObj(x) || x.text === undefined ? v : isObj(v) ? { ...x, ...v } : typeof v === 'string' ? { ...x, text: v } : v;
+  const o = merge(a, b); for (const [k, v] of Object.entries(b)) if (Array.isArray(v) && Array.isArray(a[k])) o[k] = v.map((x, i) => item(a[k][i], x));
+  return o;
+};
 // channel / brand changes: --brand file, then lines' own "reel" block (a scene can't be called "reel" then)
 const brandFile = opt('brand'), reelBlock = isObj(lines.reel) && !reel.scenes.some(s => s.id === 'reel') ? lines.reel : null;
 const changed = [];
@@ -130,7 +138,7 @@ for (const s of reel.scenes) {
       const drop = new Set();
       for (const [i, v] of ent) if (v === false || (isObj(v) && Object.keys(v).length)) {
         if (!ov[i]) { warnings.push(`${where}: overlay ${i} doesn't exist (it has ${ov.length})`); continue; }
-        if (v === false) drop.add(i); else ov[i] = merge(ov[i], remapL(v));           // false: leave that overlay out
+        if (v === false) drop.add(i); else ov[i] = mergeOv(ov[i], remapL(v));           // false: leave that overlay out
         overridden++;
       }
       if (drop.size) tgt.overlays = ov.filter((_, i) => !drop.has(i));
