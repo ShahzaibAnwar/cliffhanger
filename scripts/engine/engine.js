@@ -2189,29 +2189,38 @@
   // ---------- per-frame ----------
   // camera: a named move ("push"), or { move, amount, to, zoom, at, dur, back }: "amount" makes the move stronger (2 = twice as
   // far), "to" zooms in on an actor from "at" over "dur" seconds and keeps it framed while it moves, "back" zooms out again.
+  // "arrive": "word:x" makes the move (or the zoom) land on that word. The camera never stops: a steady glide runs through the
+  // whole scene and the main move is added on top. A plain ease has no speed at either end, so every cut landed on a frozen picture.
   const camOf = s => { const c = s.camera || D.camera || 'push'; return typeof c === 'object' && c ? c : { move: c }; };
-  const camAmt = c => Math.max(0, Math.min(4, +(c.amount ?? D.camera_amount ?? 1) || 0));
+  const camAmt = c => Math.max(0, Math.min(4, +(c.amount ?? D.camera_amount ?? (c.arrive != null ? 2 : 1)) || 0));
+  const camMove = c => c.move || (c.to ? 'glide' : 'push');
   function camZoom(s) {             // the largest zoom this scene's camera reaches (keeps captions inside the frame)
-    const c = camOf(s), a = camAmt(c), m = c.move || (c.to ? 'none' : 'push');
-    const base = { push: 1 + 0.035 * a, pull: 1 + 0.04 * a, pan: 1 + 0.05 * a, tilt: 1 + 0.05 * a, drift: 1 + 0.03 * a, crash: 1 + 0.04 * a, none: 1 }[m] || 1.05;
+    const c = camOf(s), a = camAmt(c), m = camMove(c);
+    const base = { push: 1 + 0.035 * a, pull: 1 + 0.04 * a, pan: 1 + 0.05 * a, tilt: 1 + 0.05 * a, drift: 1 + 0.03 * a, crash: 1 + 0.04 * a, glide: 1.025, none: 1 }[m] || 1.05;
     return base * (c.to ? Math.max(1, +c.zoom || 1.3) : 1);
   }
   function camera(s, t) {
     const c = camOf(s), a = camAmt(c), q = clamp((t - s.start) / s.dur, 0, 1);
     let out = '';
-    switch (c.move || (c.to ? 'none' : 'push')) {
-      case 'push': out = `scale(${1 + 0.035 * a * E.io(q)})`; break;
-      case 'pull': out = `scale(${1 + 0.04 * a - 0.035 * a * E.io(q)})`; break;
-      case 'pan': out = `scale(${1 + 0.05 * a}) translateX(${(0.5 - q) * 30 * a}px)`; break;
-      case 'tilt': out = `scale(${1 + 0.05 * a}) translateY(${(0.5 - q) * 40 * a}px)`; break;
+    const len = Math.max(0.1, +c.dur || 1.2);
+    if (c.arrive != null && s._camHit === undefined) { const keep = S; S = s; s._camHit = T(c.arrive); S = keep; }
+    const hit = c.arrive != null && !c.to ? s._camHit : null;
+    const g = 0.3 * q + 0.7 * E.io(hit != null ? clamp((t - (hit - len)) / len, 0, 1) : q);      // glide + the main move
+    const line = hit != null ? g : q;                                                         // pan and tilt already run at a steady speed
+    switch (camMove(c)) {
+      case 'push': out = `scale(${1 + 0.035 * a * g})`; break;
+      case 'pull': out = `scale(${1 + 0.04 * a - 0.035 * a * g})`; break;
+      case 'glide': out = `scale(${1 + 0.025 * q})`; break;                                       // under a zoom "to" an actor
+      case 'pan': out = `scale(${1 + 0.05 * a}) translateX(${(0.5 - line) * 30 * a}px)`; break;
+      case 'tilt': out = `scale(${1 + 0.05 * a}) translateY(${(0.5 - line) * 40 * a}px)`; break;
       case 'drift': out = `scale(${1 + 0.03 * a}) translate(${Math.sin(t * 0.5) * 8 * a}px,${Math.cos(t * 0.4) * 6 * a}px)`; break;
-      case 'crash': out = `scale(${1 + 0.12 * a * Math.exp(-6 * q)})`; break;
+      case 'crash': out = `scale(${1 + 0.12 * a * Math.exp(-6 * q) + 0.03 * a * (1 - q)})`; break;
     }
     if (!c.to) return out;
     if (s._camActor === undefined) s._camActor = s._shaker.querySelector(`.actor[data-id="${CSS.escape(String(c.to))}"]`) || null;
     const el = s._camActor; if (!el) return out;
-    if (!s._camT) { const keep = S; S = s; s._camT = [T(c.at, 0), c.back != null ? T(c.back) : null]; S = keep; }   // cues are words of this scene
-    const [at, back] = s._camT, dur = Math.max(0.1, +c.dur || 1.2);
+    if (!s._camT) { const keep = S; S = s; s._camT = [c.arrive != null ? T(c.arrive) - len : T(c.at, 0), c.back != null ? T(c.back) : null]; S = keep; }   // cues are words of this scene
+    const [at, back] = s._camT, dur = len;
     const p = E.io(clamp((t - at) / dur, 0, 1)) * (back != null ? 1 - E.io(clamp((t - back) / dur, 0, 1)) : 1);
     if (p <= 0) return out;
     const z = 1 + (Math.max(1, +c.zoom || 1.3) - 1) * p;
@@ -2349,10 +2358,17 @@
   // ---------- safe-zone check (platform UI covers these areas) ----------
   // world scenes: how much of the frame the subject fills (largest actor, or a whole group) and which setting it is in.
   // Read by the render's engagement check: one small thing floating in an empty field reads as a blank screen.
+  // actors with nothing inside them: no picture, no clip, no drawing, no words
+  const hollow = el => { const x = el.querySelector('.actor-in'); return !!x && !x.querySelector('svg,img,video,canvas,div,span,b,i') && !x.textContent.trim(); };
+  window.__emptyActors = quietly(function () {
+    return scenes.flatMap(s => !s._el ? [] : [...s._el.querySelectorAll('.actor')].filter(hollow).map(el => {
+      const a = (s.actors || []).find((x, i) => (x.id || 'actor' + i) === el.dataset.id) || {};
+      return { scene: s.id, id: el.dataset.id, clip: !!(a.k3d || a.three), prompt: !!a.image_prompt }; }));
+  });
   window.__worldCheck = quietly(function () {
     const out = [];
     for (const s of scenes) {
-      if (!s._world || !(s.actors || []).length || s._beatOf) continue;
+      if (!s._world || !(s.actors || []).length || s._beatOf || s.bg_video || s._inkShots) continue;      // an ink shot or a clip behind the actors is the picture
       window.__seek(Math.max(s.start, s.start + (s.end - s.start) * 0.6));
       const groups = {}; let best = 0;
       s._el.querySelectorAll('.actor').forEach(el => {
@@ -2482,7 +2498,7 @@
       // clip on its word) is a replacement, not a mistake.
       if (s.actors && s.actors.length > 1) for (const when of [(s.start + s.end) / 2, Math.max(s.start, s.end - 0.06)]) {
         window.__seek(when);
-        const els = [...s._el.querySelectorAll('.actor')].filter(e => e.offsetWidth && parseFloat(getComputedStyle(e).opacity) > 0.05);
+        const els = [...s._el.querySelectorAll('.actor')].filter(e => e.offsetWidth && !hollow(e) && parseFloat(getComputedStyle(e).opacity) > 0.05);
         els.forEach((a, i) => { const ra = a.getBoundingClientRect(), za = +getComputedStyle(a).zIndex || 0;
           els.forEach((b, j) => { if (a === b || a.dataset.group || b.dataset.group || a.dataset.act || b.dataset.act) return; const rb = b.getBoundingClientRect(), zb = +getComputedStyle(b).zIndex || 0;
             const inter = Math.max(0, Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left)) * Math.max(0, Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top));

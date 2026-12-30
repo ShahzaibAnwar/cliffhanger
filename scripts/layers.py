@@ -163,13 +163,17 @@ def main():
     ap.add_argument("--keep-mask", help="use this mask (white = character) instead of the cut-out model")
     ap.add_argument("--no-char", action="store_true", help="a frame with no character to separate (a landscape, a prop)")
     ap.add_argument("--min-height", type=int, default=2200, help="upscale smaller pictures to about this height (close-ups zoom in)")
+    ap.add_argument("--for", dest="target", default="1080x1920", help="the video's size, WxH: warns when the picture's shape does not suit it")
     a = ap.parse_args()
     src = cv2.imread(a.image, cv2.IMREAD_COLOR)
     if src is None:
         sys.exit(f"cannot read {a.image}")
     warn, missing = [], [k for k in ("isnet", "depth", "lama", "yunet") if not have(k)]
     ih, iw = src.shape[:2]
-    if iw > ih * 0.75:
+    tw, th = (int(v) for v in a.target.lower().split("x"))
+    if tw > th and iw < ih * 1.2:
+        warn.append(f"{iw}x{ih} is not a wide picture: a {tw}x{th} video crops most of it away (make it 16:9)")
+    if tw < th and iw > ih * 0.75:
         warn.append(f"{iw}x{ih} is not a tall picture: a 9:16 video crops most of it away (make it 9:16)")
     if ih < a.min_height:      # Lanczos + a light unsharp keeps ink lines crisp enough for a 1.7x close-up
         k = a.min_height / ih

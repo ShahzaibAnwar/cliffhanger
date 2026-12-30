@@ -111,3 +111,6 @@ Each picture is split once (`art/ink/layers/<hash>/`, about 5 s on the GPU) and 
 - A person lying along the floor, a crowd, a close prop: `"nochar": true` (the cut-out ghosts otherwise).
 - Check a contact sheet (`render.mjs --stills`) before the full render: a face cut by the edge, a caption over a face,
   two shots in a row that look the same.
+
+**Two people in one picture.** `orbitL`, `orbitR` and `reveal` stretch the face at the side like rubber. Use `push` or `hold` with
+`"nochar": true` and `"depth": 0.5`. The render warns when it finds two faces and one of those moves, and never picks them by itself.

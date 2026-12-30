@@ -118,7 +118,8 @@ node scripts/art-preview.mjs <project>/art/gen
   an outline would be cut away with a white backdrop. `flat` on local SDXL is good at animals, people, objects and organs; it fails at
   **microscopic subjects** (a heart muscle cell, a dividing cell, a virus, bacteria come out as hearts, streaks or
   blobs). Draw cells and molecules as SVG (`svg_file`, simple shapes are enough at world-look sizes) or use
-  `"image_provider": "cloudflare"` (FLUX follows those prompts better). The style adds the look and background to your prompt, so
+  `"image_provider": "cloudflare"` (FLUX follows those prompts better). `imagegen.mjs <project> --provider sdxl` overrides that for one run, e.g. when
+  Cloudflare's daily quota is used up (SDXL can't follow a character reference). The style adds the look and background to your prompt, so
   `image_prompt` should only describe **the subject**: what it is, its view or pose, and a key detail.
 - **Backgrounds vanish automatically**: light styles get their background cut out to a transparent
   PNG (and blend with `multiply`), and dark styles sit on pure black (and blend with `screen`).

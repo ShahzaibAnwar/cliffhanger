@@ -106,9 +106,11 @@ if (video == null) {                                          // ---- a still --
 if (!(await p.evaluate(() => typeof window.renderAt === 'function'))) { await browser.close(); console.error('--video needs window.renderAt(t) in the page'); process.exit(1); }
 const nv = spawnSync('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=black:s=256x256:d=0.1', '-c:v', 'h264_nvenc', '-f', 'null', '-'], { encoding: 'utf8' }).status === 0;
 const codec = nv ? 'h264_nvenc' : 'libx264 (NVENC unavailable)';
+// written beside the clip and renamed when it is whole: a render stopped half-way must not leave a broken clip in the cache
+const part = path.resolve(out).replace(/(\.\w+)$/, '.part$1');
 const ff = spawn('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-f', 'image2pipe', '-c:v', 'png', '-framerate', String(fps), '-i', '-',
   ...(nv ? ['-c:v', 'h264_nvenc', '-preset', 'p6', '-tune', 'hq', '-rc', 'vbr', '-cq', '18', '-b:v', '0'] : ['-c:v', 'libx264', '-crf', '18', '-preset', 'medium']),
-  '-pix_fmt', 'yuv420p', '-movflags', '+faststart', path.resolve(out)], { stdio: ['pipe', 'ignore', 'pipe'] });
+  '-pix_fmt', 'yuv420p', '-movflags', '+faststart', part], { stdio: ['pipe', 'ignore', 'pipe'] });
 let ffErr = ''; ff.stderr.on('data', d => { ffErr += d; });
 ff.stdin.on('error', () => { /* encoder quit: reported below */ });
 let ffClosed = false; ff.once('close', () => { ffClosed = true; });
@@ -126,6 +128,7 @@ for (let i = 0; i < n; i++) {
 const capture = (Date.now() - t0) / 1000;
 await browser.close();
 ff.stdin.end(); const code = ffClosed ? ff.exitCode : (await once(ff, 'close'))[0];
-if (code !== 0) { console.error('encode failed: ' + ffErr.slice(-300)); process.exit(1); }
+if (code !== 0) { fs.rmSync(part, { force: true }); console.error('encode failed: ' + ffErr.slice(-300)); process.exit(1); }
+fs.renameSync(part, path.resolve(out));
 if (errors.length) console.warn('! page messages: ' + errors.join(' | '));
 console.log(`${path.resolve(out)}  · ${n} frames, ${video}s @ ${fps}fps, ${W}x${H} · ${codec} · capture ${capture.toFixed(1)}s${gpu ? ' · ' + gpu : ''}`);

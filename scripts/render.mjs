@@ -18,6 +18,7 @@ import { lintSvg, overflowProbe, overflowMessage } from './artlint.mjs';
 // the hook panel is advice only: if hooks.mjs fails to load (e.g. mid-edit), skip the panel, never the render
 import { gpuClaim, gpuOthers } from './gpu-share.mjs';
 import { wrongTicks, lateCues, picturePace, samePicture, onWater, scanJumps } from './picturecheck.mjs';
+import { master } from './loudness.mjs';
 import { lineupItems, sizeFromText } from './lineup.mjs';
 import { isLightWorld } from './world-tone.mjs';
 const SIZE_TIPS = [];                      // scenes that say a size but show no line-up (printed once, with the stills/render notes)
@@ -371,13 +372,21 @@ const SFX_ALIAS = { tick: 'clock', ticking: 'clock', clock_tick: 'clock', bell: 
     if (cam && typeof cam === 'object') {
       check(w, 'camera', cam.move);
       const ids = [].concat(sc.actors || []).map((a, i) => a && (a.id || 'actor' + i));
-      if (cam.to != null && !ids.includes(String(cam.to))) console.warn(`! ${w}: camera "to": "${cam.to}" is not an actor in this scene${ids.length ? ` (actors: ${ids.join(', ')})` : ' (it has no actors)'}: the camera won't zoom`);
+      if (cam.to != null && typeof cam.to === 'object') console.warn(`! ${w}: camera "to" takes an actor's id, not a position (${JSON.stringify(cam.to)}): the camera won't zoom${ids.length ? ` (actors: ${ids.join(', ')})` : ''}`);
+      else if (cam.to != null && !ids.includes(String(cam.to))) console.warn(`! ${w}: camera "to": "${cam.to}" is not an actor in this scene${ids.length ? ` (actors: ${ids.join(', ')})` : ' (it has no actors)'}: the camera won't zoom`);
+      for (const k of ['arrive', 'at', 'back']) {                // a cue that isn't in the line would land the move at a random moment
+        const v = cam[k]; if (typeof v !== 'string') continue;
+        const m = v.match(/^word:(.+?)(#\d+)?([+-]\d*\.?\d+)?$/), n = x => String(x).toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, '');
+        if (m && sc.vo && !n(sc.vo).includes(n(m[1]))) console.warn(`! ${w}: camera "${k}": "${v}" is not in this scene's line, so the camera moves at a guessed moment`);
+        else if (!m && !/^(vo:|start|end|[+-]?[\d.])/.test(v)) console.warn(`! ${w}: camera "${k}": "${v}" should be "word:${v}" (or a time in seconds)`);
+      }
       if (cam.zoom != null && !(+cam.zoom >= 1 && +cam.zoom <= 3)) console.warn(`! ${w}: camera zoom ${cam.zoom} is outside 1–3 (1.3 is a clear close-up, 2 a big one)`);
     } }
   // sound names (cues, ambience, overlay sfx): presets, aliases, or { find / prompt / file }
   const { PRESETS } = await import('./sfx.mjs');
   const sfxOk = n => PRESETS[n] || SFX_ALIAS[n] || ['ai', 'find', 'file'].includes(n);
   const sfxCheck = (where, c) => {
+    if (c && typeof c === 'object' && c.file && !fs.existsSync(path.resolve(proj, c.file))) { const m = `! ✘ sound file missing: ${c.file} (first used in ${where}): it will not be heard`; if (!warned.has('f:' + c.file)) { warned.add('f:' + c.file); console.warn(m); } }
     const n = typeof c === 'string' ? c : c && !c.prompt && !c.find && !c.file ? c.type : null;
     if (!n || sfxOk(n)) return;
     const msg = `! ${where}: unknown sound "${n}" (did you mean "${near(n, Object.keys(PRESETS))}"? or use { "find": "${n}" } for a real recording)`;
@@ -424,6 +433,14 @@ for (const s of scenes) for (const v of [s.visual, ...(s.beats || []).map(b => b
     if (v.last) v.data = v.data.slice(-v.last);
   }
 }
+// a cached clip is reused only when it can be played: one cut short by a stopped render has no index and shows nothing
+function clipReady(abs, what) {
+  if (!fs.existsSync(abs)) return false;
+  const r = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=codec_name:format=duration', '-of', 'csv=p=0', abs], { encoding: 'utf8' });
+  if (r.error || (r.status === 0 && parseFloat(String(r.stdout).trim().split(/\s+/).pop()) > 0)) return true;      // no ffprobe: trust the file
+  console.warn(`! ${what}: the saved clip ${path.basename(abs)} is broken (a render was stopped while making it): making it again`);
+  fs.rmSync(abs, { force: true }); return false;
+}
 // 3D clips: { "three": "@three/nerve" | "art/three/eye.html", "set": {...}, "dur": 5, "bg": "0D1230" } on any art object →
 // rendered once by three-render.mjs at the scene's length (or "dur"), cached in art/three/; its svg_file is the fallback
 {
@@ -440,7 +457,7 @@ for (const s of scenes) for (const v of [s.visual, ...(s.beats || []).map(b => b
     const set = Object.entries(o.set || {}).map(([k, v]) => `${k}=${v}`).join(',');
     const key = (await import('node:crypto')).createHash('sha1').update(fs.readFileSync(tpl, 'utf8') + JSON.stringify([set, dur, fps, w, h, o.bg || ''])).digest('hex').slice(0, 10);
     const rel = `art/three/${path.basename(tpl, '.html')}-${key}.mp4`, abs = path.resolve(proj, rel);
-    if (!fs.existsSync(abs)) {
+    if (!clipReady(abs, s.id)) {
       const r = spawnSync(process.execPath, [path.join(HERE, 'three-render.mjs'), tpl, abs, '--video', String(dur), '--fps', String(fps), '--w', String(w), '--h', String(h),
         ...(o.bg ? ['--bg', String(o.bg)] : []), ...(set ? ['--set', set] : [])], { encoding: 'utf8', maxBuffer: 16 << 20 });
       const firstLine = String(r.stderr || '').trim().split(/\r?\n/)[0].slice(0, 120);
@@ -481,7 +498,7 @@ for (const s of scenes) for (const v of [s.visual, ...(s.beats || []).map(b => b
       const dir = path.join(proj, 'art', 'ink', 'layers', key);
       if (layered.has(dir)) return layered.get(dir);
       if (!fs.existsSync(path.join(dir, 'layers.json'))) {
-        const r = spawnSync(py, [path.join(HERE, 'layers.py'), abs, dir, ...lopts], { encoding: 'utf8', maxBuffer: 16 << 20 });
+        const r = spawnSync(py, [path.join(HERE, 'layers.py'), abs, dir, '--for', `${IW}x${IH}`, ...lopts], { encoding: 'utf8', maxBuffer: 16 << 20 });
         if (r.status !== 0) { console.warn(`! ink: could not split ${img}: ${String(r.stderr || r.error || '').trim().split(/\r?\n/).pop()}`); layered.set(dir, null); return null; }
         const info = JSON.parse(fs.readFileSync(path.join(dir, 'layers.json'), 'utf8'));
         console.log(`ink: ${img} → layers (${info.char ? 'character cut out' : 'no character'}, ${info.faces.length} face(s)${Object.keys(info.providers || {}).length ? ', ' + [...new Set(Object.values(info.providers))].join('/') : ''})`);
@@ -502,7 +519,10 @@ for (const s of scenes) for (const v of [s.visual, ...(s.beats || []).map(b => b
         at = Math.max(at, prevT + 0.3); prevT = at;
         let move = sh.move && MOVES[sh.move] ? sh.move : null;
         if (sh.move && !MOVES[sh.move]) console.warn(`! ${s.id}: unknown ink move "${sh.move}" (${Object.keys(MOVES).join(' ')})`);
-        if (!move) move = AUTO.find((m, k) => m !== prevMove && k >= (i % AUTO.length)) || 'push';
+        // two or more faces: a move around them stretches the second face like rubber
+        const faces = (() => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'layers.json'), 'utf8')).faces.length; } catch { return 0; } })(), turns = m => /^(orbit|reveal)/.test(m);
+        if (!move) move = AUTO.find((m, k) => m !== prevMove && k >= (i % AUTO.length) && !(faces > 1 && turns(m))) || 'push';
+        else if (faces > 1 && turns(move)) console.warn(`! ${s.id}: ink move "${move}" on a picture with ${faces} faces stretches the ones at the side: use "move": "push" or "hold" with "nochar": true and "depth": 0.5`);
         prevMove = move;
         const [a, b, ease] = MOVES[move];
         const o = { dir: pathToFileURL(dir).href + '/', s: +at.toFixed(3), move, from: { ...a, ...(sh.from || {}) }, to: { ...b, ...(sh.to || {}) }, ease: sh.ease || ease };
@@ -517,7 +537,7 @@ for (const s of scenes) for (const v of [s.visual, ...(s.beats || []).map(b => b
       const key = crypto.createHash('sha1').update(fs.readFileSync(tpl, 'utf8') + JSON.stringify([plan, dur, IFPS, IW, IH])
         + plan.shots.map(o => fs.statSync(new URL(o.dir + 'layers.json')).mtimeMs).join()).digest('hex').slice(0, 10);
       const rel = `art/ink/${s.id}-${key}.mp4`, abs = path.resolve(proj, rel), planFile = abs.replace(/\.mp4$/, '.plan.json');
-      if (!fs.existsSync(abs)) {
+      if (!clipReady(abs, s.id)) {
         fs.mkdirSync(path.dirname(abs), { recursive: true }); fs.writeFileSync(planFile, JSON.stringify(plan, null, 1));
         const t0 = Date.now();
         const r = spawnSync(process.execPath, [path.join(HERE, 'three-render.mjs'), tpl, abs, '--video', String(dur), '--fps', String(IFPS), '--w', String(IW), '--h', String(IH),
@@ -693,6 +713,13 @@ try {      // every sound cue and its time, so what will play can be checked bef
   fs.writeFileSync(path.join(build, 'sfx.json'), JSON.stringify(events.map(e => ({ t: +(+e.t).toFixed(2), type: e.type, vol: e.vol, ...(e.find ? { find: e.find } : {}), ...(e.prompt ? { prompt: e.prompt } : {}) })), null, 1));
 } catch { /* not needed to render */ }
 const fellBack = await page.evaluate(() => window.__fallbacks || 0);
+// an actor with nothing to draw is an empty hole in the scene: say so by name (a layout hint about it would mislead)
+{
+  const holes = await page.evaluate(() => (window.__emptyActors ? window.__emptyActors() : [])).catch(() => []);
+  if (holes.length) { console.warn(`! ✘ ${holes.length} actor(s) have no picture, clip or drawing, so nothing shows there:`);
+    for (const x of holes.slice(0, 12)) console.warn(`   - ${x.scene}/${x.id}: ${x.clip ? 'its 3D clip is not linked (render it, then set "video")' : x.prompt ? 'its picture is not made yet (node scripts/imagegen.mjs)' : 'give it "image", "video" or "svg_file"'}`);
+    if (holes.length > 12) console.warn(`   … and ${holes.length - 12} more`); }
+}
 const WORLDCHK = await page.evaluate(() => (window.__worldCheck ? window.__worldCheck() : [])).catch(() => []);
 if (fellBack) console.warn(`! ${fellBack} image(s) failed to load in the browser; their hand-drawn fallback was used.`);
 const cdp = await page.context().newCDPSession(page);
@@ -999,7 +1026,21 @@ async function makeCover(over = {}, suffix = '') {
   const pg = await browser.newPage({ viewport: { width: W, height: H } });
   await openPage(pg, cp, 'the cover page');
   await pg.evaluate(t => window.__seek(t), cAt ?? 2.95);
-  const png = path.join(outDir, `cover${suffix}.png`); await pg.screenshot({ path: png }); await pg.close();
+  const png = path.join(outDir, `cover${suffix}.png`); await pg.screenshot({ path: png });
+  // words on words: a 3D clip can carry its own text (an altitude counter), and the cover's headline lands on it. Lettering
+  // under the headline shows as many very sharp edges (measured: 2-3.5% of the pixels; mountains, cells, a DNA helix under 0.8%).
+  try {
+    const box = await pg.evaluate(() => { const els = [...document.querySelectorAll('.hl')].filter(e => e.offsetWidth); if (!els.length || !document.querySelector('video,.actor img')) return null;
+      const r = els.map(e => { const g = document.createRange(); g.selectNodeContents(e); return g.getBoundingClientRect(); }); els.forEach(e => { e.style.visibility = 'hidden'; e.querySelectorAll('*').forEach(c => { c.style.visibility = 'hidden'; }); });
+      const x = Math.max(0, Math.min(...r.map(q => q.left))), y = Math.max(0, Math.min(...r.map(q => q.top))); return { x, y, width: Math.min(innerWidth, Math.max(...r.map(q => q.right))) - x, height: Math.min(innerHeight, Math.max(...r.map(q => q.bottom))) - y }; });
+    if (box && box.width > 40 && box.height > 40) {
+      const w = Math.round(box.width / 2), h = Math.round(box.height / 2);
+      const g = spawnSync('ffmpeg', ['-nostdin', '-v', 'error', '-f', 'png_pipe', '-i', '-', '-vf', `scale=${w}:${h},format=gray`, '-f', 'rawvideo', '-'], { input: await pg.screenshot({ clip: box }), maxBuffer: 1 << 26 }).stdout;
+      let sharp = 0; for (let y = 0; y < h - 1; y++) for (let x = 0; x < w - 1; x++) { const i = y * w + x; if (Math.max(Math.abs(g[i] - g[i + 1]), Math.abs(g[i] - g[i + w])) > 120) sharp++; }
+      if (sharp / (w * h) > 0.014) console.warn(`! cover${suffix}: the words sit on top of lettering or very busy detail in scene "${cs.id}", so neither reads: move them ("cover": {"y": …}), pick another moment ("at") or another scene`);
+    }
+  } catch { /* a hint only */ }
+  await pg.close();
   if (WIDE) ff(['-i', png, '-vf', 'scale=1280:720', '-frames:v', '1', '-update', '1', '-q:v', '2', path.join(outDir, `thumbnail${suffix}.jpg`)]);   // YouTube thumbnail (1280x720)
   else ff(['-i', png, '-vf', 'crop=1080:1440:0:240', '-frames:v', '1', '-update', '1', '-q:v', '3', path.join(outDir, `cover-grid${suffix}.jpg`)]);   // what the profile grid shows
   return png;
@@ -1286,7 +1327,7 @@ if (flag('no-audio') || !voScenes.length) {
   for (const e of events) if (!PRESETS[e.type] && SFX_ALIAS[e.type]) e.type = SFX_ALIAS[e.type];   // "tick" → clock, …
   const { addCredit, pruneCredits } = await import('./library.mjs');
   const realOn = audioCfg.real_sfx !== false, netOk = !flag('offline');
-  let realUsed = 0; const usedSounds = [], findMissed = [];
+  let realUsed = 0; const usedSounds = [], findMissed = [], lostFiles = new Map();
   const inputs = []; const chains = []; const voLabels = []; const fxLabels = []; let nIn = 0;
   const add = (f, loop) => { if (loop) inputs.push('-stream_loop', '-1'); inputs.push('-i', f); return nIn++; };
   const ms = x => Math.max(0, Math.round(x * 1000));
@@ -1300,16 +1341,21 @@ if (flag('no-audio') || !voScenes.length) {
     for (const [ei, e] of events.entries()) {
       if (e.t >= TOTAL) continue;
       let file = null, natural = null;
-      const lib = async q => {                                       // local packs + free CC0 recordings (cached for every project)
-        const r = await findSound(q, { proj, allowNetwork: netOk, variant: ei });
+      const lib = async (q, sure) => {                               // local packs + free CC0 recordings (cached for every project)
+        const r = await findSound(q, { proj, allowNetwork: netOk, variant: ei, quiet: !!sure });
         if (!r) return null;
+        if (r.weak && sure) {                                         // only something else was found (a laser for a starting pistol)
+          const fb = e.fallback && e.fallback !== 'none' && PRESETS[e.fallback];
+          if (fb || r.foreign) { findSound.lastWhy = `the closest was "${String(r.credit?.title || '').slice(0, 50)}"`; return null; }
+          console.warn(`! no sound clearly about "${q}": using "${String(r.credit?.title || '').slice(0, 50)}". Listen to it, or give the cue a "fallback" preset`);
+        }
         const rel = path.relative(proj, r.file).replace(/\\/g, '/');
         if (r.credit) addCredit(proj, 'sound', rel, r.credit);
         usedSounds.push(rel); realUsed++; return r.file;
       };
-      if (e.file) { const p = path.resolve(proj, e.file); if (fs.existsSync(p)) file = p; else console.warn('! sound file missing: ' + e.file); }
+      if (e.file) { const p = path.resolve(proj, e.file); if (fs.existsSync(p)) file = p; else lostFiles.set(e.file, (lostFiles.get(e.file) || 0) + 1); }
       if (!file && e.find) {
-        file = await lib(e.find); if (file) natural = 2.5;
+        file = await lib(e.find, true); if (file) natural = 2.5;
         else {                     // say so; an unrelated stand-in (a hiss turning into a buzz) is worse than nothing
           const fb = e.fallback && e.fallback !== 'none' && PRESETS[e.fallback] ? e.fallback : null;
           if (!e.auto) findMissed.push(`"${e.find}" at ${e.t.toFixed(1)} s → ${fb ? fb + ' (its fallback)' : 'skipped'}: ${findSound.lastWhy || 'not found'}`);
@@ -1330,6 +1376,7 @@ if (flag('no-audio') || !voScenes.length) {
       const fadeIn = e.loop ? 'afade=t=in:d=0.3,' : '';
       chains.push(`[${k}:a]aformat=sample_rates=48000:channel_layouts=stereo,${trim}${fadeIn}volume=${(e.vol * (audioCfg.sfx_volume ?? 1)).toFixed(3)},adelay=${ms(e.t)}:all=1[x${k}]`); fxLabels.push(`[x${k}]`);
     }
+    if (lostFiles.size) { console.warn(`! ✘ ${lostFiles.size} sound file(s) missing from the project, so they are not in this video:`); for (const [f, n] of lostFiles) console.warn(`   - ${f} (${n} cue${n > 1 ? 's' : ''})`); }
     if (findMissed.length) { console.warn(`! ${findMissed.length} "find" sound(s) not found (try again, or other words: node scripts/sfx.mjs find "…"):`); for (const m of findMissed) console.warn('   - ' + m); }
     pruneCredits(proj, 'sound', usedSounds);
     if (aiUsed || aiFell || realUsed) console.log(`sfx: ${realUsed} real recordings, ${aiUsed} AI sounds${aiFell ? `, ${aiFell} AI cues fell back${audioCfg.ai_sfx ? '' : ' (AI sound effects are off in settings)'}` : ''}`);
@@ -1391,15 +1438,15 @@ if (flag('no-audio') || !voScenes.length) {
   if (bedLabel) { g.push(`[vo]asplit=2[vo1][vo2]`, `${bedLabel}[vo2]sidechaincompress=threshold=0.02:ratio=9:attack=15:release=380[bed]`); mixIn.push('[vo1]', '[bed]'); }
   else mixIn.push('[vo]');
   if (fxLabels.length) { g.push(`${fxLabels.join('')}amix=inputs=${fxLabels.length}:normalize=0:dropout_transition=0,apad,atrim=0:${TOTAL}[fx]`); mixIn.push('[fx]'); }
-  g.push(`${mixIn.join('')}amix=inputs=${mixIn.length}:normalize=0:dropout_transition=0,atrim=0:${TOTAL},loudnorm=I=${audioCfg.lufs}:TP=-1.5:LRA=11,alimiter=limit=0.66:level=false,aresample=48000[out]`);
+  g.push(`${mixIn.join('')}amix=inputs=${mixIn.length}:normalize=0:dropout_transition=0,atrim=0:${TOTAL},aresample=48000[out]`);
   const script = path.join(build, 'mix.filter'); fs.writeFileSync(script, g.join(';\n'));
-  const mix = path.join(build, 'mix.wav');
+  const mix = path.join(build, 'mix-raw.wav'), mastered = path.join(build, 'mix.wav');      // raw: 32-bit float, so nothing clips before the level is set
   // ffmpeg >= 7.1 reads the graph with "-/filter_complex"; older builds only know "-filter_complex_script" (newer ones
   // dropped it). Retry with the old option only when the new one is what failed, so a real error isn't hidden behind it.
   // '-t' ends the output at the reel's length: a looped input (ambience, -stream_loop -1) never reaches its end, and
   // without a hard stop ffmpeg sometimes kept running after mix.wav was complete. A time limit backs it up: if ffmpeg
   // is still alive long after, the finished file is used.
-  const mixArgs = opt => ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', ...inputs, ...opt, script, '-map', '[out]', '-ac', '2', '-t', TOTAL.toFixed(3), mix];
+  const mixArgs = opt => ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', ...inputs, ...opt, script, '-map', '[out]', '-ac', '2', '-c:a', 'pcm_f32le', '-t', TOTAL.toFixed(3), mix];
   const mixOpts = { encoding: 'utf8', maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'pipe'], timeout: Math.round(Math.max(180, TOTAL * 3) * 1000), killSignal: 'SIGKILL' };
   let mr = spawnSync('ffmpeg', mixArgs(['-/filter_complex']), mixOpts);
   if (mr.status !== 0 && /Unrecognized option '\/filter_complex'|Unrecognized option '-\/filter_complex'|Option \/filter_complex not found/i.test(mr.stderr || ''))
@@ -1410,7 +1457,11 @@ if (flag('no-audio') || !voScenes.length) {
     else { console.error(`ffmpeg audio mix timed out with ${got.toFixed(1)} of ${TOTAL.toFixed(1)} s written`); throw new Error('ffmpeg failed'); }
   }
   if (mr.status !== 0) { console.error('ffmpeg audio mix failed:\n' + (mr.stderr || String(mr.error || '')).slice(-1500)); throw new Error('ffmpeg failed'); }
-  ff(['-i', silent, '-i', mix, '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-shortest', '-movflags', '+faststart', finalPath]);
+  // one volume change for the whole video: planned quiet moments stay quiet (loudness.mjs)
+  const lv = master(mix, mastered, { lufs: +audioCfg.lufs }); fs.rmSync(mix, { force: true });
+  console.log(`sound level: ${lv.got.i.toFixed(1)} LUFS, peak ${lv.got.tp.toFixed(1)} dB, one steady gain of ${lv.gain.toFixed(1)} dB`);
+  if (lv.got.i > -69 && +audioCfg.lufs - lv.got.i > 1.5) console.warn(`! the sound is ${(+audioCfg.lufs - lv.got.i).toFixed(1)} LU under its target: a few very loud hits hold it down. Lower the loudest sound effects ("vol")`);
+  ff(['-i', silent, '-i', mastered, '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-shortest', '-movflags', '+faststart', finalPath]);
 }
 
 // ---------- SRT ----------
@@ -1461,7 +1512,8 @@ function romanCuesFor(list) {
   const ranges = scenes.filter(clip).map(x => ({ id: x.id, from: x.start, to: x.end }));
   if (ranges.length) {
     const j = await scanJumps(finalPath, { fps, ranges }).catch(() => null);
-    if (j?.jumps) { console.warn(`! ${j.jumps} frame(s) look out of order (the picture jumps back and forth). Watch these before posting; a shake or a glitch effect can also cause it:`);
+    if (j?.jumps && j.jumps < 3) console.log(`pictures in order: ${j.frames} frames checked; ${j.jumps} lone frame(s) differ from both neighbours (usually a fast counter or a flash): ${Object.entries(j.where).map(([id, t]) => `${id} at ${t.join(', ')} s`).join('; ')}`);
+    else if (j?.jumps) { console.warn(`! ${j.jumps} frame(s) look out of order (the picture jumps back and forth). Watch these before posting; a shake or a glitch effect can also cause it:`);
       for (const [id, t] of Object.entries(j.where)) console.warn(`   - ${id}: ${t.length} at ${t.slice(0, 5).join(', ')} s`); }
     else if (j) console.log(`pictures in order: ${j.frames} frames checked, ${ranges.length} scene(s) with clips`);
   }

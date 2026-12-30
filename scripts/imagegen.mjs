@@ -735,7 +735,9 @@ if (process.argv[1] && isMainModule(import.meta.url)) {
     } catch (e) { console.error('ERROR: ' + e.message); process.exit(1); }
     process.exit(0);
   }
-  const proj = path.resolve(a.find(x => !x.startsWith('--')) || '.');
+  const proj = path.resolve(a.find((x, i) => !x.startsWith('--') && !['--provider', '--style', '--out', '--test'].includes(a[i - 1])) || '.');
+  // --provider: this run only, over the settings and over each picture's own "image_provider"
+  const force = opt('provider'); if (a.includes('--provider') && !['auto', 'cloudflare', 'gemini', 'sdxl'].includes(force)) { console.error('--provider takes auto, cloudflare, gemini or sdxl'); process.exit(1); }
   const reel = JSON.parse(fs.readFileSync(path.join(proj, 'reel.json'), 'utf8'));
   const items = collect(reel);
   if (!items.length) { console.log('No image_prompt / bg_prompt in this reel.'); process.exit(0); }
@@ -762,9 +764,10 @@ if (process.argv[1] && isMainModule(import.meta.url)) {
     const have = findGenerated(k.base);
     if (have && !a.includes('--force')) { cached++; console.log(`  = ${it.scene}: ${it.spec.image_prompt} (cached)`); continue; }
     try {
-      const r = await generate(it.spec, it.theme, cfg, proj);
+      const r = await generate(it.spec, it.theme, cfg, proj, { provider: force });
       made++; console.log(`  + ${it.scene}: ${it.spec.image_prompt.slice(0, 90)}  [${r.provider} · ${r.style}${it.spec.image_ref ? ' · ref ' + path.basename(it.spec.image_ref) : ''}] → ${path.relative(proj, r.file)}`);
-    } catch (e) { failed++; console.warn(`  ! ${it.scene}: ${it.spec.image_prompt} — ${e.message.slice(0, 200)}`); }
+    } catch (e) { failed++; console.warn(`  ! ${it.scene}: ${it.spec.image_prompt} — ${e.message.slice(0, 200)}`);
+      if (e.quota && !force && it.spec.image_provider && availableProviders().sdxl && !generate._forceTip) { generate._forceTip = true; console.warn(`    these pictures ask for "${it.spec.image_provider}" only: "--provider sdxl" draws them on the GPU instead (it can't follow a character reference)`); } }
   }
   console.log(`images: ${made} new, ${cached} cached, ${failed} failed${failed ? ' (those scenes fall back to their svg_file)' : ''}`);
   console.log(`review: node scripts/art-preview.mjs "${path.join(proj, 'art', 'gen')}"`);

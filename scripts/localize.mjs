@@ -86,12 +86,12 @@ function autoPos(sceneId, vo, word) {                 // relative position of an
 let explicit = 0, auto = 0, overridden = 0;
 const missing = [], warnings = [], noAerab = [], earlyPunch = [], srcById = {}, darkCards = [];
 let addedBeats = 0;
-const estimate = [];
+const estimate = [], srcCues = {};
 const TTS = opt('tts') ? read(path.resolve(opt('tts'))) : {};
 const norm2 = w => String(w).toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, '');   // the engine's word match
 for (const s of reel.scenes) {
   const L = lines[s.id];
-  srcById[s.id] = s.vo;
+  srcById[s.id] = s.vo; srcCues[s.id] = JSON.parse(JSON.stringify({ actors: s.actors || [], beats: s.beats || [], overlays: s.overlays || [] }));
   if (!L) { if (s.vo) missing.push(s.id); continue; }
   const srcVo = s.vo; const cmap = Object.fromEntries(Object.entries(L.cues || {}).map(([k, v]) => [k.toLowerCase(), v]));
   const remap = o => {
@@ -104,7 +104,7 @@ for (const s of reel.scenes) {
     }
     return o;
   };
-  for (const k of ['headline_at', 'punch_at', 'visual', 'overlays', 'sfx', 'ambience', 'beats', 'subtitles']) if (s[k] !== undefined) s[k] = remap(s[k]);
+  for (const k of ['headline_at', 'punch_at', 'visual', 'overlays', 'sfx', 'ambience', 'beats', 'subtitles', 'camera', 'actors', 'footage']) if (s[k] !== undefined) s[k] = remap(s[k]);
   // cues inside the lines file's own visual / overlays / beats: a word that is in the translated line stays as it is
   // ("word:چار+0.25", "word:قریب#2"); a source-language word ("word:four", copied from reel.json) is mapped like above
   const inTarget = w => { const n = norm2(String(w).replace(/#\d+\s*$/, '')); return !!n && String(L.vo || '').split(/\s+/).some(t => { const m = norm2(t); return m && (m === n || (m.startsWith(n) && n.length >= 3)); }); };
@@ -204,7 +204,11 @@ for (const s of reel.scenes) {
   if (T?.duration && sw && tw && sl && tl) {
     const CUT = new Set(['lens', 'stamp', 'chip', 'callout', 'art', 'labfile', 'terminal', 'counter', 'tag']);
     const pieces = 1 + (s.beats?.length || 0) + (s.overlays || []).filter(o => CUT.has(o.type) && o.at != null && o.at !== 0).length;
-    estimate.push({ id: s.id, src: T.duration, est: T.duration * (tw / sw + tl / sl) / 2, pieces, hold: !!s.hold });
+    // actors that come, move or leave on a cue change the picture too: the longest stretch between changes is what counts
+    const O = srcCues[s.id], at = v => { if (typeof v === 'number') return v / T.duration; const m = String(v ?? '').match(/^(word|vo):(.+?)(?:#\d+)?([+-]\d*\.?\d+)?$/); return m ? (m[1] === 'vo' ? +m[2] : autoPos(s.id, srcVo, m[2])) + (+m[3] || 0) / T.duration : NaN; };
+    const cuts = [].concat(O.actors).flatMap(x => [x.at, x.until, x.exit_at, ...[].concat(x.path || []).map(p => p && p.at)]).concat(O.beats.map(b => b.at), O.overlays.filter(o => CUT.has(o.type)).map(o => o.at)).map(at).filter(v => v > 0.08 && v < 0.96).sort((p, q) => p - q);
+    const gap = cuts.length ? Math.max(...[...cuts, 1].map((v, i) => v - (i ? cuts[i - 1] : 0))) : 1;
+    estimate.push({ id: s.id, src: T.duration, est: T.duration * (tw / sw + tl / sl) / 2, pieces: Math.max(pieces, 1 / gap), shown: Math.max(pieces, cuts.length + 1), hold: !!s.hold });
   }
 }
 if (missing.length) {                 // name them, and spot a translation that still holds a line the source split off
@@ -230,6 +234,14 @@ fs.mkdirSync(out, { recursive: true });
 fs.writeFileSync(path.join(out, 'reel.json'), JSON.stringify(reel, null, 1) + '\n');
 fs.copyFileSync(path.resolve(linesPath), path.join(out, `lines.${lang}.json`));
 if (fs.existsSync(path.join(src, 'art'))) fs.cpSync(path.join(src, 'art'), path.join(out, 'art'), { recursive: true });
+{ // the project's own sounds and clips outside art/ (an ambience in sfx/, a music track): the copy needs them too
+  const seen = new Set(), walk = v => { if (Array.isArray(v)) return v.forEach(walk); if (v && typeof v === 'object') return Object.values(v).forEach(walk);
+    if (typeof v !== 'string' || v.length > 260 || !/\.(wav|mp3|ogg|flac|m4a|aiff?|mp4|webm|mov|png|jpe?g|webp|svg)$/i.test(v) || /^(https?|data|file):|^@/.test(v) || path.isAbsolute(v)) return;
+    const from = path.resolve(src, v), rel = path.relative(src, from), to = path.join(out, rel);
+    if (rel.startsWith('..') || seen.has(rel) || !fs.existsSync(from)) return; seen.add(rel);
+    if (!fs.existsSync(to)) { fs.mkdirSync(path.dirname(to), { recursive: true }); fs.copyFileSync(from, to); } };
+  walk(reel);
+}
 const rows = reel.scenes.map((s, i) => `| ${i + 1} | ${s.vo || ''} | ${s.vo_roman || ''} | ${(s.headline || []).join(' / ') || 'end card'} |`);
 fs.writeFileSync(path.join(out, 'script.md'), `# ${reel.title}\n\nBuilt from \`${path.basename(src)}\` with localize.mjs. Visuals and facts are identical to the source (see its facts.md).\nVoice: ElevenLabs ${voiceId} (${lang}).\n\n| # | spoken | roman | headline |\n|---|---|---|---|\n${rows.join('\n')}\n`);
 // what the viewer still reads in the source's words (fine for names; otherwise translate it in lines.<lang>.json)
@@ -254,7 +266,7 @@ if (estimate.length) {        // flag the scenes likely to need a beat before sp
   const S = estimate.reduce((a, e) => a + e.src, 0), E = estimate.reduce((a, e) => a + e.est, 0);
   const long = estimate.filter(e => !e.hold && e.est / e.pieces > cap + 0.5).sort((a, b) => b.est / b.pieces - a.est / a.pieces);
   console.log(`  estimated voice length: ~${E.toFixed(0)} s (source ${S.toFixed(0)} s, ${E >= S ? '+' : ''}${Math.round((E / S - 1) * 100)}%), from the source's timing and the translation's length`);
-  if (long.length) console.log(`  likely held over ${cap} s once voiced (${long.length}): ${long.slice(0, 10).map(e => `${e.id} ~${e.est.toFixed(1)} s / ${e.pieces} visual${e.pieces > 1 ? 's' : ''}${e.src / e.pieces > cap + 0.5 ? ' (long in the source too)' : ''}`).join(', ')}${long.length > 10 ? ', …' : ''}\n    → add a beat for them now in lines.${lang}.json ("beats": [ …, { "at": "word:<a word in the line>", "visual": {…} } ]), before voicing`);
+  if (long.length) console.log(`  likely held over ${cap} s once voiced (${long.length}): ${long.slice(0, 10).map(e => `${e.id} ~${e.est.toFixed(1)} s / ${e.shown} visual${e.shown > 1 ? 's' : ''}${e.src / e.pieces > cap + 0.5 ? ' (long in the source too)' : ''}`).join(', ')}${long.length > 10 ? ', …' : ''}\n    → add a beat for them now in lines.${lang}.json ("beats": [ …, { "at": "word:<a word in the line>", "visual": {…} } ]), before voicing`);
 }
 if (warnings.length) { console.warn(`! ${warnings.length} warning(s):`); for (const w of warnings) console.warn('   - ' + w); }
 console.log(`${out}\n  ${reel.scenes.length} scenes · cues: ${explicit} mapped by you, ${auto} placed automatically · ${overridden} text override(s)${changed.length ? ` · reel: ${[...new Set(changed)].join(', ')}` : ''}`);

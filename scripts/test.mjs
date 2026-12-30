@@ -911,6 +911,36 @@ t('actor z layers, hidden-actor and late-meter warnings, floor shadows stripped 
   if (!(px[1] > 150 && px[0] < 90)) throw new Error('with "z": 1 the small actor is not in front: ' + px);
   return `disc stripped (${st[0]} px), grey mouse kept, hidden actor flagged, z: 1 in front, late meter flagged`;
 });
+t('the camera never stops, lands on its word, and keeps its cue in a translation', () => {
+  const proj = path.join(tmpProj, 'camgo'); fs.mkdirSync(path.join(proj, 'art'), { recursive: true });
+  fs.writeFileSync(path.join(proj, 'art', 'dot.svg'), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="#20D020"/></svg>');
+  const dot = [{ id: 'dot', svg_file: 'art/dot.svg', w: 60, x: 320, y: 180, move: 'still', shadow: false, drift: 0 }];
+  const cams = ['push', 'pull', 'crash', { move: 'push', arrive: 2, dur: 1 }, { to: 'dot', zoom: 1.5, arrive: 1.5, dur: 1 }, 'none'];
+  fs.writeFileSync(path.join(proj, 'reel.json'), JSON.stringify({ title: 'cam', format: { width: 640, height: 360 }, world: { preset: 'void', rays: false, motes: false }, transition: 'cut',
+    scenes: [...cams.map((camera, i) => ({ id: 's' + i, duration: 3, camera, transition: 'cut', actors: dot })),
+      { id: 'said', vo: 'It weighs ten tonnes.', camera: { move: 'push', arrive: 'word:tonnes' }, actors: dot }, { id: 'wrong', vo: 'And it is alive.', camera: { move: 'push', arrive: 'word:shark' }, actors: dot }] }));
+  const rr = spawnSync(process.execPath, [path.join(HERE, 'render.mjs'), proj, '--stills', '--offline'], { encoding: 'utf8', cwd: ROOT, maxBuffer: 64 << 20 }), o = rr.stdout + rr.stderr;
+  if (rr.status !== 0) throw new Error(o.slice(-600));
+  if (!/scene "wrong": camera "arrive": "word:shark" is not in this scene's line/.test(o) || /scene "said": camera/.test(o)) throw new Error('wrong cue word not reported: ' + o.slice(0, 1500));
+  const r = spawnSync(process.execPath, ['-e', `const { chromium } = require('playwright-core');
+    (async () => { let b; for (const o of [{}, { channel: 'chrome' }, { channel: 'msedge' }]) { try { b = await chromium.launch(o); break; } catch (e) {} } const p = await b.newPage({ viewport: { width: 640, height: 360 } });
+      await p.goto(require('url').pathToFileURL(process.argv[1]).href); await p.waitForFunction(() => window.__seek);
+      console.log(JSON.stringify(await p.evaluate(() => [0, 1, 2, 3, 4, 5].map(i => Array.from({ length: 31 }, (_, k) => { window.__seek(i * 3 + 0.02 + k * 0.095);
+        return [...document.querySelectorAll('.shaker')[i].style.transform.matchAll(/scale\\(([\\d.]+)\\)/g)].reduce((z, m) => z * +m[1], 1); }))))); await b.close(); })();`, path.join(proj, 'build', 'index.html')], { encoding: 'utf8', cwd: HERE });
+  if (r.status !== 0) throw new Error(r.stderr.slice(-500));
+  const Z = JSON.parse(r.stdout), step = z => z.slice(1).map((v, i) => Math.abs(v - z[i]));
+  for (const i of [0, 1, 2, 3, 4]) { const m = Math.min(...step(Z[i])); if (m < 0.0002) throw new Error(`camera ${JSON.stringify(cams[i])} stands still somewhere (smallest step ${m})`); }
+  if (Math.max(...step(Z[5])) > 0) throw new Error('camera "none" moved');
+  // arrive 2 s: fastest in the second before it, and only the glide after it
+  const st = step(Z[3]), at = s => st[Math.round(s / 0.095)]; if (!(at(1.5) > 4 * at(2.3) && at(1.5) > 4 * at(0.4))) throw new Error('the push does not land on its cue: ' + [at(0.4), at(1.5), at(2.3)]);
+  if (!(Z[4][16] > 1.49)) throw new Error('the zoom is not there when its word is said: ' + Z[4][16]);
+  const lp = path.join(tmpProj, 'camgo-ur.json'); fs.writeFileSync(lp, JSON.stringify({ said: { vo: 'اس کا وزن دس ٹن ہے۔', cues: { tonnes: 'ٹن' } }, wrong: { vo: 'اور یہ زندہ ہے۔' } }));
+  const l = spawnSync(process.execPath, [path.join(HERE, 'localize.mjs'), proj, '--lang', 'ur', '--lines', lp, '--out', path.join(tmpProj, 'camgo-ur')], { encoding: 'utf8', cwd: ROOT });
+  if (l.status !== 0) throw new Error((l.stderr || l.stdout).slice(-500));
+  const u = JSON.parse(fs.readFileSync(path.join(tmpProj, 'camgo-ur', 'reel.json'), 'utf8')).scenes.find(s => s.id === 'said').camera;
+  if (u.arrive !== 'word:ٹن') throw new Error('camera cue not carried into the translation: ' + JSON.stringify(u));
+  return 'push, pull, crash and zoom keep gliding, "none" stands still, lands on the cue, wrong word reported, cue translated';
+});
 t('camera zoom to an actor, trapped backdrop under a ground disc, pale subjects on teal, safer retry prompt', () => {
   // a red "table" (top + two legs) standing on a beige disc on white: the white between the legs is closed off by the disc
   const W = 400, H = 400, rgb = Buffer.alloc(W * H * 3, 255), red = [200, 40, 40], beige = [232, 212, 199];
@@ -1205,6 +1235,46 @@ t('a YouTube Studio download is matched to its videos; your numbers flag risky s
   if (!(words > 0.08)) throw new Error('no white words top left: ' + words.toFixed(2));
   if (!(dot > 0.0005) || dot2 > 0.00005) throw new Error(`the small one for scale: ${dot.toFixed(4)} on the cover, ${dot2.toFixed(5)} on the variant without it`);
   return `3 videos matched by title from one Studio zip (absolute column); "actors" found as the leak; new video's b, c named; poster: subject off the edge, dark world, words, scale dot; variant without it`;
+});
+t('a translation keeps up: actor cues follow the new words and the project\'s own sounds come along', () => {
+  const src = path.join(tmpProj, 'locact'), out = path.join(tmpProj, 'locact-ur'); fs.rmSync(src, { recursive: true, force: true }); fs.rmSync(out, { recursive: true, force: true });
+  fs.mkdirSync(path.join(src, 'sfx'), { recursive: true }); fs.writeFileSync(path.join(src, 'sfx', 'wind.wav'), 'x');
+  fs.writeFileSync(path.join(src, 'reel.json'), JSON.stringify({ title: 't', scenes: [{ id: 'a', vo: 'The heart beats but the lungs wait', ambience: { file: 'sfx/wind.wav' },
+    actors: [{ id: 'h', svg_file: '@lib/heart.svg', until: 'word:lungs' }, { id: 'l', svg_file: '@lib/heart.svg', at: 'word:lungs', path: [{ at: 'word:wait', x: '20%' }] }] }] }));
+  fs.writeFileSync(path.join(src, 'lines.ur.json'), JSON.stringify({ a: { vo: 'دل دھڑکتا ہے مگر پھیپھڑے رکتے ہیں', cues: { lungs: 'پھیپھڑے' } } }));
+  const r = spawnSync(process.execPath, [path.join(HERE, 'localize.mjs'), src, '--lang', 'ur', '--lines', path.join(src, 'lines.ur.json'), '--out', out], { encoding: 'utf8' }); if (r.status !== 0) throw new Error(r.stderr);
+  const A = JSON.parse(fs.readFileSync(path.join(out, 'reel.json'), 'utf8')).scenes[0].actors;
+  if (A[0].until !== 'word:پھیپھڑے' || A[1].at !== 'word:پھیپھڑے' || !/^vo:0\./.test(A[1].path[0].at)) throw new Error('actor cues still in English: ' + JSON.stringify(A));
+  if (!fs.existsSync(path.join(out, 'sfx', 'wind.wav'))) throw new Error('the ambience file was not copied');
+  return 'cues mapped, sfx/wind.wav copied';
+});
+t('broken leftovers are caught: a cut-short clip is made again, an empty actor and a lost sound are named', () => {
+  const src = fs.readFileSync(path.join(HERE, 'render.mjs'), 'utf8'), fn = /function clipReady[\s\S]*?\n}\n/.exec(src)[0], bad = path.join(tmpProj, 'cut.mp4'), good = path.join(tmpProj, 'whole.mp4');
+  spawnSync('ffmpeg', ['-nostdin', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=red:s=320x180:d=1', '-pix_fmt', 'yuv420p', good]); fs.writeFileSync(bad, fs.readFileSync(good).subarray(0, 900));
+  const ready = new Function('fs', 'path', 'spawnSync', 'console', fn + 'return clipReady')(fs, path, spawnSync, { warn() {} });
+  if (!ready(good, 'a') || ready(bad, 'a') || fs.existsSync(bad)) throw new Error('a cut-short clip was trusted');
+  const proj = path.join(tmpProj, 'holes'); fs.mkdirSync(proj, { recursive: true });
+  fs.writeFileSync(path.join(proj, 'reel.json'), JSON.stringify({ title: 'h', format: { width: 640, height: 360 }, world: 'space', scenes: [{ id: 'a', duration: 2, ambience: { file: 'sfx/gone.wav' },
+    actors: [{ id: 'peak', k3d: { page: 'x.html' }, w: '100%' }, { id: 'sun', svg_file: '@lib/sun.svg', w: 200 }] }] }));
+  const r = spawnSync(process.execPath, [path.join(HERE, 'render.mjs'), proj, '--stills', '--offline'], { encoding: 'utf8', cwd: ROOT, maxBuffer: 64 << 20 }), o = r.stdout + r.stderr;
+  if (!/a\/peak: its 3D clip is not linked/.test(o) || /a\/sun:/.test(o)) throw new Error('the empty actor was not named: ' + o.slice(-900));
+  if (!/sound file missing: sfx\/gone\.wav/.test(o)) throw new Error('the lost sound was not named');
+  if (/peak behind/.test(o)) throw new Error('an empty actor still gives a z-order hint');
+  return 'clip, actor and sound';
+});
+t('final loudness is one steady gain: a quiet part stays quiet, on target, silence stays silence', () => {
+  const src = path.join(tmpProj, 'lev.wav'), out = path.join(tmpProj, 'lev-out.wav'), sil = path.join(tmpProj, 'lev-sil.wav');
+  // 10 s louder, 10 s 8 dB softer, 10 s louder, with a sharp click every second (the peaks that made loudnorm ride the volume)
+  let r = spawnSync('ffmpeg', ['-nostdin', '-v', 'error', '-y', '-f', 'lavfi', '-i', "aevalsrc='(0.05*sin(2*PI*220*t)+0.05*sin(2*PI*1330*t))*if(between(t,10,20),0.4,1)+0.75*lt(mod(t,1),0.002)':s=48000:d=30", src], { encoding: 'utf8' });
+  if (r.status !== 0) throw new Error(r.stderr);
+  r = spawnSync(process.execPath, [path.join(HERE, 'loudness.mjs'), src, out], { encoding: 'utf8' }); if (r.status !== 0) throw new Error(r.stderr);
+  const m = /→ (-?[\d.]+) LUFS.*peak (-?[\d.]+) dBTP/.exec(r.stdout); if (!m || Math.abs(+m[1] + 14) > 0.6 || +m[2] > -1) throw new Error('level off target: ' + r.stdout);
+  const vol = (f, ss) => +/mean_volume: (-?[\d.]+) dB/.exec(spawnSync('ffmpeg', ['-hide_banner', '-nostdin', '-ss', String(ss), '-t', '8', '-i', f, '-af', 'volumedetect', '-f', 'null', '-'], { encoding: 'utf8' }).stderr)[1];
+  const want = 20 * Math.log10(1 / 0.4), got = vol(out, 1) - vol(out, 11);         // the tone's own difference: 8.0 dB (loudnorm left about 3)
+  if (Math.abs(want - got) > 1.5) throw new Error(`the quiet part was ${want.toFixed(1)} dB softer, now ${got.toFixed(1)} dB`);
+  spawnSync('ffmpeg', ['-nostdin', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo', '-t', '3', sil]);
+  const z = spawnSync(process.execPath, [path.join(HERE, 'loudness.mjs'), sil, out], { encoding: 'utf8' }); if (z.status !== 0 || !/gain of 0\.0 dB/.test(z.stdout)) throw new Error('silence was boosted: ' + z.stdout + z.stderr);
+  return `quiet part ${want.toFixed(1)} dB softer before, ${got.toFixed(1)} dB after, ${m[1]} LUFS`;
 });
 t('music swells, drops to near-silence just before a reveal, and comes back', () => {
   const proj = path.join(tmpProj, 'musicdrop'); fs.rmSync(proj, { recursive: true, force: true }); fs.mkdirSync(path.join(proj, 'build', 'vo'), { recursive: true });

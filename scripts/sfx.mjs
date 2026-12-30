@@ -221,7 +221,8 @@ function processClip(src, out, max = 6) {
   return r.status === 0;
 }
 // Returns { file, credit } or null. variant picks among several takes (so repeated cues don't sound identical).
-export async function findSound(query, { proj = null, allowNetwork = true, variant = 0, licence = 'cc0', takes = 3 } = {}) {
+export async function findSound(query, { proj = null, allowNetwork = true, variant = 0, licence = 'cc0', takes = 3, quiet = false } = {}) {
+  let weak = false;                                 // true: nothing clearly about it, this is only the closest
   findSound.lastWhy = '';                           // why nothing came back (read by render.mjs)
   const dirs = [proj && path.join(proj, 'sfx'), LIB_DIR].filter(Boolean);
   let have = dropBroken(matches(query, dirs));
@@ -263,12 +264,12 @@ export async function findSound(query, { proj = null, allowNetwork = true, varia
   } else if (!have.length && !allowNetwork) findSound.lastWhy = 'not in the library and offline';
   if (!have.length) {                // no take clearly about it: the closest one, with a warning (better than silence)
     const idx = readIndex(), loose = dropBroken(matches(query, dirs, false)).sort((a, b) => { const sc = f => { const m = idx[path.basename(f)]; return m ? takeFits(m.query, m.title, m.tags).score : 9; }; return sc(b) - sc(a); });
-    if (loose.length) { have = loose.slice(0, 1); const m = idx[path.basename(have[0])];
-      if (m && !findSound._warned?.has(query)) { (findSound._warned ||= new Set()).add(query); console.warn(`  ! no sound clearly about "${query}": using "${m.title.slice(0, 50)}". Listen to it, or try other words (node scripts/sfx.mjs find "…")`); } }
+    if (loose.length) { have = loose.slice(0, 1); const m = idx[path.basename(have[0])]; weak = !!m;
+      if (m && !quiet && !findSound._warned?.has(query)) { (findSound._warned ||= new Set()).add(query); console.warn(`  ! no sound clearly about "${query}": using "${m.title.slice(0, 50)}". Listen to it, or try other words (node scripts/sfx.mjs find "…")`); } }
   }
   if (!have.length) return null;
   const file = have[Math.abs(variant) % have.length], meta = readIndex()[path.basename(file)];
-  return { file, credit: meta ? { title: meta.title, creator: meta.creator, licence: meta.licence, licence_version: meta.licence_version, source: meta.source, page: meta.page } : null };
+  return { file, ...(weak ? { weak: true, foreign: takeFits(meta.query, meta.title, meta.tags).foreign?.length > 0 } : {}), credit: meta ? { title: meta.title, creator: meta.creator, licence: meta.licence, licence_version: meta.licence_version, source: meta.source, page: meta.page } : null };
 }
 
 // ---------- music beds from free tracks (by mood) ----------

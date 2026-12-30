@@ -172,8 +172,9 @@ Create the project folder: `reel.json`, `art/`. Schema and every component are i
   AI images are auto-checked: boxes, frames, uncut backgrounds and missing subjects are re-rolled
   automatically (`images.max_rerolls`); stray captions are removed. Still review the sheet.
 - Motion: settings give every reel transitions (auto glitch/whip on theme changes), a slow camera
-  push, and film dust on dark scenes. Per scene, pick a stronger `camera` (`crash` on shocks,
-  `drift` on fear beats), `"enter": "sketch"` for a key object's first appearance, and
+  push that never stops, and film dust on dark scenes. In about one scene in three, make the camera land on the word
+  that matters: `"camera": { "move": "push", "arrive": "word:million" }` (world-look.md → Camera). Per scene, pick a stronger
+  `camera` (`crash` on shocks, `drift` on fear beats), `"enter": "sketch"` for a key object's first appearance, and
   `headline_fx` for the 2–3 biggest punch words. Don't use every effect in every scene.
 - **Collage look** (paper cut-out explainer, optional): `"animation": { "look": "collage" }` turns art into
   grayscale halftone cut-outs with a paper edge on a torn paint block (`backing`: `block` · `disc` · `torn`),
@@ -330,6 +331,7 @@ Write `lines.<lang>.json` (per scene: `vo` in the native script, `roman` for Rom
 `node "$SKILL_DIR/scripts/localize.mjs" <project> --lang ur --lines lines.ur.json`
 It copies visuals and AI images, picks the series' voice for that language, places every unmapped
 cue at the same spot in the translated line, and writes `<project>-ur/`. Then voiceover → render.
+Urdu and Hindi lines can run 10–20% longer than English: split English scenes near 8 s before translating.
 Keep technical words in English where people say them that way.
 - **Text on screen:** headlines, chips, tags and the end card stay as in the source unless `lines.<lang>.json`
   replaces them per scene: `"headline"`, `"section"`, `"visual"` (merged, e.g. the end card's `kicker`/`title`/`next`;

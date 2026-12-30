@@ -145,3 +145,11 @@ uplifting, playful, scifi, ambient) from Jamendo / ccMixter / Wikimedia through 
 that suggest vocals skipped. Four tracks per mood are downloaded once into `sfx-library/music/`; each reel gets one
 (chosen by its name, so re-renders keep it), loudness-matched, faded in and ducked under the voice. CC BY needs the
 credit from `out/credits.txt` in the description. `node scripts/sfx.mjs music <mood>` pre-fetches a mood.
+
+**Final level.** The finished mix gets one volume change for the whole video (to `audio.lufs`, −14 by default) and a limiter
+that only touches peaks (`scripts/loudness.mjs`). So a planned quiet moment stays as quiet as you mixed it: use real silence
+and softer music before a reveal, and don't make everything loud to "help". The render prints the level it reached; a
+warning that the sound is under its target means a few very loud effects hold it down, so lower those.
+
+**A `find` that finds something else.** When no recording is clearly about the words (a laser for "starting pistol"), the cue's
+`"fallback"` preset plays instead; without one, a sound that names another source is left out. So give every `find` a `"fallback"`.

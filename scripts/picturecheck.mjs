@@ -64,7 +64,7 @@ export function picturePace(scenes, total, atTime) {
     if (x._inkShots) { x._inkShots.forEach((a, k) => shots.push({ id: x.id, d: (x._inkShots[k + 1] ?? end) - a })); return; }
     const hold = x.hold === true || (x.overlays || []).some(o => o.type === 'countdown');
     const cues = [...(x.overlays || []).filter(o => PICTURE.has(o.type)), ...(x.footage ? [x.footage] : []),
-      ...(x.actors || []).flatMap(a => [a, ...[].concat(a.path || [])].concat(a.exit_at != null ? [{ at: a.exit_at }] : []))]
+      ...(x.actors || []).flatMap(a => [a, ...[].concat(a.path || [])].concat([a.exit_at, a.until].filter(v => v != null).map(at => ({ at }))))]
       .filter(o => o && o.at != null).map(o => atTime(x, o.at)).filter(t => t > x.start + 1.2 && t < end - 0.5).sort((a, b) => a - b);
     let from = x.start;
     for (const t of [...cues, end]) { if (t !== end && t - from < 1.2) continue; shots.push({ id: x.id, d: t - from, hold }); from = t; }
@@ -95,7 +95,8 @@ export function onWater(scene) {
 }
 
 // one pass over the finished file at 160 px: a frame that differs from both neighbours while they match each other is out
-// of order. ranges: [{ id, from, to }] seconds to report (default: everything).
+// of order. The first and last 0.2 s of a scene are skipped (a glitch or flash cut looks the same). A clip played out of
+// order jumps again and again; one or two lone frames are usually a fast counter or a flash. ranges: [{ id, from, to }] seconds to report (default: everything).
 export function scanJumps(file, { fps = 30, ranges = null, gpu = true } = {}) {
   const run = hw => new Promise((resolve, reject) => {
     const w = 160, h = 90, n = w * h, hits = [];
@@ -104,7 +105,7 @@ export function scanJumps(file, { fps = 30, ranges = null, gpu = true } = {}) {
     const diff = (x, y) => { let s = 0; for (let i = 0; i < n; i += 2) s += Math.abs(x[i] - y[i]); return s / (n / 2); };
     p.stdout.on('data', d => { rest = rest.length ? Buffer.concat([rest, d]) : d; let o = 0;
       for (; rest.length - o >= n; o += n) { const c = Buffer.from(rest.subarray(o, o + n));
-        if (a) { const p1 = diff(a, b), p2 = diff(b, c); if (p1 > 1.5 && p2 > 1.5 && diff(a, c) < 0.45 * Math.min(p1, p2)) hits.push((f - 1) / fps); }
+        if (a) { const p1 = diff(a, b), p2 = diff(b, c); if (p1 > 2.5 && p2 > 2.5 && diff(a, c) < 0.45 * Math.min(p1, p2)) hits.push((f - 1) / fps); }
         a = b; b = c; f++; }
       rest = rest.subarray(o); });
     p.on('error', reject); p.on('close', () => resolve({ frames: f, hits }));
@@ -112,7 +113,7 @@ export function scanJumps(file, { fps = 30, ranges = null, gpu = true } = {}) {
   return (async () => {
     let r = await run(gpu); if (!r.frames && gpu) r = await run(false);
     const where = {};
-    for (const t of r.hits) { const g = ranges ? ranges.find(x => t > x.from + 0.1 && t < x.to - 0.1) : { id: 'video' }; if (g) (where[g.id] ??= []).push(+t.toFixed(2)); }
+    for (const t of r.hits) { const g = ranges ? ranges.find(x => t > x.from + 0.2 && t < x.to - 0.2) : { id: 'video' }; if (g) (where[g.id] ??= []).push(+t.toFixed(2)); }
     return { frames: r.frames, jumps: Object.values(where).flat().length, where };
   })();
 }

@@ -184,16 +184,22 @@ The named moves (`push`, `pan`, …) are gentle on purpose. For more movement, g
 | `amount` | how strong that move is: `1` normal, `2` twice as far, up to `4`. `"animation": { "camera_amount": 2 }` sets it for every scene |
 | `to` | an actor's `id`: the camera zooms in on it and keeps it framed while it walks or swims |
 | `zoom` | how close, with `to`: `1.3` (default) a clear close-up, `2` a big one (1–3) |
+| `arrive` | the word the move lands on: `"word:teeth"`. It starts `dur` seconds before, arrives as the word is said, then keeps gliding. Works with `push`, `pull`, `pan`, `tilt` and with `to` (instead of `at`). `amount` is 2 unless you set it. Pick a word at least 0.8 s into the scene |
 | `at` / `dur` | when the zoom starts (a time or `"word:…"`, default the scene start) and how long it takes (default 1.2 s) |
 | `back` | when to zoom out again (a time or `"word:…"`); without it the camera stays close until the cut |
 
 ```json
-"camera": { "to": "shark", "zoom": 1.6, "at": "word:teeth", "back": "word:but" }
+"camera": { "to": "shark", "zoom": 1.6, "arrive": "word:teeth", "back": "word:but" }
+"camera": { "move": "push", "arrive": "word:million" }
 ```
 
 The camera never shows past the edge of the scene: an actor near a corner is framed as close to the centre as that
-allows. Zoom on the word that names the detail ("its **teeth**"), and use one zoom per scene at most: a camera that
-moves all the time stops meaning anything.
+allows.
+
+**The camera never stops.** A slow glide runs under every move, so no scene starts or ends on a frozen picture (only
+`"camera": "none"` and `"hold": true` stand still, on purpose). On top of that glide, **one clear move per scene, landing on
+the word that matters** (the number, the reveal, the detail: "its **teeth**"): give about one scene in three an `arrive`.
+More than one big move in a scene stops meaning anything. Change direction between neighbours: push, then pull or pan.
 
 ## Pacing in this look
 
@@ -234,3 +240,5 @@ For the look the big animal channels use, add `"style": "poster"`: `"cover": { "
 by the right edge; the smallest is tiny with a red arrow to it (the scale is the story). Words: two to four, a threat or
 a question aimed at the viewer ("IT HEARS YOU..", "ORCA KILLER", "DON'T MOVE."), the second line red. Add
 `"variants"` with other words or another subject to get `thumbnail-2.jpg` and `thumbnail-3.jpg` for YouTube's Test & Compare.
+
+**Camera target.** `"to"` takes an actor's id, not a position like `[0.5, 0.52]`. To aim at a spot, zoom to the actor nearest it.
