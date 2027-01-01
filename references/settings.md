@@ -69,6 +69,7 @@ settings, `voiceover.py` retries automatically with a simpler request.
 | `render.gpu` | **GPU first** (default `auto`): browser draws on the dedicated graphics card; the encoder goes dedicated GPU (NVIDIA NVENC → AMD AMF → Apple VideoToolbox) → integrated graphics (Intel Quick Sync → VAAPI → Windows Media Foundation) → CPU libx264 last. Force one with `nvidia` / `amd` / `apple` / `intel`, or `off` for CPU only. Env `CLIFFHANGER_GPU` overrides |
 | `render.profile` | `cool`: 3 capture tabs (quieter, cooler laptop; about half the speed). `--cool` does the same for one render. Every render ends with a load line (CPU %, GPU %, encoder %, max GPU °C) |
 | `render.workers` | parallel capture tabs (default: CPU threads ÷ 3, 2–8). `--workers N` per render |
+| `render.reuse` | `true` (default): a render keeps its finished 2-second pieces in `build/pieces/` and the next one draws only what changed (NVIDIA and CPU encoding). `false` = always draw everything and keep no pieces. `--fresh` redraws once |
 | `render.browsers` | spread the tabs over this many browser processes (default 1; more is slightly faster and uses much more memory). Env `CLIFFHANGER_BROWSERS` |
 | `animation.look` | `collage`: cut-out finish + stop-motion on twos + scribble wipes on theme changes |
 | `animation.finish, stop_motion, backing, backing_color, transition_color` | the collage parts one by one (`finish: "collage"`, `stop_motion: 2`, `backing: "block"/"disc"/"torn"`) |

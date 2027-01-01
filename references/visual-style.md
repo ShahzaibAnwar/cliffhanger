@@ -208,6 +208,13 @@ node scripts/three-render.mjs @three/nerve <project>/art/nerve.mp4 --video 4    
   = true` when loaded. `?clip=1` is set in a clip, for pages that animate only then.
 - **Deterministic**: `renderAt(t)` uses nothing but `t` (no clocks, `Math.random` seeded or replaced), so a re-render
   gives the same frames and the cache stays valid.
+- **Realistic light**: `"set": { "light": "studio" }` on `@three/cells` and `@three/skin` gives soft shadows, darker contact
+  edges and reflections instead of the ink outline (about 3× the time, so for the shots that matter). It suits glossy and
+  photo-like reels; on drawn paper looks the ink outline fits better. In a page of your own: add `"studio": "__STUDIO__"`
+  to the importmap, `import { studio } from 'studio'`, then `const draw = studio({ renderer, scene, camera, W, H, bg:
+  q.get('bg'), floor: 0 })` and call `draw()` where you called `renderer.render(scene, camera)`. Use MeshStandardMaterial
+  or MeshPhysicalMaterial, mark a big floor or wall `userData.ground = true`, and give curved shapes enough segments
+  (edges show more in good light). Options are at the top of `assets/three/studio.js`. Glow (bloom) pages keep their own light.
 - **GPU**: three-render.mjs starts Chrome with `--force_high_performance_gpu` and prints which GPU drew the frames
   (a laptop otherwise falls back to the integrated GPU, about twice as slow); it warns when that isn't the NVIDIA one.
   Clips encode with NVENC (x264 if NVENC isn't available).

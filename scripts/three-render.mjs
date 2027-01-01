@@ -14,7 +14,7 @@
 
    --bg     background colour (hex, no #). Stills are transparent without it; on dark scenes render on the paper colour
             (F1EBDF) with "feather": true, since dark details vanish on a transparent PNG over a dark page.
-   --set    query parameters for the page.
+   --set    query parameters for the page. light=studio on cells and skin: realistic light (soft shadows, reflections).
 
    three.js is not a dependency of the skill: it is looked up in scripts/node_modules, the global npm folder and
    ~/node_modules. If none has it, installing it is a download (the user's call):  cd scripts && npm install three
@@ -63,7 +63,7 @@ const W = parseInt(opt('w', video ? '1080' : '1200'), 10), H = parseInt(opt('h',
 const tmpDir = path.join(path.dirname(HERE), 'sfx-cache', 'three'); fs.mkdirSync(tmpDir, { recursive: true });
 const tmp = path.join(tmpDir, path.basename(page));      // next to nothing else: the page's own relative files stay beside the original
 const addonsUrl = pathToFileURL(three.addons).href.replace(/\/?$/, '/');
-fs.writeFileSync(tmp, fs.readFileSync(page, 'utf8').split('__THREE_ADDONS__').join(addonsUrl).split('__THREE__').join(pathToFileURL(three.module).href));
+fs.writeFileSync(tmp, fs.readFileSync(page, 'utf8').split('__THREE_ADDONS__').join(addonsUrl).split('__STUDIO__').join(pathToFileURL(path.join(path.dirname(HERE), 'assets', 'three', 'studio.js')).href).split('__THREE__').join(pathToFileURL(three.module).href));
 
 const q = new URLSearchParams({ w: String(W), h: String(H) });
 if (opt('bg')) q.set('bg', opt('bg').replace(/^#/, ''));

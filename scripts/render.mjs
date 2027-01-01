@@ -455,7 +455,7 @@ function clipReady(abs, what) {
     if (o.bg == null) o.bg = s.theme === 'dark' ? '2E2D2A' : s.theme === 'photo' ? '111111' : 'ECE8DF';   // the page colours (engine.css)
     if (o.feather == null) o.feather = true;
     const set = Object.entries(o.set || {}).map(([k, v]) => `${k}=${v}`).join(',');
-    const key = (await import('node:crypto')).createHash('sha1').update(fs.readFileSync(tpl, 'utf8') + JSON.stringify([set, dur, fps, w, h, o.bg || ''])).digest('hex').slice(0, 10);
+    const key = (await import('node:crypto')).createHash('sha1').update(fs.readFileSync(tpl, 'utf8') + (o.set?.light === 'studio' ? fs.readFileSync(path.join(path.dirname(HERE), 'assets', 'three', 'studio.js'), 'utf8') : '') + JSON.stringify([set, dur, fps, w, h, o.bg || ''])).digest('hex').slice(0, 10);
     const rel = `art/three/${path.basename(tpl, '.html')}-${key}.mp4`, abs = path.resolve(proj, rel);
     if (!clipReady(abs, s.id)) {
       const r = spawnSync(process.execPath, [path.join(HERE, 'three-render.mjs'), tpl, abs, '--video', String(dur), '--fps', String(fps), '--w', String(w), '--h', String(h),
@@ -1249,8 +1249,6 @@ console.log(`gpu: draw = ${gpuName} · encode = ${encoder.name}`);
   if (sd.length) console.warn('! local SDXL is making images on the GPU right now: this render will run at about a third of its speed, and the images slow down too. For full speed, let the images finish first.');
   if (rr.length) console.warn(`! ${rr.length} other render${rr.length > 1 ? 's are' : ' is'} using the GPU (${rr.map(x => x.what).join(', ')}): one after another usually finishes sooner than side by side.`); }
 for (const w of encoder.why) console.warn(`! GPU encoder skipped → ${w}`);
-const enc = spawn('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', String(fps), '-i', '-',
-  ...encoder.args, '-movflags', '+faststart', silent], { stdio: ['pipe', 'inherit', 'inherit'] });
 const t0 = Date.now();
 // load sampling: CPU from the OS, GPU/encoder/temperature from nvidia-smi when present (one line at the end)
 const LOAD = { cpu: [], gpu: [], enc: [], temp: [] };
@@ -1272,6 +1270,30 @@ if (FIRST === 'cover' && !preview) {
   } catch (e) { console.warn('! first frame: cover failed (' + e.message + '), keeping the rendered frame'); }
 }
 const workers = await openWorkers(Math.min(WORKERS, Math.max(1, Math.ceil(nFrames / 30))));
+// finished 2-second pieces of the last render are reused where nothing on screen changed (pieces.mjs); --fresh draws everything
+const { planPieces, PieceStore, canReuse, MAX_RUN } = await import('./pieces.mjs');
+const REUSE = SETTINGS.render?.reuse !== false && canReuse(encoder);
+let pieces = null, store = null;
+if (REUSE) {
+  try {
+    store = new PieceStore(path.join(build, 'pieces'), flag('fresh'));
+    pieces = await planPieces({ pages: workers.map(w => w.pg), nFrames, fps, firstFrame: coverFrame,
+      common: { css, own: reel.css || '', fonts: fontCss || fontsUrl, missingFonts, W, H, scale, fps, quality: opt('quality', '90'), browser: browser.version(), gpu: gpuName, encoder: encoder.args } });
+  } catch (e) { console.warn(`! could not compare with the last render (${String(e.message).split('\n')[0].slice(0, 90)}): drawing every frame`); pieces = null; }
+}
+const redraw = pieces ? pieces.filter(p => !store.has(p)) : null;
+const todo = pieces ? redraw.flatMap(p => Array.from({ length: p.n }, (_, k) => p.f0 + k)) : Array.from({ length: nFrames }, (_, f) => f);
+const nTodo = todo.length;
+if (pieces && nTodo < nFrames) console.log(`reuse: ${nFrames - nTodo} of ${nFrames} frames are unchanged since the last render; drawing ${nTodo ? `the other ${nTodo}` : 'none'} (--fresh draws everything again)`);
+// neighbouring pieces share one encoder; runs[k] covers todo frames [from, to)
+const runs = [];
+if (pieces) { let at = 0; for (const p of redraw) { const r = runs[runs.length - 1];
+  if (r && r.list[r.list.length - 1].i === p.i - 1 && r.list.length < MAX_RUN) { r.list.push(p); r.to += p.n; } else runs.push({ list: [p], from: at, to: at + p.n }); at += p.n; } }
+else runs.push({ from: 0, to: nFrames });
+const openEnc = r => { if (r.list) return store.openRun(r.list, fps, encoder);
+  const c = spawn('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', String(fps), '-i', '-',
+    ...encoder.args, '-movflags', '+faststart', silent], { stdio: ['pipe', 'inherit', 'inherit'] });
+  return { stdin: c.stdin, file() {}, close: async () => { const over = once(c, 'close'); c.stdin.end(); await over; } }; };
 console.log(`capture: ${workers.length} parallel tab(s)`);
 // workers grab frames in any order; the writer feeds ffmpeg strictly in order, with a bounded buffer
 const ready = new Map(); let next = 0, written = 0, wake = null, lastTick = 0, slowWarned = false;
@@ -1280,16 +1302,20 @@ const LIMIT = workers.length * RUN * 2;
 const waitFor = () => new Promise(r => { wake = r; });
 const poke = () => { if (wake) { const w = wake; wake = null; w(); } };
 const writer = (async () => {
-  while (written < nFrames) {
+  let run = null, left = runs.slice();
+  while (written < nTodo) {
     if (!ready.has(written)) { await waitFor(); continue; }
+    if (!run) { run = left.shift(); run.enc = openEnc(run); }
     const buf = ready.get(written); ready.delete(written); written++; poke();
-    if (!enc.stdin.write(buf)) await once(enc.stdin, 'drain');
+    if (!run.enc.stdin.write(buf)) await once(run.enc.stdin, 'drain');
+    if (written === run.to) { await run.enc.close(); run = null; }
     if (written % (fps * 5) === 0) {
+      run?.enc.file();
       const now = Date.now(), el = (now - t0) / 1000, rate = written / Math.max(el, 0.001);
       const recent = (fps * 5) / Math.max((now - (lastTick || t0)) / 1000, 0.001); lastTick = now;
       if (written > fps * 15 && recent < rate * 0.25 && !slowWarned) { slowWarned = true; console.warn(`\n! rendering slowed to ${recent.toFixed(1)} fps (was ${rate.toFixed(1)}): ${gpuOthers('render').length ? 'another render started on the GPU: one after another finishes sooner than side by side.' : 'is the computer going to sleep or overheating? Keep it awake and plugged in.'}`); }
-      const eta = (nFrames - written) / Math.max(rate, 0.001);
-      process.stdout.write(`\rframe ${written}/${nFrames}  ${el.toFixed(0)}s  ${rate.toFixed(1)} fps  ETA ${eta >= 60 ? Math.floor(eta / 60) + 'm ' : ''}${Math.round(eta % 60)}s   `);
+      const eta = (nTodo - written) / Math.max(rate, 0.001);
+      process.stdout.write(`\rframe ${written}/${nTodo}  ${el.toFixed(0)}s  ${rate.toFixed(1)} fps  ETA ${eta >= 60 ? Math.floor(eta / 60) + 'm ' : ''}${Math.round(eta % 60)}s   `);
     }
   }
 })();
@@ -1297,21 +1323,25 @@ await Promise.all(workers.map(async w => {
   while (true) {
     while (next - written > LIMIT) await new Promise(r => setTimeout(r, 4));
     const f0 = next; next += RUN;
-    if (f0 >= nFrames) return;
-    for (let f = f0; f < Math.min(f0 + RUN, nFrames); f++) { ready.set(f, f === 0 && coverFrame ? coverFrame : await grabOn(w.pg, w.cdp, f / fps)); poke(); }
+    if (f0 >= nTodo) return;
+    for (let k = f0; k < Math.min(f0 + RUN, nTodo); k++) { const f = todo[k]; ready.set(k, f === 0 && coverFrame ? coverFrame : await grabOn(w.pg, w.cdp, f / fps)); poke(); }
   }
 }));
 await writer;
 for (const w of workers.slice(1)) await w.pg.close();
 for (const b of extraBrowsers) await b.close();
-enc.stdin.end(); await once(enc, 'close');
+if (pieces) {
+  const wrong = store.join(pieces, silent, fps, nFrames);
+  if (wrong) { store.drop(pieces); throw new Error(`${wrong}. The saved pieces were deleted: run the same command again to draw every frame`); }
+  store.prune(preview ? 'preview' : 'full', pieces);
+}
 if (!preview) { try { if (!coverMade) await makeCover(); await makeVariants(); } catch (e) { console.warn('! cover failed: ' + e.message); } }
 await browser.close();
 clearInterval(loadTimer);
 const secs = (Date.now() - t0) / 1000;
 { const avg = a => a.length ? Math.round(a.reduce((x, y) => x + y, 0) / a.length) : null;
   if (LOAD.cpu.length) console.log(`load: CPU ${avg(LOAD.cpu)}% avg${LOAD.gpu.length ? ` · GPU ${avg(LOAD.gpu)}% · encoder ${avg(LOAD.enc)}% · GPU up to ${Math.round(Math.max(...LOAD.temp))} °C` : ''}  (the CPU share is the capture tabs; --cool uses fewer)`); }
-console.log(`\rvideo frames done: ${nFrames} in ${secs.toFixed(0)}s (${(nFrames / secs).toFixed(1)} fps, ${workers.length} tab(s), ${encoder.name})`);
+console.log(`\rvideo frames done: ${nFrames} in ${secs.toFixed(0)}s (${nTodo < nFrames ? `${nTodo} drawn, ${nFrames - nTodo} reused` : (nFrames / secs).toFixed(1) + ' fps'}, ${workers.length} tab(s), ${encoder.name})`);
 }
 
 // ---------- audio ----------

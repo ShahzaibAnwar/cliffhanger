@@ -460,6 +460,47 @@ t('3D close-ups render (three.js, when installed)', () => {
   if (s3.status !== 0) throw new Error('throat template failed: ' + (s3.stderr || '').slice(-300));
   return 'cells (transparent) + skin (paper background) + throat (shot 5)';
 });
+t('realistic 3D light: soft shadows, the page colour untouched, the same frame every time (three.js, when installed)', () => {
+  const dir = path.join(tmpProj, 'three'), go = (name, ...x) => { const o = path.join(dir, name + '.png'); const r = spawnSync(process.execPath, [path.join(HERE, 'three-render.mjs'), ...x.slice(0, 1), o, '--w', '320', '--h', '240', '--bg', 'F1EBDF', ...x.slice(1)], { encoding: 'utf8', cwd: ROOT });
+    if (r.status === 2) return null; if (r.status !== 0 || /page messages/.test(r.stderr)) throw new Error(name + ': ' + (r.stderr || r.stdout).slice(-300)); return spawnSync('ffmpeg', ['-v', 'error', '-i', o, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1 << 24 }).stdout; };
+  const a = go('lit-a', '@three/cells', '--set', 'light=studio'); if (!a) return 'skipped: three.js not installed';
+  const b = go('lit-b', '@three/cells', '--set', 'light=studio'), plain = go('lit-c', '@three/cells');
+  if (!a.equals(b)) throw new Error('the same moment came out different the second time');
+  if (a.equals(plain)) throw new Error('light=studio changed nothing');
+  if (a.subarray(0, 3).toString('hex') !== 'f1ebdf') throw new Error('the page colour changed to ' + a.subarray(0, 3).toString('hex'));
+  // a ball on a floor: the ground beside it, away from the lamp, is darker than on the lamp's side
+  const pg = path.join(dir, 'ball.html'); fs.writeFileSync(pg, `<!doctype html><script type="importmap">{"imports":{"three":"__THREE__","three/addons/":"__THREE_ADDONS__","studio":"__STUDIO__"}}</script><body style="margin:0"><script type="module">
+    import * as THREE from 'three'; import { studio } from 'studio'; const r = new THREE.WebGLRenderer({ alpha: true, preserveDrawingBuffer: true }); r.setSize(320, 240); document.body.append(r.domElement);
+    const s = new THREE.Scene(), c = new THREE.PerspectiveCamera(35, 320 / 240, .1, 50); c.position.set(0, 3, 7); c.lookAt(0, .4, 0); const m = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 32), new THREE.MeshStandardMaterial({ color: '#c33' })); m.position.y = 1; s.add(m);
+    const draw = studio({ renderer: r, scene: s, camera: c, W: 320, H: 240, bg: 'F1EBDF', floor: 0 }); window.renderAt = () => draw(); draw(); window.sceneReady = true;</script>`);
+  const g = go('lit-ball', pg), at = (x, y) => g[(y * 320 + x) * 3], shade = Math.min(...Array.from({ length: 60 }, (_, k) => at(205 + k, 165))), lit = at(20, 200);
+  if (!(lit - shade > 12)) throw new Error(`no shadow on the floor (lit ${lit}, shade ${shade})`);
+  return `same bytes twice, paper stays F1EBDF, floor shadow ${lit} → ${shade}`;
+});
+t('a second render draws only what changed: text, a picture swapped under the same name, a lost piece; --fresh draws all', () => {
+  const proj = path.join(tmpProj, 'reuse'); fs.rmSync(proj, { recursive: true, force: true }); fs.mkdirSync(path.join(proj, 'art'), { recursive: true });
+  const pic = c => { const r = spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', `color=${c}:s=300x300`, '-frames:v', '1', path.join(proj, 'art', 'p.png')]); if (r.status !== 0) throw new Error(String(r.stderr)); };
+  const write = (b, extra = []) => fs.writeFileSync(path.join(proj, 'reel.json'), JSON.stringify({ title: 'reuse', format: { width: 540, height: 960 }, scenes: [...extra,
+    { id: 'a', duration: 4, transition: 'cut', headline: ['ONE'], visual: { type: 'art', svg_file: '@lib/brain.svg', w: 400 } }, { id: 'b', duration: 4, transition: 'cut', headline: [b] }, { id: 'c', duration: 4, transition: 'cut', headline: ['THREE'], visual: { type: 'art', image: 'art/p.png', w: 300 } }] }));
+  const run = (...x) => { const r = spawnSync(process.execPath, [path.join(HERE, 'render.mjs'), proj, '--preview', '--offline', '--no-audio', '--workers', '2', ...x], { encoding: 'utf8', cwd: ROOT, maxBuffer: 64 << 20 }), o = (r.stdout || '') + (r.stderr || '');
+    if (r.status !== 0) throw new Error('render failed:\n' + o.slice(-900)); const m = o.match(/reuse: (\d+) of (\d+) frames/); return m ? +m[1] : 0; };
+  const vid = path.join(proj, 'build', 'video_preview.mp4'), frames = f => { const r = spawnSync('ffmpeg', ['-v', 'error', '-i', f, '-vf', 'scale=54:96', '-f', 'rawvideo', '-pix_fmt', 'gray', '-'], { maxBuffer: 1 << 26 }).stdout; return Array.from({ length: r.length / 5184 }, (_, i) => r.subarray(i * 5184, (i + 1) * 5184)); };
+  const far = (p, q) => p.map((x, i) => { let d = 0; for (let k = 0; k < x.length; k++) d += Math.abs(x[k] - q[i][k]); return d / x.length; }).map((d, i) => [d, i]).filter(x => x[0] > 1).map(x => x[1]);
+  pic('red'); write('TWO');
+  if (run() !== 0) throw new Error('reused frames on a first render');
+  const v1 = frames(vid); if (!fs.readdirSync(path.join(proj, 'build', 'pieces')).some(f => f.endsWith('.mp4'))) return 'skipped: this encoder draws every frame each time';
+  const N = v1.length;       // 12 s and the short hold at the end
+  if (run() !== N) throw new Error('an unchanged reel was drawn again');
+  write('TWELVE'); const r2 = run(), v2 = frames(vid), d2 = far(v1, v2);
+  if (r2 !== N - 60 || !d2.length || d2.some(f => f < 60 || f >= 120)) throw new Error(`a changed word: reused ${r2} of ${N}, frames that changed: ${d2[0]}–${d2.at(-1)}`);
+  pic('blue'); const r3 = run(), v3 = frames(vid), d3 = far(v2, v3);
+  if (r3 !== 120 || !d3.length || d3.some(f => f < 120)) throw new Error(`a swapped picture: reused ${r3} of ${N}, frames that changed: ${d3[0]}–${d3.at(-1)}`);
+  const ps = path.join(proj, 'build', 'pieces'), used = JSON.parse(fs.readFileSync(path.join(ps, 'used.json'), 'utf8')).preview[0]; fs.rmSync(path.join(ps, used[1] + '.mp4'));
+  if (run() !== N - 30) throw new Error('one lost piece should cost 30 frames');
+  if (run('--fresh') !== 0) throw new Error('--fresh reused frames');
+  const bad = far(v3, frames(vid)); if (bad.length) throw new Error('reused and fully drawn videos differ at frames ' + bad.slice(0, 8).join(', '));
+  return `unchanged: all ${N} frames reused; a word and a picture cost only their own 4 s; the result equals a full render`;
+});
 t('16:9 split fits tall art above the subtitles; big stamps, "+" counters and blueprint file flags', () => {
   const proj = path.join(tmpProj, 'wide-fit'); fs.mkdirSync(path.join(proj, 'art'), { recursive: true });
   fs.writeFileSync(path.join(proj, 'art', 'door.svg'), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 800"><rect x="20" y="20" width="260" height="760" fill="#5A3A1B" stroke="#111" stroke-width="10"/></svg>');

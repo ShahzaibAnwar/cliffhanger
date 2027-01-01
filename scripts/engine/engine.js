@@ -2534,16 +2534,49 @@
       if (inCold) s._el.style.filter = 'saturate(1.2) contrast(1.08)';
     }
     drawSubs(t);
-    if (QUIET) return s.id;
-    const vids = [], live = new Set((inTr ? [s, prev] : [s]).flatMap(x => x._videos || []));
-    for (const x of scenes) for (const v of x._videos || []) if (!live.has(v)) clipOff(v);
-    for (const x of inTr ? [s, prev] : [s]) for (const v of x._videos || []) {
+    const on = inTr ? [s, prev] : [s], want = [];          // clips on screen and the position each one must show
+    for (const x of on) for (const v of x._videos || []) {
       const d = v.dur;
       if (!d || !isFinite(d)) continue;
       let ct = Math.max(0, ((x === s ? tt : t) - v.at) * v.rate) + v.from;
       ct = v.loop ? ct % d : Math.min(ct, d - 0.04);
-      vids.push(clipSeek(v, ct, t));
+      want.push([v, ct]);
     }
-    return vids.length ? Promise.all(vids).then(() => s.id) : s.id;
+    if (QUIET) { clipsWanted = want; return s.id; }
+    const live = new Set(on.flatMap(x => x._videos || []));
+    for (const x of scenes) for (const v of x._videos || []) if (!live.has(v)) clipOff(v);
+    return want.length ? Promise.all(want.map(([v, ct]) => clipSeek(v, ct, t))).then(() => s.id) : s.id;
+  };
+  // ---------- what a frame shows, as a fingerprint (pieces.mjs reuses finished pieces whose fingerprint is unchanged) ----------
+  // Everything on screen is in the page's markup: styles are set inline per frame, there are no CSS animations and no
+  // canvases. Hidden scenes are left out, ids are renumbered (adding a drawing early on shifts the ids of all later ones),
+  // and a gradient or filter that lives in a hidden scene is pulled in where it is used.
+  let clipsWanted = [];
+  const ID_RE = /\bid="([^"]+)"|url\((?:&quot;|"|')?#([^)"'&]+)|href="#([^"]+)"/g;
+  function lookAt(t, files) {
+    QUIET++; try { window.__seek(t); } finally { QUIET--; }
+    const kids = [...stage.children].filter(e => e.style.display !== 'none' && !(e === subsEl && !subCur));
+    let html = kids.map(e => e.outerHTML).join('\n'); const have = new Set(), asked = [], num = new Map();
+    for (const m of html.matchAll(ID_RE)) if (m[1]) have.add(m[1]); else asked.push(m[2] || m[3]);
+    while (asked.length) { const id = asked.pop(); if (have.has(id)) continue; have.add(id);
+      const e = document.getElementById(id), x = e ? e.outerHTML : ''; html += '\n' + id + '=' + x;
+      for (const m of x.matchAll(ID_RE)) if (m[1]) have.add(m[1]); else asked.push(m[2] || m[3]); }
+    html = html.replace(ID_RE, (m, a, b, c) => { const id = a || b || c; if (!num.has(id)) num.set(id, num.size); return m.slice(0, m.lastIndexOf(id)) + '~' + num.get(id); });
+    // a fully transparent element shows nothing wherever it stands: its leftover position depends on which frame was drawn before
+    html = html.replace(/style="((?:[^"]*; )?opacity: 0;[^"]*)"/g, (m, st) => 'style="' + st.replace(/(?:^|(?<=; ))(?:transform|filter): [^;]*;/g, '') + '"');
+    for (const m of html.matchAll(/file:\/\/\/.*?(?=&quot;|["'<>\s]|\)(?:[;,"'\s]|$))/g)) files.add(m[0]);
+    return html + clipsWanted.map(([v, ct]) => `|${v.el.dataset.src}@${ct.toFixed(4)}`).join('');
+  }
+  window.__look = async function (list, fps) {
+    const te = new TextEncoder(), hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+    const root = document.documentElement.style.cssText + '|' + document.body.className + '|' + stage.className + '|' + stage.style.cssText;
+    const out = [];
+    for (const [f0, n] of list) {
+      const files = new Set(); let h = root, unsure = !(globalThis.crypto && crypto.subtle) || !!document.querySelector('canvas');
+      for (let f = f0; f < f0 + n && !unsure; f++) { const x = lookAt(f / fps, files); if (/(?:src="|url\((?:&quot;)?)https?:/.test(x)) unsure = true;
+        h = hex(await crypto.subtle.digest('SHA-256', te.encode(h + x))); }
+      out.push({ hash: h, files: [...files].sort(), unsure });
+    }
+    return out;
   };
 })();

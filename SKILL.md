@@ -286,6 +286,11 @@ Outputs in `<project>/out/`: `<slug>.mp4`, `<slug>.srt` (upload as subtitles), `
 (thumbnail, set with `reel.cover`), `contact.jpg`. Audio = voiceover + automatic and directed SFX + a
 low suspense drone, ducked under the voice. `reel.audio.music` swaps the drone for a licensed track.
 `--remux` re-mixes the audio without re-rendering frames (use it after sound-only changes).
+**A second render draws only what changed.** The finished video is kept in 2-second pieces (`build/pieces/`); every frame
+is compared with what is now on screen, and a changed word, picture or colour costs only its own seconds (the `reuse:`
+line says how many frames were kept). A render that was stopped carries on where it was. What moves every later scene in
+time (a longer voice line, a scene added early on) redraws everything after it, so settle the voice first and polish
+pictures and text last. `--fresh` draws every frame again. The pieces take about as much disk space as the video; deleting `build/pieces/` is safe.
 
 **GPU first, always: dedicated GPU → integrated graphics → CPU.** Chrome draws on the high-performance
 (dedicated) GPU, and the encoder is chosen by a real test encode in tier order: dedicated GPU (NVIDIA

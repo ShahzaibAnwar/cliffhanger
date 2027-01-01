@@ -1,14 +1,16 @@
 <!doctype html>
 <html><head><meta charset="utf-8">
 <style>html,body{margin:0;background:transparent;overflow:hidden}canvas{display:block}</style>
-<script type="importmap">{"imports":{"three":"__THREE__","three/addons/":"__THREE_ADDONS__"}}</script>
+<script type="importmap">{"imports":{"three":"__THREE__","three/addons/":"__THREE_ADDONS__","studio":"__STUDIO__"}}</script>
 </head><body>
 <script type="module">
 // A drift of red blood cells (biconcave discs), seen up close.
 // Still:  node scripts/three-render.mjs @three/cells out.png [--bg F1EBDF] [--set n=18,color=C8302A]
 // Clip:   node scripts/three-render.mjs @three/cells out.mp4 --video 4 --bg 1A0B10   (they drift past and turn)
 // Query:  n=14 (cells) · color=C8302A · seed=3 · spread=1 (how far apart) · flow=1 (drift speed) · t (a still's moment)
+//         light=studio (realistic: soft shadows and reflections instead of the ink outline; about 3× slower)
 import * as THREE from 'three';
+import { studio } from 'studio';
 try {
   const q = new URLSearchParams(location.search);
   const W = +(q.get('w') || 1200), H = +(q.get('h') || 800);
@@ -26,7 +28,8 @@ try {
   // lathe profiles run bottom → top (y rising) so the faces point outward
   const prof = [...top.map(([r, y]) => new THREE.Vector2(r, -y)), ...top.slice(0, -1).reverse().map(([r, y]) => new THREE.Vector2(r, y))];
   const geo = new THREE.LatheGeometry(prof, 64); geo.computeVertexNormals();
-  const mat = new THREE.MeshStandardMaterial({ color: '#' + (q.get('color') || 'C8302A'), roughness: .5 });
+  const lit = q.get('light') === 'studio';                   // realistic light: no ink outline, a moister surface
+  const mat = new THREE.MeshStandardMaterial({ color: '#' + (q.get('color') || 'C8302A'), roughness: lit ? .34 : .5 });
   const ink = new THREE.MeshBasicMaterial({ color: '#2b2420', side: THREE.BackSide });
 
   const n = +(q.get('n') || 14), spread = +(q.get('spread') || 1), flow = +(q.get('flow') || 1), aspect = W / H;
@@ -36,13 +39,14 @@ try {
   for (let k = 0; k < n; k++) {
     const g = new THREE.Group();
     g.add(new THREE.Mesh(geo, mat));
-    const hull = new THREE.Mesh(geo, ink); hull.scale.setScalar(1.045); g.add(hull);
+    if (!lit) { const hull = new THREE.Mesh(geo, ink); hull.scale.setScalar(1.045); g.add(hull); }
     scene.add(g);
     cells.push({ g, x: (rnd() - .5) * 2 * halfW * 0.9 * spread, y: (rnd() - .5) * 2 * halfH * 0.75 * spread, z: -rnd() * 6,
       r: [rnd() * Math.PI, rnd() * Math.PI, rnd() * Math.PI], spin: [(rnd() - .5) * .8, (rnd() - .5) * .8, 0], s: (0.9 + rnd() * 0.5) * Math.min(1, 0.55 + aspect * 0.3), v: 0.6 + rnd() * 0.5 });
   }
   const sun = new THREE.DirectionalLight('#fff', 3); sun.position.set(-6, 6, 8); scene.add(sun);    // upper left
   scene.add(new THREE.AmbientLight('#fff', 0.6));
+  const draw = studio({ renderer, scene, camera: cam, W, H, on: lit, bg: q.get('bg') });
 
   window.renderAt = t => {
     for (const c of cells) {
@@ -51,7 +55,7 @@ try {
       c.g.rotation.set(c.r[0] + t * c.spin[0], c.r[1] + t * c.spin[1], c.r[2]);
       c.g.scale.setScalar(c.s);
     }
-    renderer.render(scene, cam);
+    draw();
   };
   window.renderAt(+(q.get('t') || 0));
   window.sceneReady = true; document.title = 'done';

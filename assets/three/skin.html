@@ -1,7 +1,7 @@
 <!doctype html>
 <html><head><meta charset="utf-8">
 <style>html,body{margin:0;background:transparent;overflow:hidden}canvas{display:block}</style>
-<script type="importmap">{"imports":{"three":"__THREE__","three/addons/":"__THREE_ADDONS__"}}</script>
+<script type="importmap">{"imports":{"three":"__THREE__","three/addons/":"__THREE_ADDONS__","studio":"__STUDIO__"}}</script>
 </head><body>
 <script type="module">
 // Macro view of skin with goosebumps: a gently curved patch of skin, each bump with a hair standing up.
@@ -9,8 +9,10 @@
 // Clip:   node scripts/three-render.mjs @three/skin out.mp4 --video 3 --bg F1EBDF   (the bumps rise, the hairs stand up)
 // Query:  raised=0 (flat skin, hairs lying down) · skin=EDB896 · hair=3A2A22 · cy=3.4 · cz=8.6 (camera)
 //         rise=0.4,1.6 (a clip's rise starts and ends, in seconds) · t (a still's moment)
+//         light=studio (realistic: soft shadows and reflections instead of the ink outline; about 3× slower)
 // MeshStandardMaterial, not MeshToonMaterial: toon bands make teardrop artifacts on the bumps.
 import * as THREE from 'three';
+import { studio } from 'studio';
 try {
   const q = new URLSearchParams(location.search);
   const W = +(q.get('w') || 1200), H = +(q.get('h') || 800);
@@ -37,7 +39,7 @@ try {
   const skin = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: '#' + (q.get('skin') || 'EDB896'), roughness: .75 }));
   scene.add(skin);
   const hullGeo = geo.clone(), hull = new THREE.Mesh(hullGeo, new THREE.MeshBasicMaterial({ color: '#2b2420', side: THREE.BackSide }));
-  scene.add(hull);                                        // ink outline: inverted hull of the skin, like the drawings' outline
+  const lit = q.get('light') === 'studio'; if (!lit) scene.add(hull);                                        // ink outline: inverted hull of the skin, like the drawings' outline
 
   const hairMat = new THREE.MeshStandardMaterial({ color: '#' + (q.get('hair') || '3A2A22'), roughness: .6 });
   const hairs = bumps.map(([bx, bz]) => {
@@ -47,6 +49,7 @@ try {
   });
   const sun = new THREE.DirectionalLight('#fff', 3.2); sun.position.set(-7, 3.5, 3); scene.add(sun);    // upper left
   scene.add(new THREE.AmbientLight('#fff', 0.55));
+  const draw = studio({ renderer, scene, camera: cam, W, H, on: lit, bg: q.get('bg') });
 
   const [r0, r1] = String(q.get('rise') || '0.4,1.6').split(',').map(Number);
   const still = q.get('raised') === '0' ? 0 : 1;
@@ -67,7 +70,7 @@ try {
         h.m.rotation.set(h.rx * k, 0, h.lie * (1 - k) + h.rz * k);       // lying flat → standing up
       }
     }
-    renderer.render(scene, cam);
+    draw();
   };
   window.__clip = new URLSearchParams(location.search).has('clip');
   window.renderAt(+(q.get('t') || 0));
