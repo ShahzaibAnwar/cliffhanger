@@ -215,6 +215,11 @@ node scripts/three-render.mjs @three/nerve <project>/art/nerve.mp4 --video 4    
   q.get('bg'), floor: 0 })` and call `draw()` where you called `renderer.render(scene, camera)`. Use MeshStandardMaterial
   or MeshPhysicalMaterial, mark a big floor or wall `userData.ground = true`, and give curved shapes enough segments
   (edges show more in good light). Options are at the top of `assets/three/studio.js`. Glow (bloom) pages keep their own light.
+- **Close-ups at full size first**: before the long render, look at one still of every face or close-up at the final
+  size. A shape that looks fine at 640×360 can have broken eyes, lips or edges in Full HD. Put the detail where the camera
+  goes (a finer head on a coarse body), not everywhere.
+- **White specks at night**: a hard moon or lamp on shiny hair, skin or fur sparkles. Use MeshPhysicalMaterial with
+  `specularIntensity` around 0.2 for those shots, or a higher `roughness`.
 - **GPU**: three-render.mjs starts Chrome with `--force_high_performance_gpu` and prints which GPU drew the frames
   (a laptop otherwise falls back to the integrated GPU, about twice as slow); it warns when that isn't the NVIDIA one.
   Clips encode with NVENC (x264 if NVENC isn't available).

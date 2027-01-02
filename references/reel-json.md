@@ -55,6 +55,7 @@ reports anything that still runs off the edge.
 | `headline` | `["LINE ONE", "PUNCH LINE"]` — line 2 is red. One string = one line |
 | `accent_line` | which line is red (default 1) |
 | `hold` | `true`: an intentional still (play-along test, "stare at the dot"). No camera move or art drift; between consecutive hold scenes a hard cut with no cut sound, and an unchanged visual stays put instead of entering again. Not counted by "no visual held over 5 s" (scenes with a `countdown` aren't either) |
+| `jumps_ok` | `true`: the flicker or shake in this scene's clip is meant (a failing lamp, a heartbeat), so the "out of order" check skips it. Set it only after watching those seconds: a clip that really jumps looks the same to the check |
 | `punch_at` | when the red line appears. Default: when its first word is spoken (`--stills` warns when that's over 3 s in, 5.5 s on 16:9) |
 | `headline_at` | force line-1 time (default: each word appears as it is spoken) |
 | `headline_style` | `""` · `label` (white tape label, default on photo) · `glow` (small white setup line, big glowing line, top left: the 3D explainer look) · `center` · `slide` (giant words one at a time as they're spoken; the line slides so the newest word sits in the middle: a kinetic hook for scene 1; `headline_y`, `headline_size`) |

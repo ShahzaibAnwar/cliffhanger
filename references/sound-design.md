@@ -151,5 +151,9 @@ that only touches peaks (`scripts/loudness.mjs`). So a planned quiet moment stay
 and softer music before a reveal, and don't make everything loud to "help". The render prints the level it reached; a
 warning that the sound is under its target means a few very loud effects hold it down, so lower those.
 
+**Is every word still clear?** When a speech-to-text tool is at hand, transcribe the finished video (not the voice file)
+and compare it with the script. Words missing only from the finished video are covered by music or an effect: lower that
+one. It can't judge pronunciation, so still listen once yourself.
+
 **A `find` that finds something else.** When no recording is clearly about the words (a laser for "starting pistol"), the cue's
 `"fallback"` preset plays instead; without one, a sound that names another source is left out. So give every `find` a `"fallback"`.

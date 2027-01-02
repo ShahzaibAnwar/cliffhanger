@@ -17,7 +17,7 @@ import { alignWords } from './align.mjs';
 import { lintSvg, overflowProbe, overflowMessage } from './artlint.mjs';
 // the hook panel is advice only: if hooks.mjs fails to load (e.g. mid-edit), skip the panel, never the render
 import { gpuClaim, gpuOthers } from './gpu-share.mjs';
-import { wrongTicks, lateCues, picturePace, samePicture, onWater, scanJumps } from './picturecheck.mjs';
+import { wrongTicks, lateCues, picturePace, samePicture, onWater, scanJumps, jumpRanges } from './picturecheck.mjs';
 import { master } from './loudness.mjs';
 import { lineupItems, sizeFromText } from './lineup.mjs';
 import { isLightWorld } from './world-tone.mjs';
@@ -1538,12 +1538,12 @@ function romanCuesFor(list) {
 
 // ---------- pictures out of order? (only scenes that play clips can have them) ----------
 {
-  const clip = x => /"(video|bg_video)":"[^"]/.test(JSON.stringify([x.actors, x.visual, x.overlays, x.footage, x.bg_video ? { bg_video: x.bg_video } : null]));
-  const ranges = scenes.filter(clip).map(x => ({ id: x.id, from: x.start, to: x.end }));
+  const { ranges, meant } = jumpRanges(scenes);
+  if (meant.length) console.log(`not checked for jumping pictures ("jumps_ok"): ${meant.join(', ')}`);
   if (ranges.length) {
     const j = await scanJumps(finalPath, { fps, ranges }).catch(() => null);
     if (j?.jumps && j.jumps < 3) console.log(`pictures in order: ${j.frames} frames checked; ${j.jumps} lone frame(s) differ from both neighbours (usually a fast counter or a flash): ${Object.entries(j.where).map(([id, t]) => `${id} at ${t.join(', ')} s`).join('; ')}`);
-    else if (j?.jumps) { console.warn(`! ${j.jumps} frame(s) look out of order (the picture jumps back and forth). Watch these before posting; a shake or a glitch effect can also cause it:`);
+    else if (j?.jumps) { console.warn(`! ${j.jumps} frame(s) look out of order (the picture jumps back and forth). Watch these before posting; a shake or a glitch effect can also cause it (then set "jumps_ok": true on the scene):`);
       for (const [id, t] of Object.entries(j.where)) console.warn(`   - ${id}: ${t.length} at ${t.slice(0, 5).join(', ')} s`); }
     else if (j) console.log(`pictures in order: ${j.frames} frames checked, ${ranges.length} scene(s) with clips`);
   }

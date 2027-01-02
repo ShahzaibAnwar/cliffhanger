@@ -94,6 +94,14 @@ export function onWater(scene) {
   return (scene.actors || []).filter(a => a.stand === 'surface' && isPerson(a) && !AFLOAT.test([a.prompt, a.image_prompt, a.alt, a.id].filter(Boolean).join(' '))).map(a => a.id || 'person');
 }
 
+// the scenes worth scanning: only those that play clips can have frames out of order. "jumps_ok": true on a scene says its
+// flicker is meant (a failing lamp, a heartbeat, a shaking camera), so it isn't reported again on every render
+export function jumpRanges(scenes) {
+  const clip = x => /"(video|bg_video)":"[^"]/.test(JSON.stringify([x.actors, x.visual, x.overlays, x.footage, x.bg_video ? { bg_video: x.bg_video } : null]));
+  const all = scenes.filter(clip);
+  return { ranges: all.filter(x => x.jumps_ok !== true).map(x => ({ id: x.id, from: x.start, to: x.end })), meant: all.filter(x => x.jumps_ok === true).map(x => x.id) };
+}
+
 // one pass over the finished file at 160 px: a frame that differs from both neighbours while they match each other is out
 // of order. The first and last 0.2 s of a scene are skipped (a glitch or flash cut looks the same). A clip played out of
 // order jumps again and again; one or two lone frames are usually a fast counter or a flash. ranges: [{ id, from, to }] seconds to report (default: everything).

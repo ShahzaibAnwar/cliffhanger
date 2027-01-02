@@ -460,6 +460,13 @@ t('3D close-ups render (three.js, when installed)', () => {
   if (s3.status !== 0) throw new Error('throat template failed: ' + (s3.stderr || '').slice(-300));
   return 'cells (transparent) + skin (paper background) + throat (shot 5)';
 });
+const { jumpRanges } = await import('./picturecheck.mjs');
+t('jump check: only scenes with clips, and not those marked "jumps_ok"', () => {
+  const r = jumpRanges([{ id: 'still', start: 0, end: 2, visual: { type: 'art', image: 'a.png' } }, { id: 'clip', start: 2, end: 4, visual: { type: 'art', video: 'a.mp4' } },
+    { id: 'lamp', start: 4, end: 6, jumps_ok: true, actors: [{ video: 'b.mp4' }] }, { id: 'bg', start: 6, end: 8, bg_video: 'c.mp4' }]);
+  if (r.ranges.map(x => x.id).join() !== 'clip,bg' || r.meant.join() !== 'lamp') throw new Error(JSON.stringify(r));
+  return 'clip and background clip scanned, the lamp scene left out by name';
+});
 t('realistic 3D light: soft shadows, the page colour untouched, the same frame every time (three.js, when installed)', () => {
   const dir = path.join(tmpProj, 'three'), go = (name, ...x) => { const o = path.join(dir, name + '.png'); const r = spawnSync(process.execPath, [path.join(HERE, 'three-render.mjs'), ...x.slice(0, 1), o, '--w', '320', '--h', '240', '--bg', 'F1EBDF', ...x.slice(1)], { encoding: 'utf8', cwd: ROOT });
     if (r.status === 2) return null; if (r.status !== 0 || /page messages/.test(r.stderr)) throw new Error(name + ': ' + (r.stderr || r.stdout).slice(-300)); return spawnSync('ffmpeg', ['-v', 'error', '-i', o, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1 << 24 }).stdout; };
