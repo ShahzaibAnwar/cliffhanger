@@ -160,7 +160,7 @@ Create the project folder: `reel.json`, `art/`. Schema and every component are i
   rough ink outline). Animals, fur, limbs, tails and other organic shapes: generate them with
   `python "$SKILL_DIR/scripts/artkit.py"` helpers (spline silhouettes, fur tufts, tapered tubes,
   `shaded()` for the whole layer stack) instead of hand-placing béziers. Textured surfaces and macro
-  close-ups (skin, cells, a signal along a nerve, a throat cut-away) can be 3D clips: `"three": "@three/nerve"` on the art, rendered on the
+  close-ups (skin, cells, a signal along a nerve, a throat cut-away) can be 3D clips, and a rainy night street can fill the frame (`"bg_three": "@three/chai-night"`): `"three": "@three/nerve"` on the art, rendered on the
   GPU and cached at build time (`visual-style.md` → "3D clips").
   If the user supplies images or an image tool is available, use PNG cutouts.
 - **Art review (required for new drawings):**

@@ -35,7 +35,7 @@ import { pathToFileURL, fileURLToPath } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
 const opt = (n, d) => { const i = args.indexOf('--' + n); return i >= 0 ? args[i + 1] : d; };
-const valued = ['--w', '--h', '--bg', '--set', '--video', '--fps'];
+const valued = ['--w', '--h', '--bg', '--set', '--video', '--fps', '--max-minutes'];
 const skip = new Set(valued.flatMap(o => { const i = args.indexOf(o); return i >= 0 ? [args[i + 1]] : []; }));
 const [src, out] = args.filter(a => !a.startsWith('--') && !skip.has(a));
 if (!src || !out) { console.error('usage: node three-render.mjs <page.html|@three/skin> <out.png|out.mp4> [--video 5] [--fps 30] [--w 1080] [--h 1080] [--bg F1EBDF] [--set k=v,...]'); process.exit(1); }
@@ -63,7 +63,7 @@ const W = parseInt(opt('w', video ? '1080' : '1200'), 10), H = parseInt(opt('h',
 const tmpDir = path.join(path.dirname(HERE), 'sfx-cache', 'three'); fs.mkdirSync(tmpDir, { recursive: true });
 const tmp = path.join(tmpDir, path.basename(page));      // next to nothing else: the page's own relative files stay beside the original
 const addonsUrl = pathToFileURL(three.addons).href.replace(/\/?$/, '/');
-fs.writeFileSync(tmp, fs.readFileSync(page, 'utf8').split('__THREE_ADDONS__').join(addonsUrl).split('__STUDIO__').join(pathToFileURL(path.join(path.dirname(HERE), 'assets', 'three', 'studio.js')).href).split('__THREE__').join(pathToFileURL(three.module).href));
+fs.writeFileSync(tmp, fs.readFileSync(page, 'utf8').split('__THREE_ADDONS__').join(addonsUrl).split('__STUDIO__').join(pathToFileURL(path.join(path.dirname(HERE), 'assets', 'three', 'studio.js')).href).split('__ASSETS__').join(pathToFileURL(path.join(path.dirname(HERE), 'assets')).href + '/').split('__THREE__').join(pathToFileURL(three.module).href));;
 
 const q = new URLSearchParams({ w: String(W), h: String(H) });
 if (opt('bg')) q.set('bg', opt('bg').replace(/^#/, ''));
@@ -108,7 +108,20 @@ const nv = spawnSync('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error'
 const codec = nv ? 'h264_nvenc' : 'libx264 (NVENC unavailable)';
 // written beside the clip and renamed when it is whole: a render stopped half-way must not leave a broken clip in the cache
 const part = path.resolve(out).replace(/(\.\w+)$/, '.part$1');
-const ff = spawn('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-f', 'image2pipe', '-c:v', 'png', '-framerate', String(fps), '-i', '-',
+// a page that sets window.capture = 'video' is encoded by the GPU inside the browser (about 40 ms a full-size frame instead of
+// 300+ for a PNG); when that encoder isn't there the PNG way is used
+const direct = !args.includes('--png') && await p.evaluate(async ([w, h, fps]) => {
+  if (window.capture !== 'video' || typeof VideoEncoder === 'undefined') return false;
+  const cfg = { codec: 'avc1.640033', width: w, height: h, framerate: fps, bitrateMode: 'quantizer', avc: { format: 'annexb' }, hardwareAcceleration: 'prefer-hardware', latencyMode: 'quality' };
+  try { if (!(await VideoEncoder.isConfigSupported(cfg)).supported) return false; } catch { return false; }
+  const st = window.__enc = { out: [], err: '' }; st.e = new VideoEncoder({ output: x => { const d = new Uint8Array(x.byteLength); x.copyTo(d); st.out.push(d); }, error: x => { st.err = String(x); } }); st.e.configure(cfg);
+  st.take = () => { let r = ''; for (const d of st.out.splice(0)) for (let i = 0; i < d.length; i += 32766) r += String.fromCharCode.apply(null, d.subarray(i, i + 32766)); return btoa(r); };
+  st.frame = async (i, t) => { window.renderAt(t); const f = new VideoFrame(document.querySelector('canvas'), { timestamp: Math.round(i * 1e6 / fps), duration: Math.round(1e6 / fps) }); st.e.encode(f, { keyFrame: i % (fps * 2) === 0, avc: { quantizer: 14 } }); f.close(); while (st.e.encodeQueueSize > 3 && !st.err) await new Promise(r => setTimeout(r, 1)); return st.err ? 'error:' + st.err : st.take(); };
+  st.end = async () => { await st.e.flush(); return st.take(); };
+  return true;
+}, [W, H, fps]);
+// the browser's stream is nearly lossless, full-range and without proper times: ffmpeg gives it times and the usual colour range
+const ff = spawn('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', ...(direct ? ['-r', String(fps), '-f', 'h264', '-i', '-', '-vf', 'scale=in_range=pc:out_range=tv:in_color_matrix=bt709:out_color_matrix=bt709', '-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709'] : ['-f', 'image2pipe', '-c:v', 'png', '-framerate', String(fps), '-i', '-']),
   ...(nv ? ['-c:v', 'h264_nvenc', '-preset', 'p6', '-tune', 'hq', '-rc', 'vbr', '-cq', '18', '-b:v', '0'] : ['-c:v', 'libx264', '-crf', '18', '-preset', 'medium']),
   '-pix_fmt', 'yuv420p', '-movflags', '+faststart', part], { stdio: ['pipe', 'ignore', 'pipe'] });
 let ffErr = ''; ff.stderr.on('data', d => { ffErr += d; });
@@ -119,16 +132,30 @@ const drained = () => new Promise(r => {           // wait for the pipe, or for 
   const done = () => { ff.stdin.off('drain', done); ff.off('close', done); r(); };
   ff.stdin.once('drain', done); ff.once('close', done);
 });
-const n = Math.max(1, Math.round(video * fps)), t0 = Date.now();
+const n = Math.max(1, Math.round(video * fps));
+// a time limit: a page with window.setSamples (night.js) is timed on a few frames, then draws with the most samples that fit
+const limit = parseFloat(opt('max-minutes', '0')), levels = [8, 6, 4, 3, 2, 1].filter(k => k <= (parseInt(q.get('samples') || '0', 10) || 4)); let chosen = '';
+if (limit > 0 && await p.evaluate(() => typeof window.setSamples === 'function')) {
+  const time = k => p.evaluate(async ([k, v]) => { setSamples(k); renderAt(0); const c = document.querySelector('canvas'), x = c.getContext('webgl2'), b = new Uint8Array(4), t0 = performance.now(); for (let i = 1; i < 4; i++) { renderAt(v * i / 4); x.readPixels(0, 0, 1, 1, x.RGBA, x.UNSIGNED_BYTE, b); } return (performance.now() - t0) / 3; }, [k, video]);
+  const one = await time(1), three_ = await time(3), per = Math.max(0, (three_ - one) / 2), cost = k => (one + per * (k - 1) + 60) * n / 60000;      // 60 ms to save a frame
+  const k = levels.find(x => cost(x) <= limit) || 1; await p.evaluate(k => setSamples(k), k);
+  chosen = ` · ${k} sample(s) for a ${limit} min limit`; if (cost(k) > limit) console.warn(`! even the quickest setting needs about ${cost(k).toFixed(1)} min (limit ${limit}): make the clip shorter or smaller`);
+}
+const t0 = Date.now();
 for (let i = 0; i < n; i++) {
+  if (direct) {
+    const b = await p.evaluate(([i, t]) => __enc.frame(i, t), [i, i / fps]); if (b.startsWith('error:')) { errors.push(b); break; } if (ffClosed) break;
+    if (b && !ff.stdin.write(Buffer.from(b, 'base64'))) await drained(); continue;
+  }
   const url = await p.evaluate(t => { window.renderAt(t); return document.querySelector('canvas').toDataURL('image/png'); }, i / fps);
   if (ffClosed) break;
   if (!ff.stdin.write(Buffer.from(url.slice(url.indexOf(',') + 1), 'base64'))) await drained();
 }
+if (direct && !ffClosed && !errors.some(e => e.startsWith('error:'))) ff.stdin.write(Buffer.from(await p.evaluate(() => __enc.end()), 'base64'));
 const capture = (Date.now() - t0) / 1000;
 await browser.close();
 ff.stdin.end(); const code = ffClosed ? ff.exitCode : (await once(ff, 'close'))[0];
-if (code !== 0) { fs.rmSync(part, { force: true }); console.error('encode failed: ' + ffErr.slice(-300)); process.exit(1); }
+if (code !== 0 || (direct && errors.some(e => e.startsWith('error:')))) { fs.rmSync(part, { force: true }); console.error('encode failed: ' + (ffErr.slice(-300) || errors.join(' | ') + ' (try --png)')); process.exit(1); }
 fs.renameSync(part, path.resolve(out));
 if (errors.length) console.warn('! page messages: ' + errors.join(' | '));
-console.log(`${path.resolve(out)}  · ${n} frames, ${video}s @ ${fps}fps, ${W}x${H} · ${codec} · capture ${capture.toFixed(1)}s${gpu ? ' · ' + gpu : ''}`);
+console.log(`${path.resolve(out)}  · ${n} frames, ${video}s @ ${fps}fps, ${W}x${H} · ${codec}${direct ? ', frames saved by the GPU' : ''}${chosen} · capture ${capture.toFixed(1)}s${gpu ? ' · ' + gpu : ''}`);

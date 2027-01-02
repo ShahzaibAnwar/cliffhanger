@@ -447,7 +447,9 @@ function clipReady(abs, what) {
   const jobs = [];
   const walk = (o, s) => { if (Array.isArray(o)) return o.forEach(x => walk(x, s)); if (!o || typeof o !== 'object') return;
     if (typeof o.three === 'string' && !o.video) jobs.push([o, s]); for (const k of Object.keys(o)) if (k !== 'svg') walk(o[k], s); };
-  for (const s of scenes) { walk(s.visual, s); walk(s.overlays, s); }
+  for (const s of scenes) { walk(s.visual, s); walk(s.overlays, s);
+    // "bg_three": "@three/chai-night" or { three, set, dur }: the 3D scene fills the whole frame, like a bg_image
+    if (s.bg_three) { const o = typeof s.bg_three === 'string' ? { three: s.bg_three } : { ...s.bg_three }; o.clip_w ??= parseInt(reel.format?.width || 1080, 10); o.clip_h ??= parseInt(reel.format?.height || 1920, 10); o.fps ??= reel.format?.fps || 30; o.bg ??= '000000'; o.full = true; jobs.push([o, s]); } }
   for (const [o, s] of jobs) {
     const tpl = o.three.startsWith('@three/') ? path.join(path.dirname(HERE), 'assets', 'three', o.three.slice(7).replace(/\.html$/, '') + '.html') : path.resolve(proj, o.three);
     if (!fs.existsSync(tpl)) { console.warn(`! ${s.id}: 3D page not found: ${o.three}${o.svg_file ? ' (using its svg_file)' : ''}`); continue; }
@@ -455,16 +457,18 @@ function clipReady(abs, what) {
     if (o.bg == null) o.bg = s.theme === 'dark' ? '2E2D2A' : s.theme === 'photo' ? '111111' : 'ECE8DF';   // the page colours (engine.css)
     if (o.feather == null) o.feather = true;
     const set = Object.entries(o.set || {}).map(([k, v]) => `${k}=${v}`).join(',');
-    const key = (await import('node:crypto')).createHash('sha1').update(fs.readFileSync(tpl, 'utf8') + (o.set?.light === 'studio' ? fs.readFileSync(path.join(path.dirname(HERE), 'assets', 'three', 'studio.js'), 'utf8') : '') + JSON.stringify([set, dur, fps, w, h, o.bg || ''])).digest('hex').slice(0, 10);
+    const key = (await import('node:crypto')).createHash('sha1').update(fs.readFileSync(tpl, 'utf8') + (o.set?.light === 'studio' ? fs.readFileSync(path.join(path.dirname(HERE), 'assets', 'three', 'studio.js'), 'utf8') : '')
+      + (/three\/night\.js/.test(fs.readFileSync(tpl, 'utf8')) ? fs.readFileSync(path.join(path.dirname(HERE), 'assets', 'three', 'night.js'), 'utf8') : '') + JSON.stringify([set, dur, fps, w, h, o.bg || ''])).digest('hex').slice(0, 10);
     const rel = `art/three/${path.basename(tpl, '.html')}-${key}.mp4`, abs = path.resolve(proj, rel);
     if (!clipReady(abs, s.id)) {
       const r = spawnSync(process.execPath, [path.join(HERE, 'three-render.mjs'), tpl, abs, '--video', String(dur), '--fps', String(fps), '--w', String(w), '--h', String(h),
-        ...(o.bg ? ['--bg', String(o.bg)] : []), ...(set ? ['--set', set] : [])], { encoding: 'utf8', maxBuffer: 16 << 20 });
+        '--max-minutes', String(o.max_minutes ?? SETTINGS.render?.clip_minutes ?? 5), ...(o.bg ? ['--bg', String(o.bg)] : []), ...(set ? ['--set', set] : [])], { encoding: 'utf8', maxBuffer: 16 << 20 });
       const firstLine = String(r.stderr || '').trim().split(/\r?\n/)[0].slice(0, 120);
       if (r.status !== 0) { console.warn(`! ${s.id}: 3D clip ${o.three} not rendered (${firstLine})${o.svg_file ? ': using its svg_file' : ''}`); continue; }
       const gpuName = (String(r.stdout).match(/· ((?:NVIDIA|Intel|AMD)[^\r\n]*)/) || ['', ''])[1];
       console.log(`3d: ${s.id} ← ${o.three} (${dur}s) → ${rel}${gpuName ? ' · ' + gpuName : ''}`);
     }
+    if (o.full) { s.theme = 'photo'; s.bg_video = rel; if (s.chrome == null) s.chrome = false; if (s.photo_shade == null) s.photo_shade = false; continue; }
     o.video = rel; if (o.loop == null) o.loop = false;
   }
 }

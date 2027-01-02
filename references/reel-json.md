@@ -61,6 +61,7 @@ reports anything that still runs off the edge.
 | `headline_style` | `""` · `label` (white tape label, default on photo) · `glow` (small white setup line, big glowing line, top left: the 3D explainer look) · `center` · `slide` (giant words one at a time as they're spoken; the line slides so the newest word sits in the middle: a kinetic hook for scene 1; `headline_y`, `headline_size`) |
 | `headline_size`, `headline_y` | override auto-fit size / top position |
 | `bg_image`, `bg_motion` | photo theme background (`kenburns` / `kenout` / `drift`); `photo_shade: false` drops the dark top/bottom shade |
+| `bg_three` | a 3D scene that fills the frame: `"@three/chai-night"`, or `{ "three": "art/three/street.html", "set": { "shot": "kettle" }, "max_minutes": 3 }`. Rendered once at the scene's length and cached; headline, subtitles and overlays go on top (visual-style.md → "Rainy night") |
 | `ink` | an ink story scene: shots of an ink-style picture filmed by a 3D camera, cut on spoken words (`[{ "image_prompt": "…", "move": "push", "at": "word:x" }, …]`), instead of `visual`. Full-frame (theme `photo`). `ink_style`, `ink_grade` per scene or reel. See ink-stories.md |
 | `visual` | the main component (below) |
 | `beat` | which opening move this line is, for the "Opening follows the story recipe" check: `"you"` (puts the viewer there), `"rule"`, `"break"`, `"myth"` (the usual answer), `"question"`, or a list. Optional: without it the check guesses from cue words (story-engine.md) |

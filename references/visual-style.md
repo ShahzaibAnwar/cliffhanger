@@ -215,6 +215,19 @@ node scripts/three-render.mjs @three/nerve <project>/art/nerve.mp4 --video 4    
   q.get('bg'), floor: 0 })` and call `draw()` where you called `renderer.render(scene, camera)`. Use MeshStandardMaterial
   or MeshPhysicalMaterial, mark a big floor or wall `userData.ground = true`, and give curved shapes enough segments
   (edges show more in good light). Options are at the top of `assets/three/studio.js`. Glow (bloom) pages keep their own light.
+- **Rainy night** (`assets/three/night.js`; worked example `@three/chai-night`, shots `wide`, `kettle`, `road`, `bike`): a
+  film look for night streets. Worn materials (`asphalt`, `timber`, `rust`, `steel`, `brass`, `plaster`, `brick`, `rubber`,
+  `cloth`), a wet road that mirrors the lights, rain with splashes and roof drips, lit steam, hanging bulbs, a lit sign in any
+  script (`sign=چائے`), haze and light rays, glow, 35 mm lens, teal shadows with amber lamps. Everything is made in code: no
+  downloads. Fill the frame with `"bg_three": { "three": "@three/chai-night", "set": { "shot": "kettle" } }`. For another
+  place, copy `chai-night.html` into the project's `art/three/` and change the objects.
+  - **When:** a real place at night, a hook, a mood shot. Not for diagrams, paper looks or daylight.
+  - **Time:** a full-size clip takes about 15–25 s on an RTX 2000 laptop, most of it starting up; each second of video adds
+    1.5–3 s. So a minute of night shots is about 5 minutes. The single effects cost almost nothing: never drop one to save
+    time. Shorter clips, `samples` and `clip_w`/`clip_h` are what count. `max_minutes` is the limit.
+  - **Keep it readable:** the lamps do the lighting, so put the subject under one; keep the headline over the dark part (wall, sky).
+    Three to five lamps with light are enough, the rest can be `light: false`.
+  - **Look first:** draw one still of every shot (`--set shot=kettle,t=2`) before the reel.
 - **Close-ups at full size first**: before the long render, look at one still of every face or close-up at the final
   size. A shape that looks fine at 640×360 can have broken eyes, lips or edges in Full HD. Put the detail where the camera
   goes (a finer head on a coarse body), not everywhere.

@@ -484,6 +484,18 @@ t('realistic 3D light: soft shadows, the page colour untouched, the same frame e
   if (!(lit - shade > 12)) throw new Error(`no shadow on the floor (lit ${lit}, shade ${shade})`);
   return `same bytes twice, paper stays F1EBDF, floor shadow ${lit} → ${shade}`;
 });
+t('rainy night 3D: the same frame every time, every effect can be left out, and a time limit picks the quality (three.js, when installed)', () => {
+  const dir = path.join(tmpProj, 'three'), R = (out, ...x) => spawnSync(process.execPath, [path.join(HERE, 'three-render.mjs'), '@three/chai-night', path.join(dir, out), '--w', '180', '--h', '320', ...x], { encoding: 'utf8' });
+  const px = (name, set) => { const r = R(name, '--bg', '000000', '--set', 'tex=256,samples=2,t=1' + set); if (r.status === 2) return null; if (r.status !== 0 || /page messages/.test(r.stderr)) throw new Error(name + ': ' + (r.stderr || r.stdout).slice(-400));
+    return spawnSync('ffmpeg', ['-v', 'error', '-i', path.join(dir, name), '-f', 'rawvideo', '-pix_fmt', 'gray', '-'], { maxBuffer: 1 << 24 }).stdout; };
+  const a = px('n-a.png', ''); if (!a) return 'skipped: three.js not installed';
+  if (!a.equals(px('n-b.png', ''))) throw new Error('the same moment came out different the second time');
+  const mean = a.reduce((s, v) => s + v, 0) / a.length, white = a.filter(v => v > 250).length / a.length; if (mean < 12 || mean > 120 || white > .05) throw new Error(`too dark or washed out (mean ${mean.toFixed(0)}, white ${(white * 100).toFixed(0)}%)`);
+  if (a.equals(px('n-c.png', ',off=rain+steam'))) throw new Error('off= changed nothing');
+  const c = R('n.mp4', '--video', '0.5', '--max-minutes', '1', '--set', 'tex=256'); if (c.status !== 0 || !/sample\(s\) for a 1 min limit/.test(c.stdout)) throw new Error('clip: ' + (c.stderr || c.stdout).slice(-300));
+  const d = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v', '-show_entries', 'stream=nb_frames,duration,color_range', '-of', 'csv=p=0', path.join(dir, 'n.mp4')], { encoding: 'utf8' }).stdout.trim(); if (!/15$/.test(d) || !/0\.5/.test(d)) throw new Error('clip length: ' + d);
+  return `same bytes twice, mean light ${mean.toFixed(0)}, 15 frames`;
+});
 t('a second render draws only what changed: text, a picture swapped under the same name, a lost piece; --fresh draws all', () => {
   const proj = path.join(tmpProj, 'reuse'); fs.rmSync(proj, { recursive: true, force: true }); fs.mkdirSync(path.join(proj, 'art'), { recursive: true });
   const pic = c => { const r = spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', `color=${c}:s=300x300`, '-frames:v', '1', path.join(proj, 'art', 'p.png')]); if (r.status !== 0) throw new Error(String(r.stderr)); };
