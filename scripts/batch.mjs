@@ -60,6 +60,7 @@ async function run(ws, { only, force, steps }) {
       const elapsed = (Date.now() - t0) / 1000, eta = i ? elapsed / i * (todo.length - i) : null;
       console.log(`\n[${i + 1}/${todo.length}] ${e.name}${eta ? `  (about ${Math.round(eta / 60)} min left)` : ''}`);
       const plan = [
+        ['opening', () => step(node, [path.join(HERE, 'opening.mjs'), e.dir, '--gate'], log)],     // a weak opening on a long video: stop before paying for voice and art
         ['vo', () => step(py, [path.join(HERE, 'voiceover.py'), e.dir], log)],
         ['images', () => JSON.stringify(e.reel).includes('image_prompt') || JSON.stringify(e.reel).includes('bg_prompt') ? step(node, [path.join(HERE, 'imagegen.mjs'), e.dir], log) : { ok: true, secs: 0, skipped: true }],
         ['photos', () => JSON.stringify(e.reel).includes('photo_query') ? step(node, [path.join(HERE, 'photos.mjs'), 'project', e.dir], log) : { ok: true, secs: 0, skipped: true }],
@@ -68,11 +69,11 @@ async function run(ws, { only, force, steps }) {
       let failed = null;
       for (const [name, fn] of plan) {
         if (!want(name)) continue;
-        process.stdout.write(`   ${name.padEnd(7)} … `);
+        process.stdout.write(`   ${name.padEnd(8)} … `);
         const r = fn(); st.steps[name] = r.skipped ? 'skipped' : r.ok ? `ok (${r.secs}s)` : 'failed';
         console.log(r.skipped ? 'skipped' : r.ok ? `ok (${r.secs}s)` : `FAILED: ${r.tail}`);
         // a failed image/photo step is not fatal: the render falls back to drawings and lists what's missing
-        if (!r.ok && (name === 'vo' || name === 'render')) { failed = name; break; }
+        if (!r.ok && (name === 'opening' || name === 'vo' || name === 'render')) { failed = name; break; }
       }
       st.status = failed ? 'failed' : 'done'; st.finished = new Date().toISOString(); if (failed) st.error = `${failed} failed: see ${path.relative(ws, log)}`;
       fs.writeFileSync(STATE(ws), JSON.stringify(state, null, 1));

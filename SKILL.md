@@ -118,6 +118,9 @@ table: `# · VO line · on-screen headline (line1 / PUNCH) · visual idea · cur
 "wait, what?". Long runs of plain facts are where viewers leave; `node scripts/hooks.mjs loops <project>` points at them.
 Then run the **scorecard** in that file and rewrite until it passes (hook ≤ 2 s, an open loop
 every ~10 s, one visual idea per line, a cliffhanger that is bigger than the opening question).
+**Long videos: check the opening first.** `node "$SKILL_DIR/scripts/opening.mjs" <project>` before the voice and the art. It must put the viewer
+in the scene and not list what is coming; a weak one stops the full render (story-engine.md, "The opening recipe").
+
 **Hook:** write five off different formulas, score them with `node "$SKILL_DIR/scripts/hooks.mjs" score "…" "…"`,
 show the user the top two with their scores; the runner-up goes into `hook_variants` (story-engine.md → "Hook
 formulas"). Render's engagement check repeats the panel for the hook in reel.json.
@@ -462,6 +465,8 @@ concede what people believe then turn it (the opening recipe in story-engine.md;
 numbers off each image, and enter them: `analytics.mjs post "<title>" --on youtube --days 14 --views 8 --impressions 120 --ctr 2.1 --avg 12
 --length 56 --viewed 38 --shares 0` (any subset). `analytics.mjs posts` then says where they get stuck: **not shown** (topic, niche, words in
 the title), **not picked** (title, cover, first frame), **left early** (the opening) or **not passed on**, and the one thing to change first.
+The whole channel at once: YouTube Studio → Analytics → Advanced mode → Export, then `analytics.mjs import <the zip> <workspace>`; it also says
+when one video carries the channel, what was posted twice, and how many views were probably only autoplay.
 Never guess a number the screenshot doesn't show. With under ~300 impressions nothing can be said about the video itself.
 
 When the user shares results, import them. A YouTube Studio download goes in as it is:

@@ -4,7 +4,9 @@
 
      node analytics.mjs import <download.zip|.csv|folder> [workspace]
                                                             YouTube Studio downloads as they come: each video is matched
-                                                            to its project by title, then learnings.md is rebuilt
+                                                            to its project by title, then learnings.md is rebuilt. The
+                                                            content table (Advanced mode → Export) works too: every
+                                                            posted video goes into posts.json
      node analytics.mjs retention <project> <file.csv>     import a retention curve (YouTube Studio export, or any
                                                             CSV with a time/position column and a retention % column)
      node analytics.mjs add <project> --views 12000 --avg 23.5 --likes 800 --shares 140 --saves 90 --comments 35 --follows 60
@@ -12,7 +14,7 @@
      node analytics.mjs point <project> 3=78 10=55 30=41    retention read off a screenshot: seconds=percent pairs
      node analytics.mjs show <project>                      where viewers left, scene by scene
      node analytics.mjs post "<title>" --on youtube --days 14 --views 8 --impressions 120 --ctr 2.1 --avg 12 --length 56
-                                   --viewed 38 --shares 0 [--workspace DIR]
+                                   --viewed 38 --shares 0 --hours 2.2 [--workspace DIR]
                                                             any posted video, also one made elsewhere: the numbers from its
                                                             insights screen (any subset; avg and length in seconds, ctr and
                                                             viewed in %: "viewed" is the share that didn't swipe away)
@@ -187,9 +189,11 @@ function csvFiles(input) {
 }
 function importStudio(input, ws, only) {
   const projects = only ? [] : projectTitles(ws);
-  let n = 0;
+  let n = 0, table = 0;
   for (const f of csvFiles(input)) {
-    const vids = parseStudio(fs.readFileSync(f, 'utf8'));
+    const text = fs.readFileSync(f, 'utf8'), day = path.basename(input).match(/_(\d{4}-\d\d-\d\d)/), rows = only ? [] : parseTable(text, day ? new Date(day[1]) : new Date()).filter(r => !/^total$/i.test(r.id || ''));
+    if (rows.length) { savePosts(ws, rows); table += rows.length; continue; }
+    const vids = parseStudio(text);
     if (!vids.length) continue;                       // a totals or summary sheet, not a retention curve
     for (const v of vids) {
       const m = only ? { proj: only, name: path.basename(only), score: 1 } : matchProject(v.title || path.basename(f, '.csv').replace(/^(chart|table) data\s*/i, ''), projects);
@@ -202,7 +206,8 @@ function importStudio(input, ws, only) {
       console.log(`  ✔ "${label}" → ${m.name}: ${curve.length} points · still watching at ${p.hook_t} s ${(100 - p.hook_leak).toFixed(0)}% of the start · at the end ${p.end?.toFixed(0)}%${p.cliffs[0] ? ` · biggest cliff ${p.cliffs[0].from.toFixed(0)} s (${p.cliffs[0].scene})` : ''}`);
     }
   }
-  if (!n) { console.log('No retention curve found. In YouTube Studio: Analytics → Advanced mode → Audience retention → Export (CSV), or a video\'s Analytics → Engagement.'); return 0; }
+  if (table) { console.log(`${table} posted video(s) saved in ${postsFile(ws)}\n`); posts(ws); }
+  if (!n && !table) { console.log('No retention curve found. In YouTube Studio: Analytics → Advanced mode → Audience retention → Export (CSV), or a video\'s Analytics → Engagement.'); return 0; }
   return n;
 }
 
@@ -271,9 +276,37 @@ export function stuckAt(p) {
   if (n('shares') != null && views >= 300 && n('shares') / views < 0.005) return 'shared'; return 'fine';
 }
 const postsFile = ws => path.join(ws, 'posts.json');
+// a "view" can be a home-page autoplay nobody chose. Two ways to estimate the people who really watched: clicks on the
+// thumbnail, and watch time divided by the average (YouTube's average leaves the very short plays out)
+export function realViewers(p) {
+  const v = +p.views || 0, a = [p.impressions && p.ctr != null ? p.impressions * p.ctr / 100 : null, p.hours && p.avg ? p.hours * 3600 / p.avg : null].filter(x => x != null && isFinite(x)).map(x => Math.round(Math.min(x, v)));
+  if (v < 30 || !a.length) return null; const lo = Math.min(...a), hi = Math.max(...a); return hi < v * 0.7 ? { lo, hi } : null;
+}
+// Studio's content table (Analytics → Advanced mode → Export): one row per video
+export function parseTable(text, asOf = new Date()) {
+  const rows = String(text).replace(/^\uFEFF/, '').trim().split(/\r?\n/).map(cells), head = (rows.shift() || []).map(h => h.toLowerCase()), at = re => head.findIndex(h => re.test(h));
+  const I = { id: at(/^content$/), title: at(/video title/), date: at(/publish time/), length: at(/^duration/), impressions: at(/impressions$/), ctr: at(/click-through/), views: at(/^views$/), avg: at(/average view duration/), hours: at(/watch time/) };
+  if (I.title < 0 || I.views < 0 || I.impressions < 0) return [];
+  const num = x => (x === '' || x == null || !isFinite(+x) ? undefined : +x), sec = x => (/:/.test(x || '') ? x.split(':').reduce((a, b) => a * 60 + +b, 0) : num(x));
+  return rows.filter(r => r[I.title]).map(r => { const d = I.date >= 0 ? Date.parse(r[I.date]) : NaN, g = k => (I[k] >= 0 ? r[I[k]] : undefined);
+    return { title: r[I.title].split(' | ')[0].trim(), on: 'youtube', id: g('id'), views: num(g('views')) ?? 0, impressions: num(g('impressions')) ?? 0, ctr: num(g('ctr')), avg: sec(g('avg')), length: sec(g('length')), hours: num(g('hours')), ...(isFinite(d) ? { days: Math.max(0, Math.round((asOf - d) / 864e5)) } : {}) }; });
+}
+function savePosts(ws, add) {
+  const list = readJson(postsFile(ws)) || [], noted = new Date().toISOString().slice(0, 10);
+  for (const e of add) { const clean = Object.fromEntries(Object.entries(e).filter(([, v]) => v !== undefined));
+    let k = e.id ? list.findIndex(p => p.id === e.id) : -1; if (k < 0) k = list.findIndex(p => p.title === e.title && (p.on || '') === (e.on || '') && (!p.id || !e.id));
+    const x = { ...(k >= 0 ? list[k] : {}), ...clean, noted }; if (k >= 0) list[k] = x; else list.push(x); }
+  fs.writeFileSync(postsFile(ws), JSON.stringify(list, null, 1)); return list;
+}
 function posts(ws) {
   const list = readJson(postsFile(ws)) || []; if (!list.length) { console.log(`no posts yet in ${postsFile(ws)} (analytics.mjs post "<title>" --views …)`); return; }
-  const c = {}; for (const p of list) { const g = stuckAt(p); p.g = g; if (g) c[g] = (c[g] || 0) + 1; console.log(`- ${p.title} (${p.on || '?'}): ${p.views ?? '?'} views · ${g ? GATES[g].what : 'not enough numbers'}`); }
+  const c = {}, quiet = []; for (const p of [...list].sort((a, b) => (b.views || 0) - (a.views || 0))) { const g = stuckAt(p), real = realViewers(p); p.g = g; if (g) c[g] = (c[g] || 0) + 1;
+    if (g === 'shown' && list.length > 8) { quiet.push(p); continue; }
+    console.log(`- ${p.title} (${p.on || '?'}): ${p.views ?? '?'} views · ${g ? GATES[g].what : 'not enough numbers'}${real ? ` · about ${real.lo === real.hi ? real.lo : `${real.lo}–${real.hi}`} people chose to watch, the rest is probably autoplay` : ''}`); }
+  if (quiet.length) console.log(`- ${quiet.length} more were ${GATES.shown.what}: ${quiet.slice(0, 6).map(p => p.title.slice(0, 40)).join(' · ')}${quiet.length > 6 ? ' · …' : ''}`);
+  const all = list.reduce((a, p) => a + (+p.views || 0), 0), best = [...list].sort((a, b) => (b.views || 0) - (a.views || 0))[0];
+  if (list.length >= 5 && all >= 50 && best.views > all / 2) console.log(`\nOne video has ${Math.round(best.views / all * 100)}% of all views: "${best.title}". Make the next one in that format before anything else, to see if it was luck.`);
+  const seen = {}; for (const p of list) (seen[p.title] ||= new Set()).add(p.id || ''); const twice = Object.entries(seen).filter(([, v]) => v.size > 1).map(([k]) => k); if (twice.length) console.log(`Posted twice: ${twice.join(' · ')}`);
   const top = Object.entries(c).filter(([k]) => k !== 'fine').sort((a, b) => b[1] - a[1] || Object.keys(GATES).indexOf(a[0]) - Object.keys(GATES).indexOf(b[0]))[0];
   if (top) console.log(`\nMost often: ${GATES[top[0]].what} (${top[1]} of ${list.length}).\nChange first: ${GATES[top[0]].fix}`); if (list.length < 5) console.log(`Only ${list.length} post(s): a hint, not a rule.`);
 }
@@ -301,10 +334,9 @@ if (process.argv[1] && isMainModule(import.meta.url)) {
     save(proj, d); console.log('metrics: ' + JSON.stringify(d.metrics));
   } else if (cmd === 'post') {
     const o = {}; for (let i = 0; i < rest.length; i += 2) if (rest[i].startsWith('--')) o[rest[i].slice(2)] = isNaN(+rest[i + 1]) ? rest[i + 1] : +rest[i + 1];
-    const ws = path.resolve(o.workspace || loadSettings().output?.projects_dir || '.'), list = readJson(postsFile(ws)) || []; delete o.workspace;
+    const ws = path.resolve(o.workspace || loadSettings().output?.projects_dir || '.'); delete o.workspace;
     if (!projArg) { console.error('usage: analytics.mjs post "<title>" --on youtube --views 8 …'); process.exit(1); }
-    const k = list.findIndex(p => p.title === projArg && (p.on || '') === (o.on || '')), e = { ...(k >= 0 ? list[k] : {}), title: projArg, ...o, noted: new Date().toISOString().slice(0, 10) }; if (k >= 0) list[k] = e; else list.push(e);
-    fs.writeFileSync(postsFile(ws), JSON.stringify(list, null, 1)); const g = stuckAt(e); console.log(g ? `${GATES[g].what}. ${GATES[g].fix}` : 'saved; add --impressions or --views to see where it gets stuck');
+    const e = savePosts(ws, [{ title: projArg, ...o }]).find(p => p.title === projArg && (p.on || '') === (o.on || '')); const g = stuckAt(e); console.log(g ? `${GATES[g].what}. ${GATES[g].fix}` : 'saved; add --impressions or --views to see where it gets stuck');
   } else if (cmd === 'posts') posts(path.resolve(projArg || loadSettings().output?.projects_dir || '.'));
   else if (cmd === 'show') show(proj);
   else if (cmd === 'report') report(path.resolve(projArg || loadSettings().output?.projects_dir || '.'));

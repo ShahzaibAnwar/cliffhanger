@@ -522,6 +522,36 @@ await t('voice check: words covered in the finished video are found with their t
   fs.writeFileSync(fake, `import fs from 'node:fs'; import path from 'node:path'; const [f, out] = process.argv.slice(2), n = path.basename(f).replace(/\\.\\w+$/, ''); fs.writeFileSync(path.join(out, n + '.json'), JSON.stringify({ segments: [{ words: (n === 'voice' ? ['one', 'two', 'three'] : ['one', 'three']).map(x => ({ word: ' ' + x, start: { one: 0, two: 3, three: 6 }[x], end: { one: 1, two: 4, three: 7 }[x] })) }] }));`);
   const r = h.check({ video: f, clips: [{ file: v, at: 1, cut: [0, 1] }], lang: 'en', cmd: `"${process.execPath}" "${fake}" {file} {out}`, total: 4 }); if (r.voice !== 3 || r.covered.map(x => x.w).join() !== 'two') throw new Error(JSON.stringify(r)); const mark = path.join(d, 'ran.txt'); let no = false; try { h.transcribe(f, `en & echo x > "${mark}"`, `"${process.execPath}" "${fake}" {file} {out} {lang}`); } catch { no = true; } if (!no || fs.existsSync(mark)) throw new Error('a language code ran as a command'); return h.report(r)[0].slice(0, 70);
 });
+await t('openings: a list of what is coming is flagged (English, Urdu with zer/zabar), one tease and a moving story are not', async () => {
+  const { checkOpening, looksAhead, weak } = await import('./opening.mjs'), L = (...v) => v.map((vo, i) => ({ id: 's' + i, vo, start: i * 7, dur: 6.5 }));
+  const good = ["You're standing on the beach, and the sea is leaving.", 'Nothing should be able to do this. But it does.', "Most people think you'd just find sand. So what is down there?"];
+  const list = "We'll go all the way down. Past a canyon deeper than a tower. Past a pile of mud bigger than a country.", ur = 'ہَم اِسے بِالکُل تَہ تَک خالی کَریں گے۔ ایک کھائی سے آگے۔ ایک ڈھیر سے آگے۔';
+  const c = (...v) => checkOpening(L(...v), { wide: true });
+  if (weak(c(...good))) throw new Error('a strong opening was called weak: ' + JSON.stringify(c(...good)));
+  if (!weak(c(...good, list)) || c(...good, list).clear) throw new Error('the list was not flagged'); if (c(...good, ur).clear) throw new Error('the Urdu list was not flagged');
+  if (!c(...good, "And the last thing we find isn't on the sea floor.").clear) throw new Error('one short tease was flagged');
+  for (const v of ['Into the mouth. Into the throat. Into the stomach.', 'You walk past the last buoy. Past the reef.', 'In 1997 the ocean made a sound.']) if (looksAhead(v)) throw new Error('story line called a look ahead: ' + v);
+  if (!weak(c('The sea has a floor.', 'It is made of mud.'))) throw new Error('an opening with no recipe passed'); return 'list EN + UR flagged, tease and story lines pass';
+});
+t('a weak opening stops a long 16:9 video before drawing; asked for, reels and videos rendered before go on', () => {
+  const proj = path.join(tmpProj, 'weakopen'); fs.rmSync(proj, { recursive: true, force: true }); fs.mkdirSync(path.join(proj, 'out'), { recursive: true });
+  const write = (extra = {}) => fs.writeFileSync(path.join(proj, 'reel.json'), JSON.stringify({ title: 'weakopen', fps: 2, format: { width: 320, height: 180 }, scenes: [{ id: 'a', duration: 5, vo: 'The sea has a floor.', headline: ['SEA'] }, { id: 'b', duration: 5, vo: 'It is made of mud.', headline: ['MUD'] }, { id: 'c', duration: 176, hold: true, headline: ['END'] }], ...extra }));
+  const run = (...x) => { const r = spawnSync(process.execPath, [path.join(HERE, 'render.mjs'), proj, '--offline', '--no-audio', ...x], { encoding: 'utf8', cwd: ROOT, maxBuffer: 64 << 20 }); return { code: r.status, o: (r.stdout || '') + (r.stderr || '') }; }, mp4 = path.join(proj, 'out', 'weakopen.mp4');
+  write(); let r = run(); if (r.code !== 3 || !/STOPPED before drawing/.test(r.o) || fs.existsSync(mp4)) throw new Error(`not stopped (exit ${r.code}):\n` + r.o.slice(-900));
+  const gate = () => spawnSync(process.execPath, [path.join(HERE, 'opening.mjs'), proj, '--gate'], { encoding: 'utf8' }).status; if (gate() !== 1) throw new Error('a batch run would pay for voice and art first');
+  const b = spawnSync(process.execPath, [path.join(HERE, 'batch.mjs'), 'run', tmpProj, '--only', 'weakopen', '--force'], { encoding: 'utf8', timeout: 60000 }); if (!/opening\s+… FAILED/.test(b.stdout) || /\bvo\s+…/.test(b.stdout)) throw new Error('batch went on to the voice:\n' + (b.stdout + b.stderr).slice(-700));
+  write({ opening_ok: 'a test' }); if (gate() !== 0) throw new Error('opening_ok ignored by the batch gate'); r = run(); if (r.code !== 0 || !/rendering anyway \(asked for\)/.test(r.o) || !fs.existsSync(mp4)) throw new Error(`opening_ok did not let it through (exit ${r.code}):\n` + r.o.slice(-900));
+  write(); r = run(); if (r.code !== 0 || !/rendered before/.test(r.o)) throw new Error(`a video rendered before was stopped (exit ${r.code}):\n` + r.o.slice(-900)); return 'stopped with exit 3, opening_ok and an earlier render go on';
+});
+await t('posted videos: a Studio table export is read, autoplay views are told apart, no doubles on a second import', async () => {
+  const A = await import('./analytics.mjs'), ws = path.join(tmpProj, 'table-ws'); fs.rmSync(ws, { recursive: true, force: true }); fs.mkdirSync(ws, { recursive: true });
+  const H = 'Content,Video title,Video publish time,Duration,Thumbnail impressions,Thumbnail click-through rate (%),Views,Average view duration,Watch time (hours)', f = path.join(ws, 'Table data_2027-01-01.csv');
+  fs.writeFileSync(f, '\uFEFF' + [H, 'Total,,,,2000,3,370,0:01:10,2.5', 'aaa,"The Sea, Drained | سمندر","Dec 28, 2026",557,1374,5.82,361,0:01:18,2.0595', 'bbb,Old Topic,"Dec 20, 2026",300,12,0,1,,0.0001', 'ccc,Old Topic,"Dec 10, 2026",300,9,0,0,,'].join('\n'));
+  const rows = A.parseTable(fs.readFileSync(f, 'utf8'), new Date('2027-01-01')).filter(r => r.id); if (rows[0].title !== 'The Sea, Drained' || rows[0].avg !== 78 || rows[0].days !== 4) throw new Error(JSON.stringify(rows[0]));
+  const real = A.realViewers(rows[0]); if (real?.lo !== 80 || real?.hi !== 95) throw new Error('real viewers: ' + JSON.stringify(real)); if (A.realViewers({ views: 100, impressions: 2000, ctr: 4.8 })) throw new Error('normal views called autoplay');
+  const imp = () => sh(process.execPath, [path.join(HERE, 'analytics.mjs'), 'import', f, ws]); imp(); const o = imp(), n = JSON.parse(fs.readFileSync(path.join(ws, 'posts.json'), 'utf8')).length;
+  if (n !== 3 || !/80–95 people chose to watch/.test(o) || !/Posted twice: Old Topic/.test(o)) throw new Error(n + ' posts\n' + o); return '3 videos, 80–95 of 361 views chosen, double post named';
+});
 await t('posted videos: the first gate a post fails is named', async () => {
   const { stuckAt } = await import('./analytics.mjs'); const q = [[{ views: 8, days: 14 }, 'shown'], [{ impressions: 4000, ctr: 1.1, views: 44 }, 'picked'], [{ views: 900, viewed: 72, avg: 12, length: 50 }, 'held'], [{ views: 2000, viewed: 72, avg: 40, length: 50, shares: 1 }, 'shared'], [{ views: 2000, viewed: 75, avg: 42, length: 50, shares: 30 }, 'fine'], [{ ctr: 3 }, null]]; for (const [p, g] of q) if (stuckAt(p) !== g) throw new Error(`${JSON.stringify(p)} → ${stuckAt(p)}, not ${g}`); return q.length + ' cases';
 });

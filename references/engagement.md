@@ -123,6 +123,13 @@ Research summary dated November 2026; packaging rules added December 2026.
     synthetic-content label where the platform asks for one; brand-new accounts that post many videos in a burst.
     Fix the account first; then use rules 29–30 for topics and `outliers.mjs self` for what works on this channel. [P/C]
 
+32. **Most of a channel's videos hardly shown = stop the schedule, not the edit.** More uploads in the same style get the
+    same nothing. Hold the queued ones, find the one video that was shown most (`analytics.mjs posts` names it), and make
+    the next one in that format. One hit is a hint; a second one in the same format is a pattern. Keep to one subject for
+    a few weeks: health, space and car loans on one channel leave the platform guessing whom to show it to. [C]
+33. **Views are not viewers.** Home-page autoplay counts as a view. Impressions × CTR, or watch hours ÷ average view
+    duration, estimates the people who chose to watch; judge a hook on those. [C]
+
 ## Myths to avoid
 - "85% watch muted": a 2016 Facebook-publisher figure. TikTok/Reels are sound-on, and muted Reels are shown less.
 - "Faster cuts are always better": pacing vs memory is an inverted U; ~1.9 s per shot reduced continued watching.

@@ -143,6 +143,18 @@ The engagement check scores this as "Opening follows the story recipe": 4 of the
 3 of 5 in the first 15 s of a reel. It guesses from cue words (English, Urdu, Hindi); label the lines with
 `"beat": "you" | "rule" | "break" | "myth" | "question"` to tell it exactly.
 
+**Don't list what is coming.** "We'll drain it all the way down. Past a canyon deeper than a tower. Past a pile of mud
+bigger than a country. And the last thing we find…" sounds exciting to write, but it is a contents page: nothing
+happens while it is read, and in real retention curves this is where long videos lose most people (0:15–0:35). Go from
+the question straight into the first thing that happens, with the viewer standing in it: "You're on the beach, and the
+sea is leaving." One short tease is fine; seconds of it are not. The check is "Opening starts the story".
+
+**Check the opening before paying for voice and art:** `node scripts/opening.mjs <project>` reads the script alone. On
+a 16:9 video longer than 3 minutes a weak opening also **stops the full render** (exit 3) before any frame is drawn.
+Rewrite the lines first. If the guess is wrong, label them with `"beat"`. Only when the user wants it as it is:
+`--weak-opening`, or `"opening_ok": "<why>"` in reel.json. Stills, previews, reels and videos that were rendered before
+are never stopped.
+
 ### Flash the climax first, then re-hook
 
 **Cold open.** Before "Picture this…", show 2–3 seconds of the most dramatic moment: the core turning dark, the orcas

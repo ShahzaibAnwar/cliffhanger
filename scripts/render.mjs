@@ -22,6 +22,7 @@ import { master } from './loudness.mjs';
 import { lineupItems, sizeFromText } from './lineup.mjs';
 import { isLightWorld } from './world-tone.mjs';
 const SIZE_TIPS = [];                      // scenes that say a size but show no line-up (printed once, with the stills/render notes)
+import { checkOpening, explain as explainOpening, weak as weakOpening, LONG_FROM } from './opening.mjs';
 const HOOKS = await import('./hooks.mjs').catch(e => { console.warn(`  (hook panel skipped: hooks.mjs did not load: ${String(e.message || e).split('\n')[0]})`); return null; });
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -788,6 +789,7 @@ function longestStretch(x, end = x.end) {
   return m;
 }
 const main0 = () => scenes.filter(x => !x._beatOf);
+const openingOf = list => checkOpening(list.map(x => ({ id: x.id, vo: x.vo, start: x.start, dur: timings.scenes[x.id]?.duration ?? x.dur, beat: x.beat, opens: x.opens })), { wide: WIDE });
 function engagementCheck() {
   const out = [], add = (ok, rule, detail, fix) => out.push({ ok, rule, detail, fix: ok ? undefined : fix });
   const main = scenes.filter(x => !x._beatOf), first = main[0] || {};
@@ -895,27 +897,8 @@ function engagementCheck() {
   // 10. the opening follows the recipe of the long-form hits: put the viewer there, state a rule, break it, knock down
   // the usual answer, ask the one question. Scenes can label their beat ("beat": "you" | "rule" | "break" | "myth" | "question").
   {
-    const span = WIDE ? 50 : 15, early = main.filter(x => x.vo && x.start < span);
-    if (early.length >= 2) {
-      const CUE = {
-        you: /\b(you|you're|you'd|you'll|your|imagine|picture this)\b|آپ|تم |تصور|سوچیں|आप|तुम|कल्पना/i,
-        rule: /\b(nothing|no one|nobody|never|always|every|the rule|almost nothing|no animal|none)\b|کبھی نہیں|کوئی نہیں|کچھ نہیں|ہمیشہ|कभी नहीं|कोई नहीं|कुछ नहीं|हमेशा/i,
-        brk: /\b(except|but|until|then one|and yet|yet)\b|لیکن|مگر|سوائے|پھر|लेकिन|मगर|सिवाय|फिर/i,
-        myth: /\b(most people|you'd think|you would think|you might think|you probably think|everyone (thinks|knows|assumes)|the usual answer|textbooks? say|we were told|you were told)\b|زیادہ تر لوگ|اکثر لوگ|سمجھتے ہیں|ज़्यादातर लोग|ज्यादातर लोग|सोचते हैं/i,
-        question: /[?\u061F\uFF1F]/,
-      };
-      const lab = x => [].concat(x.beat || []).map(b => (b === 'break' ? 'brk' : b));
-      const got = {};
-      early.forEach((x, k) => { const v = String(x.vo);
-        for (const b of lab(x)) got[b] = true;
-        for (const b of Object.keys(CUE)) if (CUE[b].test(v) && (b !== 'brk' || got.rule || k > 0)) got[b] = true;
-        if (x.opens) got.question = true; });
-      const names = { you: 'puts the viewer there', rule: 'states a rule', brk: 'breaks it', myth: 'knocks down the usual answer', question: 'asks the question' };
-      const have = Object.keys(names).filter(b => got[b]), miss = Object.keys(names).filter(b => !got[b]), need = WIDE ? 4 : 3;
-      const labelled = early.some(x => x.beat);
-      add(have.length >= need, 'Opening follows the story recipe', `${have.length}/5 in the first ${span} s: ${have.map(b => names[b]).join(', ') || 'none'}${labelled ? '' : ' (a rough guess from cue words; label scenes with "beat")'}`,
-        `add: ${miss.map(b => names[b]).join(', ')} (references/story-engine.md, "The opening recipe")`);
-    }
+    const op = openingOf(main);
+    if (op) for (const r of explainOpening(op)) add(r.ok, r.rule, r.detail, r.fix);
   }
   // story shape (advice, not scored): a list ("4 lies your brain tells", "LIE 1 OF 4") spreads the viewer's interest over
   // items they can skip; one question with the items as evidence holds them to the end
@@ -1240,6 +1223,21 @@ if (flag('stills') || opt('at')) {
   if (eng) printEngagement(eng);
   aiMissingNote();
   FINISHED = true; process.exit(0);
+}
+
+// ---------- a weak opening stops a long video here, before the long part: most viewers decide in the first 30 s ----------
+if (!preview && !flag('remux') && WIDE && TOTAL > LONG_FROM) {
+  const op = openingOf(scenes.filter(x => !x._beatOf));
+  if (weakOpening(op)) {
+    const why = explainOpening(op).filter(r => !r.ok).map(r => `  ✘ ${r.rule}: ${r.detail}\n      → ${r.fix}`).join('\n'), sure = flag('weak-opening') || reel.opening_ok;
+    const old = fs.existsSync(path.join(outDir, `${slug}.mp4`));          // already rendered once: a fix elsewhere in it must not get stuck here
+    if (sure || old) console.warn(`! weak opening, rendering anyway (${sure ? 'asked for' : 'this video was rendered before'}):\n${why}`);
+    else {
+      console.error(`\nSTOPPED before drawing ${Math.round(TOTAL / 60 * 10) / 10} minutes: the opening is weak, and that is where long videos lose most viewers.\n${why}\n` +
+        `  Rewrite the first lines (check them with: node scripts/opening.mjs ${path.basename(proj)}). If the check guessed wrong, label the lines with "beat".\n  To render it as it is: --weak-opening, or "opening_ok": "<why>" in reel.json. --preview and --stills are never stopped.`);
+      FINISHED = true; await browser.close().catch(() => {}); process.exit(3);
+    }
+  }
 }
 
 // ---------- full render: video ----------

@@ -301,6 +301,8 @@ for a marker-scribble wipe anywhere (`transition_color` sets its colour; default
   `"variants": [ { "text": ["5 METRES", "OF TEETH"] }, { "text": ["DON'T", "MOVE."], "small": false } ]` adds up to two more
   (`thumbnail-2.jpg`, `thumbnail-3.jpg`) for YouTube's Test & Compare; any cover key can differ.
 - `"world": "deep"` or `{ "preset": "deep", "scale": 210 }`: the world look for every scene (references/world-look.md); `"actor_style"`: image style for actor `image_prompt`s (default `flat`)
+- `"opening_ok": "<why>"`: keep a weak opening on purpose. Without it, a 16:9 video over 3 minutes whose opening is weak
+  stops before the full render and before a batch run pays for voice and art (story-engine.md, "The opening recipe")
 - `"cold_open": { "scene": "a3", "from": "word:thirty", "dur": 2.8, "label": "2017" }` (or `"cold_open": "a3"`, or `true` with
   `"climax": true` on the scene): the video opens on 2–3 s of the climax, its picture, its own words and sounds, then a
   white flash and the story from the start. `from` is seconds into that scene or a spoken word; the window runs on to the
