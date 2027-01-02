@@ -215,6 +215,8 @@ references/
   social-captions.md        platform specs, captions template, title + cover rules
 scripts/
   voiceover.py              TTS and word timings
+  words.py                  word list: how the voice should say a word, used in every new video
+  heard.mjs                 checks that no word is covered by music or effects (needs your own transcriber)
   tighten.py                pacing pass: shorter pauses, faster delivery, timings remapped
   photos.mjs                free-licence photo finder: search, download, cut-out or print, credits
   gallery.mjs               style gallery: every look, caption style and finish as images/clips + one page

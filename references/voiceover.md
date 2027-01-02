@@ -47,6 +47,13 @@ the script retries without it). The free service throttles bursts; the script ba
 - Urdu-script voice (Urdu, or Hinglish voiced from Urdu script): set `language_code: "ur"` and use `eleven_v4`.
   Without the language code, or on v2/v3, the model reads some Urdu words the Hindi way (پیٹ "pet" comes out
   "peeth"). Whisper can't hear that difference, so a listen-check by ear is the only test.
+- **The word list** (`scripts/words.py`): say a word's right spelling once and every new voiceover uses it. Captions keep the
+  written word. It ships with common Urdu health words (قبض → قَبْض, ہضم → ہَضْم); add what you hear go wrong:
+  `words.py add قبض قَبْض`, `words.py add HIV "H I V" --lang all`. `words.py learn <folder> --save` collects spellings you already
+  used in `vo_tts`. Yours is `pronunciation.json` (never published; one beside a project wins). Words you marked yourself in `vo_tts`
+  are left alone. Lines voiced before a word joined the list stay as they are; `voiceover.py <project> --new-words` voices them
+  again (that costs credits). The marks help, but only your ear can tell whether a word came out right. When the user says a word is
+  wrong: find a spelling that works, then add it here, not only in that scene.
 - "..." creates a suspense pause; a full stop is a beat; a comma is a breath.
 - Spell numbers the way they should be said if the voice gets them wrong ("seven lakh", "seventy percent").
 - Use `vo_tts` for pronunciation-only changes (acronyms: "H I V", names, units).

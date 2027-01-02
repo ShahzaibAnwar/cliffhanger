@@ -73,9 +73,16 @@ for (const kv of String(opt('set', '')).split(',').filter(Boolean)) { const [k, 
 const { chromium } = await import('playwright-core');
 // --force_high_performance_gpu: without it ANGLE may pick the integrated GPU on a laptop (twice as slow)
 const launchArgs = ['--allow-file-access-from-files', '--ignore-gpu-blocklist', '--force_high_performance_gpu', '--enable-gpu-rasterization', '--enable-unsafe-swiftshader', ...(process.platform === 'win32' ? ['--use-angle=d3d11'] : [])];
-let browser; for (const o of [{}, { channel: 'chrome' }, { channel: 'msedge' }]) { try { browser = await chromium.launch({ ...o, args: launchArgs }); break; } catch { /* next */ } }
+// a browser profile kept between runs remembers the compiled shaders: a night scene opens in 1 s instead of 10. One run per
+// profile (a lock with the process number), up to 4 at once; when none is free, or it fails, a fresh browser is used.
+let browser, ctx, lock = null; const alive = f => { try { process.kill(+fs.readFileSync(f, 'utf8'), 0); return true; } catch { return false; } };
+for (let i = 0; i < 4 && !lock && !args.includes('--fresh-browser'); i++) { const f = path.join(tmpDir, `profile-${i}.lock`); if (fs.existsSync(f) && !alive(f)) fs.rmSync(f, { force: true }); try { fs.writeFileSync(f, String(process.pid), { flag: 'wx' }); lock = f; } catch { /* in use */ } }
+process.on('exit', () => { if (lock) fs.rmSync(lock, { force: true }); });
+const view = { viewport: { width: W, height: H } };
+for (const o of [{}, { channel: 'chrome' }, { channel: 'msedge' }]) { if (!lock || ctx) break; try { ctx = await chromium.launchPersistentContext(lock.replace(/\.lock$/, ''), { ...o, ...view, args: launchArgs }); browser = { close: () => ctx.close() }; } catch { /* next */ } }
+if (!ctx) for (const o of [{}, { channel: 'chrome' }, { channel: 'msedge' }]) { try { browser = await chromium.launch({ ...o, args: launchArgs }); ctx = await browser.newContext(view); break; } catch { /* next */ } }
 if (!browser) { console.error('could not start a browser (run: node scripts/doctor.mjs)'); process.exit(1); }
-const p = await browser.newPage({ viewport: { width: W, height: H } });
+const p = await ctx.newPage();
 const errors = [];
 p.on('pageerror', e => errors.push(e.message));
 p.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
@@ -108,10 +115,11 @@ const nv = spawnSync('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error'
 const codec = nv ? 'h264_nvenc' : 'libx264 (NVENC unavailable)';
 // written beside the clip and renamed when it is whole: a render stopped half-way must not leave a broken clip in the cache
 const part = path.resolve(out).replace(/(\.\w+)$/, '.part$1');
-// a page that sets window.capture = 'video' is encoded by the GPU inside the browser (about 40 ms a full-size frame instead of
-// 300+ for a PNG); when that encoder isn't there the PNG way is used
+// frames are encoded by the GPU inside the browser (about 40 ms a full-size frame instead of 300+ for a PNG). The PNG way is
+// used when that encoder isn't there, or the picture has see-through parts (and with --png)
 const direct = !args.includes('--png') && await p.evaluate(async ([w, h, fps]) => {
-  if (window.capture !== 'video' || typeof VideoEncoder === 'undefined') return false;
+  if (typeof VideoEncoder === 'undefined') return false;
+  if (window.capture !== 'video') { const c = document.createElement('canvas'), s = document.querySelector('canvas'); c.width = c.height = 64; const x = c.getContext('2d', { willReadFrequently: true }); window.renderAt(0); x.drawImage(s, 0, 0, 64, 64); const d = x.getImageData(0, 0, 64, 64).data; for (let i = 3; i < d.length; i += 4) if (d[i] < 255) return false; }
   const cfg = { codec: 'avc1.640033', width: w, height: h, framerate: fps, bitrateMode: 'quantizer', avc: { format: 'annexb' }, hardwareAcceleration: 'prefer-hardware', latencyMode: 'quality' };
   try { if (!(await VideoEncoder.isConfigSupported(cfg)).supported) return false; } catch { return false; }
   const st = window.__enc = { out: [], err: '' }; st.e = new VideoEncoder({ output: x => { const d = new Uint8Array(x.byteLength); x.copyTo(d); st.out.push(d); }, error: x => { st.err = String(x); } }); st.e.configure(cfg);
@@ -121,7 +129,7 @@ const direct = !args.includes('--png') && await p.evaluate(async ([w, h, fps]) =
   return true;
 }, [W, H, fps]);
 // the browser's stream is nearly lossless, full-range and without proper times: ffmpeg gives it times and the usual colour range
-const ff = spawn('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', ...(direct ? ['-r', String(fps), '-f', 'h264', '-i', '-', '-vf', 'scale=in_range=pc:out_range=tv:in_color_matrix=bt709:out_color_matrix=bt709', '-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709'] : ['-f', 'image2pipe', '-c:v', 'png', '-framerate', String(fps), '-i', '-']),
+const ff = spawn('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', ...(direct ? ['-r', String(fps), '-f', 'h264', '-i', '-', '-vf', 'scale=in_range=pc:out_range=tv:in_color_matrix=bt709:out_color_matrix=bt709', '-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709'] : ['-f', 'image2pipe', '-c:v', 'png', '-framerate', String(fps), '-i', '-', '-vf', 'scale=out_range=tv:out_color_matrix=bt709:flags=bicubic+accurate_rnd+full_chroma_int+full_chroma_inp', '-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709']),
   ...(nv ? ['-c:v', 'h264_nvenc', '-preset', 'p6', '-tune', 'hq', '-rc', 'vbr', '-cq', '18', '-b:v', '0'] : ['-c:v', 'libx264', '-crf', '18', '-preset', 'medium']),
   '-pix_fmt', 'yuv420p', '-movflags', '+faststart', part], { stdio: ['pipe', 'ignore', 'pipe'] });
 let ffErr = ''; ff.stderr.on('data', d => { ffErr += d; });

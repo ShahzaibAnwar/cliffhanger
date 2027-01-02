@@ -11,6 +11,13 @@
                                                             numbers from Instagram / TikTok / YouTube insights (any subset)
      node analytics.mjs point <project> 3=78 10=55 30=41    retention read off a screenshot: seconds=percent pairs
      node analytics.mjs show <project>                      where viewers left, scene by scene
+     node analytics.mjs post "<title>" --on youtube --days 14 --views 8 --impressions 120 --ctr 2.1 --avg 12 --length 56
+                                   --viewed 38 --shares 0 [--workspace DIR]
+                                                            any posted video, also one made elsewhere: the numbers from its
+                                                            insights screen (any subset; avg and length in seconds, ctr and
+                                                            viewed in %: "viewed" is the share that didn't swipe away)
+     node analytics.mjs posts [workspace]                   where your posts get stuck: not shown, not picked, left early or
+                                                            not shared, and the one thing to change first
      node analytics.mjs report [workspace]                  patterns across all videos → <workspace>/learnings.md (+ .json)
 
    Needs the video's timeline: render.mjs writes out/timeline.json on every render.
@@ -247,6 +254,30 @@ function report(ws) {
   console.log(lines.join('\n')); console.log(`\n→ ${path.join(ws, 'learnings.md')}`);
 }
 
+// Where does a post get stuck? Four gates, in order; the first one it fails is the one to fix (the later numbers mean little
+// before that). The limits are rules of thumb for small accounts, not platform figures.
+export const GATES = {
+  shown: { what: 'hardly shown to anyone', fix: 'The platform is not testing it. Choose a topic people already search for or watch (outliers.mjs), put its plain words in the title and the first line, post in one language and one niche for a few weeks, and check that the post is public and not limited.' },
+  picked: { what: 'shown, but not picked', fix: 'The title, cover or first frame does not stop people. Redo those first (package.mjs); the video itself is not the problem yet.' },
+  held: { what: 'picked, but left early', fix: 'Cut the opening to the strongest fact or picture, and remove what comes before it. Import the retention curve to see the second they leave.' },
+  shared: { what: 'watched, but not passed on', fix: 'Give a reason to send it: a habit everyone has, a myth a relative believes, a surprising number. End on a question people answer.' },
+  fine: { what: 'no weak spot in these numbers', fix: 'Make more like this one.' },
+};
+export function stuckAt(p) {
+  const n = k => (isFinite(+p[k]) && p[k] !== '' && p[k] != null ? +p[k] : null), seen = n('impressions') ?? n('reach') ?? n('views'), views = n('views'), age = n('days') ?? 7;
+  if (seen == null) return null; if (seen < (age < 2 ? 100 : 300)) return 'shown';
+  if ((n('viewed') != null && n('viewed') < 60) || (n('ctr') != null && n('ctr') < 2.5)) return 'picked';
+  const part = n('avg') != null && n('length') ? n('avg') / n('length') * 100 : n('watched'), want = (n('length') ?? 45) > 180 ? 35 : 65; if (part != null && part < want) return 'held';
+  if (n('shares') != null && views >= 300 && n('shares') / views < 0.005) return 'shared'; return 'fine';
+}
+const postsFile = ws => path.join(ws, 'posts.json');
+function posts(ws) {
+  const list = readJson(postsFile(ws)) || []; if (!list.length) { console.log(`no posts yet in ${postsFile(ws)} (analytics.mjs post "<title>" --views …)`); return; }
+  const c = {}; for (const p of list) { const g = stuckAt(p); p.g = g; if (g) c[g] = (c[g] || 0) + 1; console.log(`- ${p.title} (${p.on || '?'}): ${p.views ?? '?'} views · ${g ? GATES[g].what : 'not enough numbers'}`); }
+  const top = Object.entries(c).filter(([k]) => k !== 'fine').sort((a, b) => b[1] - a[1] || Object.keys(GATES).indexOf(a[0]) - Object.keys(GATES).indexOf(b[0]))[0];
+  if (top) console.log(`\nMost often: ${GATES[top[0]].what} (${top[1]} of ${list.length}).\nChange first: ${GATES[top[0]].fix}`); if (list.length < 5) console.log(`Only ${list.length} post(s): a hint, not a rule.`);
+}
+
 function isMainModule(url) { try { return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(url)); } catch { return false; } }
 if (process.argv[1] && isMainModule(import.meta.url)) {
   const [cmd, projArg, ...rest] = process.argv.slice(2);
@@ -268,7 +299,14 @@ if (process.argv[1] && isMainModule(import.meta.url)) {
     const d = load(proj);
     for (let i = 0; i < rest.length; i += 2) if (rest[i].startsWith('--')) d.metrics[rest[i].slice(2)] = isNaN(+rest[i + 1]) ? rest[i + 1] : +rest[i + 1];
     save(proj, d); console.log('metrics: ' + JSON.stringify(d.metrics));
-  } else if (cmd === 'show') show(proj);
+  } else if (cmd === 'post') {
+    const o = {}; for (let i = 0; i < rest.length; i += 2) if (rest[i].startsWith('--')) o[rest[i].slice(2)] = isNaN(+rest[i + 1]) ? rest[i + 1] : +rest[i + 1];
+    const ws = path.resolve(o.workspace || loadSettings().output?.projects_dir || '.'), list = readJson(postsFile(ws)) || []; delete o.workspace;
+    if (!projArg) { console.error('usage: analytics.mjs post "<title>" --on youtube --views 8 …'); process.exit(1); }
+    const k = list.findIndex(p => p.title === projArg && (p.on || '') === (o.on || '')), e = { ...(k >= 0 ? list[k] : {}), title: projArg, ...o, noted: new Date().toISOString().slice(0, 10) }; if (k >= 0) list[k] = e; else list.push(e);
+    fs.writeFileSync(postsFile(ws), JSON.stringify(list, null, 1)); const g = stuckAt(e); console.log(g ? `${GATES[g].what}. ${GATES[g].fix}` : 'saved; add --impressions or --views to see where it gets stuck');
+  } else if (cmd === 'posts') posts(path.resolve(projArg || loadSettings().output?.projects_dir || '.'));
+  else if (cmd === 'show') show(proj);
   else if (cmd === 'report') report(path.resolve(projArg || loadSettings().output?.projects_dir || '.'));
   else console.log(fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('*/')[0].replace('/*', '').trim());
 }

@@ -18,8 +18,8 @@ let failed = 0;
 const only = process.argv.indexOf('--only'), ONLY = only > 0 && process.argv[only + 1] ? new RegExp(process.argv[only + 1], 'i') : null;
 const t = (name, fn) => {
   if (ONLY && !ONLY.test(name)) return;
-  try { const r = fn(); console.log(`  ✔ ${name}${r ? '  ' + r : ''}`); }
-  catch (e) { failed++; console.log(`  ✘ ${name}\n      ${String(e.message || e).split('\n').slice(0, 6).join('\n      ')}`); }
+  const good = r => console.log(`  ✔ ${name}${r ? '  ' + r : ''}`), bad = e => { failed++; console.log(`  ✘ ${name}\n      ${String(e.message || e).split('\n').slice(0, 6).join('\n      ')}`); };
+  try { const r = fn(); if (r?.then) return r.then(good, bad); good(r); } catch (e) { bad(e); }      // async tests: await t(…)
 };
 const sh = (cmd, args, opts = {}) => {
   const r = spawnSync(cmd, args, { encoding: 'utf8', cwd: ROOT, maxBuffer: 64 << 20, ...opts });
@@ -496,6 +496,35 @@ t('rainy night 3D: the same frame every time, every effect can be left out, and 
   const d = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v', '-show_entries', 'stream=nb_frames,duration,color_range', '-of', 'csv=p=0', path.join(dir, 'n.mp4')], { encoding: 'utf8' }).stdout.trim(); if (!/15$/.test(d) || !/0\.5/.test(d)) throw new Error('clip length: ' + d);
   return `same bytes twice, mean light ${mean.toFixed(0)}, 15 frames`;
 });
+t('real places (kitchen, clinic, day street) and the wet window: lit, the same every time, right colours in the clip (three.js, when installed)', () => {
+  const dir = path.join(tmpProj, 'places'); fs.mkdirSync(dir, { recursive: true }); const R = (page, out, ...x) => spawnSync(process.execPath, [path.join(HERE, 'three-render.mjs'), '@three/' + page, path.join(dir, out), '--w', '180', '--h', '320', ...x], { encoding: 'utf8' });
+  const px = (page, name, set) => { const r = R(page, name, '--bg', '000000', '--set', 'tex=256,samples=2,t=1' + set); if (r.status === 2) return null; if (r.status !== 0 || /page messages/.test(r.stderr)) throw new Error(page + ': ' + (r.stderr || r.stdout).slice(-400)); return spawnSync('ffmpeg', ['-v', 'error', '-i', path.join(dir, name), '-f', 'rawvideo', '-pix_fmt', 'gray', '-'], { maxBuffer: 1 << 24 }).stdout; };
+  const said = []; for (const [page, set] of [['kitchen', ',shot=stove'], ['clinic', ',shot=bp'], ['day-street', ''], ['chai-night', ',shot=window']]) { const a = px(page, 'a.png', set); if (!a) return 'skipped: three.js not installed'; if (!a.equals(px(page, 'b.png', set))) throw new Error(page + ': the same moment came out different the second time');
+    const mean = a.reduce((s, v) => s + v, 0) / a.length, white = a.filter(v => v > 250).length / a.length; if (mean < 20 || mean > 215 || white > .2) throw new Error(`${page}: too dark or washed out (mean ${mean.toFixed(0)}, white ${(white * 100).toFixed(0)}%)`); said.push(`${page} ${mean.toFixed(0)}`); }
+  if (px('chai-night', 'c.png', ',shot=bike').equals(px('chai-night', 'd.png', ',shot=bike,off=drops'))) throw new Error('the drops changed nothing');
+  const c = R('kitchen', 'k.mp4', '--video', '0.3', '--set', 'tex=256,samples=1'); if (c.status !== 0) throw new Error('clip: ' + (c.stderr || c.stdout).slice(-300)); const o = R('throat', 'o.mp4', '--video', '0.3', '--png'); if (o.status !== 0) throw new Error('old way: ' + (o.stderr || o.stdout).slice(-300));
+  for (const f of ['k.mp4', 'o.mp4']) { const s = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v', '-show_entries', 'stream=color_space,color_range', '-of', 'csv=p=0', path.join(dir, f)], { encoding: 'utf8' }).stdout; if (!/tv,bt709/.test(s)) throw new Error(f + ' is not labelled bt709: ' + s); } return said.join(', ');
+});
+await t('finished videos keep their colours: converted to bt709 and labelled, so players show what was drawn', async () => {
+  const { pickEncoder } = await import('./gpu.mjs'), f = path.join(tmpProj, 'col.mp4'), j = path.join(tmpProj, 'col.jpg'); const bad = [];
+  for (const c of ['C0392B', '1E6FB8', 'F1EBDF']) { spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', `color=0x${c}:s=320x320:d=0.04`, '-frames:v', '1', '-q:v', '2', '-pix_fmt', 'yuvj444p', j]); const r = spawnSync('ffmpeg', ['-v', 'error', '-y', '-loop', '1', '-t', '0.2', '-i', j, ...pickEncoder(false).args, f], { encoding: 'utf8' }); if (r.status !== 0) throw new Error(r.stderr.slice(-300));
+    const p = spawnSync('ffmpeg', ['-v', 'error', '-i', f, '-vf', 'scale=in_color_matrix=bt709:in_range=tv:flags=accurate_rnd+full_chroma_int+full_chroma_inp,format=rgb24,crop=2:2:160:160', '-frames:v', '1', '-f', 'rawvideo', '-']).stdout, w = [0, 2, 4].map(i => parseInt(c.slice(i, i + 2), 16)); if (w.some((v, i) => Math.abs(v - p[i]) > 3)) bad.push(`${c} → ${[...p.subarray(0, 3)].map(v => v.toString(16)).join('')}`); }
+  if (bad.length) throw new Error('colours shifted: ' + bad.join(', ')); return '3 colours within 3 levels';
+});
+t('word list: new spellings reach the voice, marked words and captions stay, unsure ones are never learned', () => {
+  const py = process.platform === 'win32' ? 'python' : 'python3', mine = path.join(tmpProj, 'pronunciation.json'); fs.rmSync(mine, { force: true }); const run = (...a) => { const r = spawnSync(py, [path.join(HERE, 'words.py'), ...a], { encoding: 'utf8', env: { ...process.env, CLIFFHANGER_WORDS: mine, PYTHONIOENCODING: 'utf-8' } }); if (r.status !== 0) throw new Error(r.stderr || r.stdout); return r.stdout.trim(); };
+  if (run('try', 'قبض، ہضم قَبض') !== 'قَبْض، ہَضْم قَبض') throw new Error('got ' + run('try', 'قبض، ہضم قَبض')); run('add', 'HIV', 'H I V', '--lang', 'all'); if (run('try', 'HIV.') !== 'H I V.') throw new Error('added word not used'); run('remove', 'قبض'); if (run('try', 'قبض') !== 'قبض') throw new Error('removed word still changed');
+  const d = path.join(tmpProj, 'learn', 'x'); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'reel.json'), JSON.stringify({ scenes: [{ vo: 'خون دل', vo_tts: 'خُون دِل' }, { vo: 'دل', vo_tts: 'دَل' }, { vo: 'کیا', vo_tts: 'کِیا' }] })); const l = run('learn', path.join(tmpProj, 'learn'), '--save'); if (!/خون → خُون/.test(l) || !/\? دل/.test(l)) throw new Error(l); if (run('try', 'خون دل کیا') !== 'خُون دل کیا') throw new Error('learned words: ' + run('try', 'خون دل')); return 'shipped, added, removed, learned';
+});
+await t('voice check: words covered in the finished video are found with their time; spelling differences are not', async () => {
+  const h = await import('./heard.mjs'), w = (s, t0 = 0) => s.split(' ').map((x, i) => ({ w: x, s: t0 + i * .4, e: t0 + i * .4 + .35 })); const m = h.missing(w('your heart stops before you wake'), w('your hart before you wake').map((x, i) => (i > 1 ? { ...x, s: x.s + .4, e: x.e + .4 } : x))); if (m.map(x => x.w).join() !== 'stops') throw new Error('found ' + JSON.stringify(m));
+  const d = path.join(tmpProj, 'heard'); fs.mkdirSync(d, { recursive: true }); const fake = path.join(d, 'fake.mjs'), v = path.join(d, 'v.wav'), f = path.join(d, 'final.wav'); for (const o of [v, f]) spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=300:d=2', o]);
+  fs.writeFileSync(fake, `import fs from 'node:fs'; import path from 'node:path'; const [f, out] = process.argv.slice(2), n = path.basename(f).replace(/\\.\\w+$/, ''); fs.writeFileSync(path.join(out, n + '.json'), JSON.stringify({ segments: [{ words: (n === 'voice' ? ['one', 'two', 'three'] : ['one', 'three']).map(x => ({ word: ' ' + x, start: { one: 0, two: 3, three: 6 }[x], end: { one: 1, two: 4, three: 7 }[x] })) }] }));`);
+  const r = h.check({ video: f, clips: [{ file: v, at: 1, cut: [0, 1] }], lang: 'en', cmd: `"${process.execPath}" "${fake}" {file} {out}`, total: 4 }); if (r.voice !== 3 || r.covered.map(x => x.w).join() !== 'two') throw new Error(JSON.stringify(r)); const mark = path.join(d, 'ran.txt'); let no = false; try { h.transcribe(f, `en & echo x > "${mark}"`, `"${process.execPath}" "${fake}" {file} {out} {lang}`); } catch { no = true; } if (!no || fs.existsSync(mark)) throw new Error('a language code ran as a command'); return h.report(r)[0].slice(0, 70);
+});
+await t('posted videos: the first gate a post fails is named', async () => {
+  const { stuckAt } = await import('./analytics.mjs'); const q = [[{ views: 8, days: 14 }, 'shown'], [{ impressions: 4000, ctr: 1.1, views: 44 }, 'picked'], [{ views: 900, viewed: 72, avg: 12, length: 50 }, 'held'], [{ views: 2000, viewed: 72, avg: 40, length: 50, shares: 1 }, 'shared'], [{ views: 2000, viewed: 75, avg: 42, length: 50, shares: 30 }, 'fine'], [{ ctr: 3 }, null]]; for (const [p, g] of q) if (stuckAt(p) !== g) throw new Error(`${JSON.stringify(p)} → ${stuckAt(p)}, not ${g}`); return q.length + ' cases';
+});
 t('a second render draws only what changed: text, a picture swapped under the same name, a lost piece; --fresh draws all', () => {
   const proj = path.join(tmpProj, 'reuse'); fs.rmSync(proj, { recursive: true, force: true }); fs.mkdirSync(path.join(proj, 'art'), { recursive: true });
   const pic = c => { const r = spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', `color=${c}:s=300x300`, '-frames:v', '1', path.join(proj, 'art', 'p.png')]); if (r.status !== 0) throw new Error(String(r.stderr)); };
@@ -667,10 +696,10 @@ t('match-cut montage, sliding headline, first-frame cover, music skips a silent 
   reel.first_frame = 'cover'; fs.writeFileSync(path.join(proj, 'reel.json'), JSON.stringify(reel));
   run([]);
   const mp4 = path.join(proj, 'out', fs.readdirSync(path.join(proj, 'out')).find(f => f.endsWith('.mp4')));
-  const g = (a, f) => spawnSync('ffmpeg', ['-v', 'error', '-i', a, ...f, '-f', 'rawvideo', '-pix_fmt', 'gray', '-'], { maxBuffer: 1 << 24 }).stdout;
-  const f0 = g(mp4, ['-vf', 'select=eq(n\\,0),scale=54:96', '-frames:v', '1']), cv = g(path.join(proj, 'out', 'cover.png'), ['-vf', 'scale=54:96']);
+  const g = (a, f) => spawnSync('ffmpeg', ['-v', 'error', '-i', a, ...f, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1 << 24 }).stdout;      // colours, not raw brightness: video and PNG weigh red, green and blue differently
+  const f0 = g(mp4, ['-vf', 'select=eq(n\\,0),scale=54:96:in_color_matrix=bt709:in_range=tv', '-frames:v', '1']), cv = g(path.join(proj, 'out', 'cover.png'), ['-vf', 'scale=54:96']);
   let d = 0; for (let i = 0; i < f0.length; i++) d += Math.abs(f0[i] - cv[i]); d /= f0.length;
-  if (!(d < 6)) throw new Error('frame 0 is not the cover (mean difference ' + d.toFixed(1) + ')');
+  if (!(d < 4)) throw new Error('frame 0 is not the cover (mean difference ' + d.toFixed(1) + ')'); console.log('      cover difference ' + d.toFixed(2));
   const vol = spawnSync('ffmpeg', ['-hide_banner', '-i', mp4, '-af', 'atrim=0.4:0.9,volumedetect', '-f', 'null', '-'], { encoding: 'utf8' }).stderr.match(/mean_volume: (-?[\d.]+) dB/);
   if (!vol || +vol[1] < -60) throw new Error('music still silent before the voice (' + (vol && vol[1]) + ' dB): its silent intro was not skipped');
   return `first-frame note, strip slides, pages cut, frame 0 = cover (Δ ${d.toFixed(1)}), music at ${vol[1]} dB before the voice`;

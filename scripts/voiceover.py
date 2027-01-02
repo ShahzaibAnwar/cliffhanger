@@ -200,7 +200,7 @@ def edge_tts_synth(text, cfg, out_mp3):
     import time
     for attempt in range(5):                 # the free service throttles bursts; back off and retry
         try:
-            return asyncio.run(_edge(text, cfg, out_mp3))
+            return asyncio.run(asyncio.wait_for(_edge(text, cfg, out_mp3), 45))      # it sometimes stops answering mid-download
         except Exception as e:
             if attempt == 4:
                 die(f"edge-tts failed after retries: {type(e).__name__}: {e}")
@@ -306,17 +306,29 @@ def main():
             if lang in (svoice.get("require_diacritics") or []) and "--force-bare" not in a:
                 die(msg + " (settings voice.require_diacritics; --force-bare to voice them anyway)")
             print("! " + msg)
+    from words import load as load_words, respell        # the word list: spellings the voice needs (words.py)
+    table = {} if "--no-words" in a else load_words(lang or "en", proj)
+    fixed, kept_old = {}, []
     total = 0.0
     for i, (sid, text) in enumerate(lines):
         if not text:
             continue
         prev_t = " ".join(t for _, t in lines[max(0, i - 2):i] if t) or None
         next_t = " ".join(t for _, t in lines[i + 1:i + 2] if t) or None
-        say = scenes[i].get("vo_tts") or text           # optional pronunciation-only override
-        h = hashlib.sha1(json.dumps([provider, pcfg, say, prev_t if provider == "elevenlabs" else None], sort_keys=True).encode()).hexdigest()[:16]
+        written = scenes[i].get("vo_tts") or text       # optional pronunciation-only override
+        say, changed = respell(written, table)
+        key = lambda t: hashlib.sha1(json.dumps([provider, pcfg, t, prev_t if provider == "elevenlabs" else None], sort_keys=True).encode()).hexdigest()[:16]
+        h = key(say)
         mp3 = os.path.join(vo_dir, f"{sid}.mp3")
         rel = os.path.relpath(mp3, proj).replace("\\", "/")
         cached = old["scenes"].get(sid)
+        # a clip voiced before a word joined the list stays as it is (voicing costs credits); --new-words voices it again
+        if changed and not force and "--new-words" not in a and cached and cached.get("hash") == key(written) and h != cached["hash"] and os.path.exists(mp3):
+            h = cached["hash"]
+            kept_old.append(sid)
+        else:
+            for w in changed:
+                fixed[w] = fixed.get(w, 0) + 1
         if not force and cached and cached.get("hash") == h and os.path.exists(mp3):
             out["scenes"][sid] = cached
             total += cached["duration"]
@@ -334,6 +346,10 @@ def main():
         print(f"  + {sid} {dur:.2f}s  {len(words)} words  | {text[:60]}")
         json.dump({**old, **out, "scenes": {**old["scenes"], **out["scenes"]}}, open(tpath, "w", encoding="utf-8"), ensure_ascii=False, indent=1)  # checkpoint
     json.dump(out, open(tpath, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    if fixed:
+        print("word list: " + ", ".join(f"{w} → {table.get(w, '')}" for w in fixed) + "  (words.py)")
+    if kept_old:
+        print(f"word list: {len(kept_old)} line(s) were voiced before their words joined the list ({', '.join(kept_old)}): --new-words voices them again")
     print(f"voiceover: {provider}, {len(out['scenes'])} clips, {total:.1f}s of speech -> {tpath}")
     # optional pacing pass: voice.tighten = [tempo, keep] (reel.json or settings), e.g. [1.14, 0.24]
     # reel.json wins, then settings; unset (or "" / "auto") on ElevenLabs → the usual [1.14, 0.24], since its pacing is slow for reels.

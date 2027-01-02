@@ -1,11 +1,11 @@
 <!doctype html><meta charset="utf-8">
 <!-- chai-night: a roadside chai stall on a rainy night. The worked example for night.js: copy it for any night street scene.
-     sign=چائے (any script) · shot=wide|kettle|road|bike · puddles=0.5 · samples=4 · off=rain,… (see night.js) -->
-<script type="importmap">{ "imports": { "three": "__THREE__", "three/addons/": "__THREE_ADDONS__", "night": "__ASSETS__three/night.js" } }</script>
+     sign=چائے (any script) · shot=wide|kettle|road|bike|window (through a wet window) · puddles=0.5 · mist=0.5 · samples=4 · off=rain,… (see night.js) -->
+<script type="importmap">{ "imports": { "three": "__THREE__", "three/addons/": "__THREE_ADDONS__", "night": "__ASSETS__three/night.js", "props": "__ASSETS__three/props.js" } }</script>
 <body><script type="module">
-import { night, rnd } from 'night';
+import { night, rnd } from 'night'; import { motorbike, brassKettle } from 'props';
 const q = new URLSearchParams(location.search), W = +q.get('w') || 1080, H = +q.get('h') || 1920, shot = q.get('shot') || 'wide', tall = H > W;
-const n = night({ W, H, q, aperture: { kettle: .9, bike: .6, road: .7 }[shot] ?? .35 }), { THREE, scene, camera, mat, box, bar, tube, lathe, turned, cut, group, at, glow } = n;
+const n = night({ W, H, q, aperture: { kettle: .9, bike: .6, road: .7, window: 1 }[shot] ?? .35, ...(shot === 'window' ? { focus: .5, blur: .017 } : {}) }), { THREE, scene, camera, mat, box, bar, tube, lathe, turned, cut, group, at, glow } = n;
 const wood = [1, 2, 3].map(s => mat('timber', { seed: s, color: ['#7a5230', '#64432a', '#825a36'][s - 1] })), paint = mat('rust', { color: '#1c6a74', wear: .12, seed: 2 }), red = mat('rust', { color: '#8c2318', wear: .5, seed: 5 }), tin = mat('rust', { color: '#6d7c80', wear: .95, seed: 3, side: THREE.DoubleSide });
 const steel = mat('steel'), chrome = mat('steel', { wear: .15, color: '#d8dcde' }), brass = mat('brass'), dark = mat('steel', { color: '#3a3d40', wear: .6, seed: 4 }), rubber = mat('rubber');
 
@@ -28,8 +28,7 @@ for (let i = 0; i < 5; i++) cart.add(at(box(.3, .2 + .05 * rnd(i, 1), .26, i % 2
 n.add(at(box(1.96, .07, .04, wood[0], { tile: .9 }), 0, 2.13, .42), at(box(1.9, .03, .24, wood[2], { tile: .9 }), 0, 1.5, -.33), at(box(1.94, 1.28, .015, paint, { seed: 9, tile: .8 }), 0, 1.56, -.43));
 
 // ---- on the counter: burner, boiling kettle, pot, glasses of chai, biscuit jars ----
-const kettle = group(lathe([[0, 0], [.1, .002], [.135, .03], [.145, .075], [.125, .125], [.08, .155], [.058, .162]], brass), lathe([[.06, .16], [.05, .176], [.02, .186], [.008, .19], [.011, .2], [.014, .21], [.0, .218]], brass),
-  tube([[.12, .055, 0], [.175, .085, 0], [.195, .135, 0], [.228, .168, 0]], .017, brass, 40), tube([[-.085, .15, 0], [-.1, .235, 0], [-.03, .29, 0], [.05, .28, 0], [.085, .2, 0], [.08, .15, 0]], .0075, brass, 60), turned([[.0, .0], [.147, .07], [.149, .074], [.147, .078]], brass));
+const kettle = brassKettle(n);
 const fire = (x, z) => { const g = group(turned([[.05, 0], [.085, 0], [.09, .03], [.05, .04]], dark, 40)); for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2; g.add(at(box(.1, .012, .012, dark), Math.cos(a) * .07, .06, Math.sin(a) * .07, -a)); } for (let i = 0; i < 20; i++) { const a = i / 20 * 6.283, f = n.mesh(new THREE.ConeGeometry(.007, .034, 8), glow(i % 4 ? '#2f7bff' : '#ff8a2a', i % 4 ? 2.4 : 3)); at(f, Math.cos(a) * .052, .05, Math.sin(a) * .052); g.add(f); } return at(g, x, .947, z); };
 n.add(fire(-.2, .14), at(kettle, -.2, 1.012, .14, .5), fire(.3, .02), at(turned([[0, 0], [.13, 0], [.15, .02], [.155, .15], [.168, .155], [.165, .16], [.148, .152], [.143, .022], [0, .02]], steel), .3, 1.012, .02), at(n.mesh(new THREE.CircleGeometry(.146, 60), new THREE.MeshPhysicalMaterial({ color: '#8a4a20', roughness: .25 })), .3, 1.14, .02)); scene.children.at(-1).rotation.x = -Math.PI / 2;
 const tea = new THREE.MeshPhysicalMaterial({ color: '#a4561f', roughness: .2, emissive: '#5a2408', emissiveIntensity: .35 }), cup = () => group(turned([[0, .004], [.021, .004], [.024, .02], [.027, .075], [.029, .09], [.0275, .09], [.025, .03], [.02, .012], [0, .012]], n.glass(), 40), turned([[0, .013], [.0195, .013], [.0235, .03], [.0258, .072], [0, .072]], tea, 40));
@@ -39,15 +38,7 @@ for (let i = 0; i < 4; i++) n.add(at(turned([[0, 0], [.05, 0], [.052, .12], [.03
 n.add(at(box(.5, .045, .28, wood[0], { tile: .6 }), -1.45, .42, .75, .3)); for (const [x, z] of [[-.2, -.1], [.2, -.1], [-.2, .1], [.2, .1]]) n.add(at(box(.04, .4, .04, wood[1], { tile: .6 }), -1.45 + x, .2, .75 + z, .3)); n.add(at(cup(), -1.5, .445, .76));
 
 // ---- a parked motorbike, headlight on ----
-const bike = group(), bw = r => n.wheel({ r, tyre: .036, width: .1, hub: .05 }), put = (...o) => bike.add(...o); const X = .63;
-put(at(bw(.3), X, .3, 0), at(bw(.3), -X, .3, 0)); for (const [x, a0, a1] of [[X, .15, 2.5], [-X, .35, 2.9]]) { const f = n.mesh(new THREE.TorusGeometry(.325, .05, 14, 60, a1 - a0), red); f.scale.z = 1.15; f.rotation.z = a0; f.position.set(x, .3, 0); put(f); }
-for (const z of [-.085, .085]) put(bar([X, .3, z], [X - .2, .93, z], .016, chrome), bar([X - .03, .4, z], [X - .07, .53, z], .024, dark), bar([-X, .3, z], [-.12, .36, z], .014, dark), bar([-X + .02, .36, z * 1.3], [-.42, .72, z * 1.3], .016, chrome));
-put(tube([[.38, .86, 0], [.1, .8, 0], [-.3, .74, 0], [-.62, .74, 0]], .018, dark), tube([[.38, .82, 0], [.28, .5, 0], [.12, .28, 0], [-.14, .3, 0], [-.2, .72, 0]], .018, dark));
-put(cut([[.36, .8], [.33, .95], [.2, 1.0], [.02, .97], [-.1, .86], [-.08, .79], [.12, .775]], .12, mat('rust', { color: '#9c1712', wear: .22, seed: 8, clearcoat: .8, clearcoatRoughness: .12 }), { bevel: .055 }), cut([[-.08, .82], [-.1, .89], [-.35, .88], [-.62, .9], [-.7, .87], [-.66, .82], [-.35, .8]], .14, mat('cloth', { color: '#141313' }), { bevel: .035 }), cut([[-.1, .74], [-.14, .58], [-.34, .56], [-.42, .72]], .2, red, { bevel: .015 }));
-const fins = group(...Array.from({ length: 11 }, (_, i) => at(box(.15 - .002 * i, .005, .15, steel), 0, i * .0145, 0)), at(box(.1, .17, .1, dark), 0, .08, 0), at(box(.12, .05, .12, steel, { r: .02 }), 0, .185, 0)); fins.position.set(.09, .44, 0); fins.rotation.z = -.35; put(fins); const cr = turned([[0, -.1], [.09, -.1], [.115, -.07], [.115, .07], [.09, .1], [0, .1]], steel, 60); cr.rotation.x = Math.PI / 2; cr.position.set(.0, .37, 0); const cr2 = turned([[0, -.11], [.075, -.11], [.085, -.09], [.085, .09], [.075, .11], [0, .11]], chrome, 60); cr2.rotation.x = Math.PI / 2; cr2.position.set(-.13, .36, 0); put(cr, cr2);
-put(tube([[.2, .55, .03], [.3, .48, .08], [.24, .28, .12], [.0, .22, .13], [-.3, .25, .135]], .018, chrome), bar([-.28, .25, .135], [-.88, .36, .14], .038, chrome), bar([-.88, .36, .14], [-.93, .369, .14], .03, dark), tube([[.4, 1.0, 0], [.38, 1.05, .1], [.3, 1.07, .24], [.2, 1.05, .36]], .011, chrome), tube([[.4, 1.0, 0], [.38, 1.05, -.1], [.3, 1.07, -.24], [.2, 1.05, -.36]], .011, chrome));
-for (const s of [-1, 1]) { put(bar([.25, 1.06, s * .3], [.17, 1.045, s * .39], .017, rubber), bar([.31, 1.07, s * .22], [.33, 1.24, s * .3], .005, chrome)); const m = turned([[0, -.012], [.045, -.01], [.05, 0], [0, .002]], chrome, 40); m.rotation.z = Math.PI / 2 + .1; m.position.set(.33, 1.26, s * .31); put(m, at(n.mesh(new THREE.SphereGeometry(.026, 20, 14), glow('#ff8a1e', .7)), .44, .86, s * .17)); }
-const hl = turned([[.0, -.1], [.05, -.095], [.085, -.05], [.095, 0], [.1, .01], [.092, .015]], chrome, 60); hl.rotation.z = -Math.PI / 2; hl.position.set(.5, .93, 0); const lens = n.mesh(new THREE.SphereGeometry(.093, 40, 20, 0, 6.283, 0, .9), glow('#ffe3b0', 11)); lens.scale.y = .4; lens.rotation.z = -Math.PI / 2; lens.position.set(.49, .93, 0); put(hl, lens, at(n.mesh(new THREE.BoxGeometry(.02, .05, .09), glow('#ff1a10', 3)), -.75, .83, 0));
+const bike = motorbike(n);
 at(bike, 1.12, 0, .95, -2.02); bike.rotation.x = .0; n.add(bike); bike.updateMatrixWorld(true); const hp = new THREE.Vector3(.56, .93, 0).applyMatrix4(bike.matrixWorld), hd = new THREE.Vector3(5, -.05, 0).applyMatrix4(bike.matrixWorld);
 
 // ---- light: hanging bulbs, the sign, the headlight, a cold street lamp behind for rim light and rays ----
@@ -59,9 +50,9 @@ const sign = n.sign(q.get('sign') || 'چائے', { w: 1.3, h: .56, power: 3.4 })
 
 // ---- air ----
 n.steam([-.2 + Math.cos(.5) * .228, 1.185, .14 - Math.sin(.5) * .228], { height: .75, size: .1, count: 26, life: 2.4, amount: 1.1, spread: .008, drift: [.16, .03] }); n.steam([.3, 1.16, .02], { height: 1.0, size: .17, count: 30, life: 3.4, amount: .85, spread: .09 }); n.steam([-.66, 1.04, .2], { height: .3, size: .05, count: 14, life: 2.2, amount: .5, spread: .1, drift: [.05, .01] });
-n.rain({ amount: 1 });
+n.rain({ amount: 1 }); n.mist({ amount: +(q.get('mist') || .5), height: .45 }); if (shot === 'window') n.rainyWindow();
 
-const P = { wide: tall ? [[-.35, 1.25, 6.1], [.1, 1.3, 5.4], [.12, 1.42, 0]] : [[-.6, 1.2, 5.2], [-.1, 1.25, 4.5], [.1, 1.3, 0]], kettle: [[.1, 1.28, 1.5], [-.1, 1.24, 1.28], [-.1, 1.16, .1]], road: [[-.9, .28, 3.4], [-.5, .3, 3.0], [.1, .75, 0]], bike: [[-.2, .7, 3.5], [.05, .72, 3.2], [.85, .72, .9]] }[shot], a = new THREE.Vector3(...P[0]), b = new THREE.Vector3(...P[1]); n.look.set(...P[2]);
+const P = { wide: tall ? [[-.35, 1.25, 6.1], [.1, 1.3, 5.4], [.12, 1.42, 0]] : [[-.6, 1.2, 5.2], [-.1, 1.25, 4.5], [.1, 1.3, 0]], kettle: [[.1, 1.28, 1.5], [-.1, 1.24, 1.28], [-.1, 1.16, .1]], road: [[-.9, .28, 3.4], [-.5, .3, 3.0], [.1, .75, 0]], window: [[-.2, 1.35, 5.4], [0, 1.38, 4.9], [.1, 1.5, 0]], bike: [[-.2, .7, 3.5], [.05, .72, 3.2], [.85, .72, .9]] }[shot], a = new THREE.Vector3(...P[0]), b = new THREE.Vector3(...P[1]); n.look.set(...P[2]);
 camera.position.copy(a); n.surroundings(-.1, 1.25, .5);
 n.start(t => { const k = 1 - Math.exp(-t * .16); camera.position.lerpVectors(a, b, k); camera.position.x += Math.sin(t * .7) * .012; camera.position.y += Math.sin(t * .9 + 1) * .008;
   bulbs.forEach((g, i) => { g.rotation.z = Math.sin(t * 1.3 + i * 1.7) * .035; }); head.intensity = 42 * (1 + .03 * Math.sin(t * 31)); });

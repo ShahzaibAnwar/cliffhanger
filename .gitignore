@@ -3,6 +3,7 @@
 .env.*
 !.env.example
 settings.json
+pronunciation.json
 *.pem
 *.key
 

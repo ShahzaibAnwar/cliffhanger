@@ -70,6 +70,7 @@ settings, `voiceover.py` retries automatically with a simpler request.
 | `render.profile` | `cool`: 3 capture tabs (quieter, cooler laptop; about half the speed). `--cool` does the same for one render. Every render ends with a load line (CPU %, GPU %, encoder %, max GPU °C) |
 | `render.workers` | parallel capture tabs (default: CPU threads ÷ 3, 2–8). `--workers N` per render |
 | `render.reuse` | `true` (default): a render keeps its finished 2-second pieces in `build/pieces/` and the next one draws only what changed (NVIDIA and CPU encoding). `false` = always draw everything and keep no pieces. `--fresh` redraws once |
+| `audio.transcriber` | `""` (default: off). A speech-to-text command of your own, for the check that every word is still heard in the finished video: `{file}`, `{lang}` and `{out}` are filled in, and it must write `<name>.json` with word times into `{out}`. Example: `whisper {file} --language {lang} --output_dir {out} --output_format json --word_timestamps True`. Skip it once with `--no-voice-check` |
 | `render.clip_minutes` | `5` (default): the longest one 3D clip may take. Night scenes (`night.js`) are timed on a few frames first and use the best quality that fits; `"max_minutes"` on one clip overrides it |
 | `render.browsers` | spread the tabs over this many browser processes (default 1; more is slightly faster and uses much more memory). Env `CLIFFHANGER_BROWSERS` |
 | `animation.look` | `collage`: cut-out finish + stop-motion on twos + scribble wipes on theme changes |

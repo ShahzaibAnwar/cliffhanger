@@ -215,15 +215,30 @@ node scripts/three-render.mjs @three/nerve <project>/art/nerve.mp4 --video 4    
   q.get('bg'), floor: 0 })` and call `draw()` where you called `renderer.render(scene, camera)`. Use MeshStandardMaterial
   or MeshPhysicalMaterial, mark a big floor or wall `userData.ground = true`, and give curved shapes enough segments
   (edges show more in good light). Options are at the top of `assets/three/studio.js`. Glow (bloom) pages keep their own light.
-- **Rainy night** (`assets/three/night.js`; worked example `@three/chai-night`, shots `wide`, `kettle`, `road`, `bike`): a
+- **Real places** (built with the same kit as the rainy night; fill the frame with `bg_three`). Ready ones, each with its shots:
+  - `@three/kitchen`: `wide`, `stove` (a pot boiling; `boil=0` stops it), `counter`, `window`. Food, cooking, water, morning topics.
+  - `@three/clinic`: `wide`, `desk`, `bp` (the needle falls and settles: `bp=120`), `bed`. `sign=` is the head of the prescription.
+  - `@three/day-street`: a bazaar in the sun. `wide`, `fruit`, `shop`, `road`; boards with `sign=دودھ دہی` and `sign2=`.
+  - `@three/chai-night`: below.
+  All are Pakistani places with Urdu boards, and nobody is in them: use AI pictures for people. To change one, copy the page into
+  the project's `art/three/`. Ready objects are in `assets/three/props.js` (stove, pots, jars, fruit, bed, blood-pressure dial,
+  stethoscope, scale, clock, curtain, window, tree, awning, shop board, motorbike…). New rooms: `night({ time: 'room' })`, place
+  everything, one `n.sun()` through the window, then `n.ambient(x, y, z)` last. Outdoors by day: `time: 'day'`. A clip of 4 s at full
+  size takes 9–16 s on an RTX 2000 laptop.
+- **Rainy night** (`assets/three/night.js`; worked example `@three/chai-night`, shots `wide`, `kettle`, `road`, `bike`, `window`): a
   film look for night streets. Worn materials (`asphalt`, `timber`, `rust`, `steel`, `brass`, `plaster`, `brick`, `rubber`,
   `cloth`), a wet road that mirrors the lights, rain with splashes and roof drips, lit steam, hanging bulbs, a lit sign in any
   script (`sign=چائے`), haze and light rays, glow, 35 mm lens, teal shadows with amber lamps. Everything is made in code: no
   downloads. Fill the frame with `"bg_three": { "three": "@three/chai-night", "set": { "shot": "kettle" } }`. For another
   place, copy `chai-night.html` into the project's `art/three/` and change the objects.
-  - **When:** a real place at night, a hook, a mood shot. Not for diagrams, paper looks or daylight.
-  - **Time:** a full-size clip takes about 15–25 s on an RTX 2000 laptop, most of it starting up; each second of video adds
-    1.5–3 s. So a minute of night shots is about 5 minutes. The single effects cost almost nothing: never drop one to save
+  - **Wet things:** whatever rain can reach gets darker and shinier by itself, with standing and running drops on metal, paint and
+    rubber (`wetness`, 0–1). Under a `n.roof()` it stays dry. The drops show in close-ups; they belong to places, so don't put them
+    on something that moves. `n.mist({ amount: .5, height: .45 })` is fog lying low over the road (`mist=` on the stall; above 1 it
+    hides the wheels). `n.rainyWindow()` or `shot=window` looks out through a wet window: a strong first shot, and text stays
+    readable over it. `n.pane(w, h)` is glass that mirrors the scene live; each one draws the scene again, so one or two.
+  - **When:** a real place at night, a hook, a mood shot. Not for diagrams or paper looks.
+  - **Time:** a full-size clip takes about 10–20 s on an RTX 2000 laptop (the first one after an update 10 s more, while the graphics
+    card prepares its programs: they are kept in `sfx-cache/three/`). So a minute of night shots is about 4 minutes. The single effects cost almost nothing: never drop one to save
     time. Shorter clips, `samples` and `clip_w`/`clip_h` are what count. `max_minutes` is the limit.
   - **Keep it readable:** the lamps do the lighting, so put the subject under one; keep the headline over the dark part (wall, sky).
     Three to five lamps with light are enough, the rest can be `light: false`.

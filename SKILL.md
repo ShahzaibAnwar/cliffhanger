@@ -160,7 +160,7 @@ Create the project folder: `reel.json`, `art/`. Schema and every component are i
   rough ink outline). Animals, fur, limbs, tails and other organic shapes: generate them with
   `python "$SKILL_DIR/scripts/artkit.py"` helpers (spline silhouettes, fur tufts, tapered tubes,
   `shaded()` for the whole layer stack) instead of hand-placing béziers. Textured surfaces and macro
-  close-ups (skin, cells, a signal along a nerve, a throat cut-away) can be 3D clips, and a rainy night street can fill the frame (`"bg_three": "@three/chai-night"`): `"three": "@three/nerve"` on the art, rendered on the
+  close-ups (skin, cells, a signal along a nerve, a throat cut-away) can be 3D clips, and a real place can fill the frame (`"bg_three": "@three/kitchen"`, `clinic`, `day-street`, or the rainy `chai-night`): `"three": "@three/nerve"` on the art, rendered on the
   GPU and cached at build time (`visual-style.md` → "3D clips").
   If the user supplies images or an image tool is available, use PNG cutouts.
 - **Art review (required for new drawings):**
@@ -236,7 +236,8 @@ picks the words itself; `voice.emphasis: false` turns it off. Reveal scenes also
 (`reveal_pause`), so the music drop, the hit and the voice land together.
 
 Settings, voice picks per language and delivery tips: `references/voiceover.md`.
-Use `vo_tts` on a scene to change pronunciation without changing the on-screen text logic.
+Use `vo_tts` on a scene to change pronunciation without changing the on-screen text logic. A word the voice gets wrong goes into the
+word list (`scripts/words.py add <word> <spelling>`), so every later video says it right.
 
 ## 6. Stills QA → fix → repeat
 
@@ -456,6 +457,12 @@ Write the script in pictures around one question (not a list): put the viewer in
 concede what people believe then turn it (the opening recipe in story-engine.md; the check scores it), escalate in threes, compare every number to something human-sized, end on the opening image.
 
 ## 7.58 Learn from the numbers (after posting)
+
+**Videos that got no views, or posted videos made elsewhere:** ask for a screenshot of the insights screen of 3–5 of them, read the
+numbers off each image, and enter them: `analytics.mjs post "<title>" --on youtube --days 14 --views 8 --impressions 120 --ctr 2.1 --avg 12
+--length 56 --viewed 38 --shares 0` (any subset). `analytics.mjs posts` then says where they get stuck: **not shown** (topic, niche, words in
+the title), **not picked** (title, cover, first frame), **left early** (the opening) or **not passed on**, and the one thing to change first.
+Never guess a number the screenshot doesn't show. With under ~300 impressions nothing can be said about the video itself.
 
 When the user shares results, import them. A YouTube Studio download goes in as it is:
 `analytics.mjs import <download.zip|.csv|folder> [workspace]` matches every video in it to its project by title and

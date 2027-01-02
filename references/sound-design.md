@@ -151,9 +151,10 @@ that only touches peaks (`scripts/loudness.mjs`). So a planned quiet moment stay
 and softer music before a reveal, and don't make everything loud to "help". The render prints the level it reached; a
 warning that the sound is under its target means a few very loud effects hold it down, so lower those.
 
-**Is every word still clear?** When a speech-to-text tool is at hand, transcribe the finished video (not the voice file)
-and compare it with the script. Words missing only from the finished video are covered by music or an effect: lower that
-one. It can't judge pronunciation, so still listen once yourself.
+**Is every word still clear?** With `audio.transcriber` set (settings.md), every full render turns the finished video's speech back
+into text, does the same with the voice alone, and lists the words that are heard only in the voice alone, with their time: music or
+an effect covers them, so lower it there. `node scripts/heard.mjs <project>` runs it again. One odd word can be the transcriber's
+own mistake. It can't judge pronunciation, so still listen once yourself. No transcriber: do the same comparison by hand.
 
 **A `find` that finds something else.** When no recording is clearly about the words (a laser for "starting pistol"), the cue's
 `"fallback"` preset plays instead; without one, a sound that names another source is left out. So give every `find` a `"fallback"`.

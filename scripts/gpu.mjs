@@ -13,17 +13,20 @@ export function browserGpuArgs(GPU) {
 }
 export function pickEncoder(prev, GPU = 'auto') {
   const q = prev ? { x: '24', hw: '26', rate: '4M' } : { x: '19', hw: '20', rate: '8M' };
+  // HD players expect the bt709 colours; the captured JPEGs come in bt601, so they are converted and labelled
+  // (the exact flags matter: without them rounding pulls red and blue down by 1–2 levels)
+  const TV = 'scale=out_range=tv:out_color_matrix=bt709:flags=bicubic+accurate_rnd+full_chroma_int+full_chroma_inp', TAG = ['-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709'];
   const cands = {
-    nvidia: { name: 'h264_nvenc', args: ['-c:v', 'h264_nvenc', '-preset', prev ? 'p2' : 'p5', '-tune', 'hq', '-rc', 'vbr', '-cq', q.hw, '-b:v', '0', '-maxrate', q.rate, '-bufsize', '16M', '-profile:v', 'high', '-vf', 'scale=out_range=tv,format=yuv420p', '-color_range', 'tv'] },
-    intel: { name: 'h264_qsv', args: ['-c:v', 'h264_qsv', '-preset', prev ? 'veryfast' : 'medium', '-global_quality', q.hw, '-vf', 'scale=out_range=tv,format=nv12', '-color_range', 'tv'] },
-    amd: { name: 'h264_amf', args: ['-c:v', 'h264_amf', '-quality', prev ? 'speed' : 'quality', '-rc', 'qvbr', '-qvbr_quality_level', q.hw, '-maxrate', q.rate, '-bufsize', '16M', '-vf', 'scale=out_range=tv,format=yuv420p', '-color_range', 'tv'] },
-    apple: { name: 'h264_videotoolbox', args: ['-c:v', 'h264_videotoolbox', '-q:v', prev ? '55' : '68', '-maxrate', q.rate, '-bufsize', '16M', '-profile:v', 'high', '-vf', 'scale=out_range=tv,format=yuv420p', '-color_range', 'tv'] },
+    nvidia: { name: 'h264_nvenc', args: ['-c:v', 'h264_nvenc', '-preset', prev ? 'p2' : 'p5', '-tune', 'hq', '-rc', 'vbr', '-cq', q.hw, '-b:v', '0', '-maxrate', q.rate, '-bufsize', '16M', '-profile:v', 'high', '-vf', `${TV},format=yuv420p`, ...TAG] },
+    intel: { name: 'h264_qsv', args: ['-c:v', 'h264_qsv', '-preset', prev ? 'veryfast' : 'medium', '-global_quality', q.hw, '-vf', `${TV},format=nv12`, ...TAG] },
+    amd: { name: 'h264_amf', args: ['-c:v', 'h264_amf', '-quality', prev ? 'speed' : 'quality', '-rc', 'qvbr', '-qvbr_quality_level', q.hw, '-maxrate', q.rate, '-bufsize', '16M', '-vf', `${TV},format=yuv420p`, ...TAG] },
+    apple: { name: 'h264_videotoolbox', args: ['-c:v', 'h264_videotoolbox', '-q:v', prev ? '55' : '68', '-maxrate', q.rate, '-bufsize', '16M', '-profile:v', 'high', '-vf', `${TV},format=yuv420p`, ...TAG] },
     vaapi: { name: 'h264_vaapi', args: ['-vaapi_device', '/dev/dri/renderD128', '-vf', 'format=nv12,hwupload', '-c:v', 'h264_vaapi', '-qp', q.hw] },
-    mf: { name: 'h264_mf (Windows)', args: ['-c:v', 'h264_mf', '-hw_encoding', '1', '-rate_control', 'u_vbr', '-b:v', prev ? '4M' : '8M', '-vf', 'scale=out_range=tv,format=nv12', '-color_range', 'tv'] },
+    mf: { name: 'h264_mf (Windows)', args: ['-c:v', 'h264_mf', '-hw_encoding', '1', '-rate_control', 'u_vbr', '-b:v', prev ? '4M' : '8M', '-vf', `${TV},format=nv12`, ...TAG] },
   };
   // tier order: dedicated GPU, then integrated graphics, then CPU
   const tiers = { darwin: ['apple', 'nvidia', 'amd', 'intel'], linux: ['nvidia', 'amd', 'intel', 'vaapi'], win32: ['nvidia', 'amd', 'intel', 'mf'] }[process.platform] || ['nvidia', 'amd', 'intel'];
-  const cpu = { name: 'libx264 (CPU)', args: ['-c:v', 'libx264', '-preset', prev ? 'veryfast' : 'medium', '-crf', q.x, '-maxrate', q.rate, '-bufsize', '16M', '-vf', 'scale=out_range=tv,format=yuv420p', '-color_range', 'tv'] };
+  const cpu = { name: 'libx264 (CPU)', args: ['-c:v', 'libx264', '-preset', prev ? 'veryfast' : 'medium', '-crf', q.x, '-maxrate', q.rate, '-bufsize', '16M', '-vf', `${TV},format=yuv420p`, ...TAG] };
   if (GPU === 'off') return { ...cpu, why: [] };
   const order = GPU in cands ? [GPU, ...tiers.filter(k => k !== GPU)] : tiers;
   const why = [];

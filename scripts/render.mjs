@@ -458,7 +458,7 @@ function clipReady(abs, what) {
     if (o.feather == null) o.feather = true;
     const set = Object.entries(o.set || {}).map(([k, v]) => `${k}=${v}`).join(',');
     const key = (await import('node:crypto')).createHash('sha1').update(fs.readFileSync(tpl, 'utf8') + (o.set?.light === 'studio' ? fs.readFileSync(path.join(path.dirname(HERE), 'assets', 'three', 'studio.js'), 'utf8') : '')
-      + (/three\/night\.js/.test(fs.readFileSync(tpl, 'utf8')) ? fs.readFileSync(path.join(path.dirname(HERE), 'assets', 'three', 'night.js'), 'utf8') : '') + JSON.stringify([set, dur, fps, w, h, o.bg || ''])).digest('hex').slice(0, 10);
+      + (/three\/night\.js/.test(fs.readFileSync(tpl, 'utf8')) ? ['night.js', 'props.js'].map(f => fs.readFileSync(path.join(path.dirname(HERE), 'assets', 'three', f), 'utf8')).join('') : '') + JSON.stringify([set, dur, fps, w, h, o.bg || ''])).digest('hex').slice(0, 10);
     const rel = `art/three/${path.basename(tpl, '.html')}-${key}.mp4`, abs = path.resolve(proj, rel);
     if (!clipReady(abs, s.id)) {
       const r = spawnSync(process.execPath, [path.join(HERE, 'three-render.mjs'), tpl, abs, '--video', String(dur), '--fps', String(fps), '--w', String(w), '--h', String(h),
@@ -1369,6 +1369,7 @@ if (flag('no-audio') || !voScenes.length) {
     const k = add(path.resolve(proj, timings.scenes[s.id].file));
     const tm = timings.scenes[s.id].trim, cut = tm ? `atrim=start=${tm[0].toFixed(3)}:end=${tm[1].toFixed(3)},asetpts=PTS-STARTPTS,afade=t=out:st=${Math.max(0, tm[1] - tm[0] - 0.08).toFixed(3)}:d=0.08,` : '';
     chains.push(`[${k}:a]aformat=sample_rates=48000:channel_layouts=stereo,${cut}adelay=${ms(s.vo_at)}:all=1[v${k}]`); voLabels.push(`[v${k}]`);
+    s._voice = { file: path.resolve(proj, timings.scenes[s.id].file), at: +Math.max(0, s.vo_at).toFixed(3), ...(tm ? { cut: [tm[0], tm[1]] } : {}) };
   }
   if (audioCfg.sfx !== false) {
     let aiOk = audioCfg.ai_sfx === true, aiUsed = 0, aiFell = 0;
@@ -1496,6 +1497,16 @@ if (flag('no-audio') || !voScenes.length) {
   console.log(`sound level: ${lv.got.i.toFixed(1)} LUFS, peak ${lv.got.tp.toFixed(1)} dB, one steady gain of ${lv.gain.toFixed(1)} dB`);
   if (lv.got.i > -69 && +audioCfg.lufs - lv.got.i > 1.5) console.warn(`! the sound is ${(+audioCfg.lufs - lv.got.i).toFixed(1)} LU under its target: a few very loud hits hold it down. Lower the loudest sound effects ("vol")`);
   ff(['-i', silent, '-i', mastered, '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-shortest', '-movflags', '+faststart', finalPath]);
+}
+
+// ---------- is every word still heard? (heard.mjs, full renders, when settings.audio.transcriber is set) ----------
+if (!preview && !flag('no-voice-check')) {
+  const clips = voScenes.map(s => s._voice).filter(Boolean);
+  if (clips.length) {
+    const lang = String(reel.lang || (/[\u0600-\u06FF]/.test(scenes.map(s => s.vo || '').join('')) ? 'ur' : 'en')).slice(0, 2), plan = { video: finalPath, clips, lang, total: TOTAL };
+    fs.writeFileSync(path.join(build, 'heard.json'), JSON.stringify({ ...plan, video: path.relative(proj, finalPath).replace(/\\/g, '/'), clips: clips.map(c => ({ ...c, file: path.relative(proj, c.file).replace(/\\/g, '/') })) }, null, 1));
+    if (SETTINGS.audio?.transcriber) try { const h = await import('./heard.mjs'); for (const l of h.report(h.check({ ...plan, cmd: SETTINGS.audio.transcriber }))) (l.startsWith('!') ? console.warn : console.log)(l); } catch (e) { console.warn(`! voice check skipped: ${String(e.message).slice(0, 160)}`); }
+  }
 }
 
 // ---------- SRT ----------
